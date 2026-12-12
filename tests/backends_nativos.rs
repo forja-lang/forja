@@ -141,13 +141,11 @@ fn asm_rechaza_una_nativa_sin_equivalente_con_mensaje_claro() {
 
 #[test]
 fn llvm_rechaza_una_nativa_sin_equivalente_con_mensaje_claro() {
-    // `_binario_empaquetar` no está entre las primitivas que implementa
-    // `runtime.c` (las de `std/archivo`, `std/env`, `std/sistema`, `std/ruta`,
-    // `std/toml`, `std/xhb`, `std/csv` y varias más sí: ver el test de abajo).
-    // Si algún día se implementa, mover este test a otra primitiva que siga
-    // faltando.
+    // `_sqlite_abrir` no está entre las primitivas que implementa `runtime.c`:
+    // vendorizar SQLite es una decisión de producto pendiente, así que es el
+    // ejemplo estable de "primitiva sin equivalente nativo".
     let fuente =
-        "importar \"std/binario\"\nvariable r = binario.empaquetar(\"blei\", [65])\nescribir(\"x\")\n";
+        "importar \"std/sqlite\"\nvariable c = sqlite.abrir(\":memoria:\")\nescribir(\"x\")\n";
     let errores = forja::compilar_a_llvm_desde(fuente, raiz())
         .expect_err("la ruta LLVM no implementa las nativas de la stdlib");
 
