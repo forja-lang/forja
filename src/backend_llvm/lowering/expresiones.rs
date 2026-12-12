@@ -1663,8 +1663,15 @@ impl Lowering {
                 let t = params.get(i).cloned().unwrap_or_else(|| v.t());
                 // `funcion f<T>(x: T)`: los bits tal cual (un texto es un puntero).
                 let crudo = self.params_dinamicos.contains(&format!("{nombre}:{i}"));
+                let dudoso = self.params_dudosos.contains(&format!("{nombre}:{i}"));
                 let x = if crudo {
                     self.como_slot(&v)
+                } else if dudoso && matches!(v, V::Nulo) {
+                    // `nulo` viaja como centinela (`INT64_MIN`), no como 0. Sólo
+                    // el nulo cambia de camino: el resto sigue la coerción de
+                    // siempre (`dividir(texto, sep)` comparte nombre con el del
+                    // usuario y pasaría el puntero por un entero).
+                    self.como_dudoso(&v)
                 } else {
                     self.como(&v, t.clone())
                 };
