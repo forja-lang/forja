@@ -2156,6 +2156,133 @@ char *forja_hex_decodificar(const char *s) {
     return r;
 }
 
+static char *forja_hex_codificar_bytes(const unsigned char *b, size_t n) {
+    static const char *const HEX = "0123456789abcdef";
+    char *r = forja_texto_alloc((int64_t)(n * 2) + 1);
+    for (size_t i = 0; i < n; i++) {
+        r[i * 2] = HEX[b[i] >> 4];
+        r[i * 2 + 1] = HEX[b[i] & 15];
+    }
+    r[n * 2] = '\0';
+    return r;
+}
+
+/* Trozo `[ini, fin)` de un texto como bytes hex (NULL si no es hex par). */
+static unsigned char *forja_hex_a_bytes(const char *ini, const char *fin, size_t *n) {
+    *n = 0;
+    size_t largo = (size_t)(fin - ini);
+    if (largo % 2 != 0) return NULL;
+    unsigned char *r = (unsigned char *)malloc(largo / 2 + 1);
+    if (!r) forja_error("crypto: sin memoria");
+    for (size_t i = 0; i < largo / 2; i++) {
+        int alto = forja_hex_valor((unsigned char)ini[i * 2]);
+        int bajo = forja_hex_valor((unsigned char)ini[i * 2 + 1]);
+        if (alto < 0 || bajo < 0) {
+            free(r);
+            return NULL;
+        }
+        r[i] = (unsigned char)((alto << 4) | bajo);
+    }
+    *n = largo / 2;
+    return r;
+}
+
+/* ── std/binario: datos binarios como hex ─────────────────────────────── */
+/* Mismo contrato que `native_registry/binario.rs`: los datos viajan como hex
+ * (2 caracteres por byte) y el formato es 'b'/'h'/'i'/'q' con prefijo `le`/`be`
+ * por campo; sin prefijo se empaqueta en little endian. */
+
+/* `_binario_empaquetar(formato, valores)`: valores empaquetados, en hex. Una
+ * casilla que no existe vale 0 (el `a_entero` de la VM). */
+char *forja_binario_empaquetar(const char *formato, void *pv) {
+    const ForjaArreglo *a = (const ForjaArreglo *)pv;
+    const char *fmt = formato ? formato : "";
+    size_t n = strlen(fmt), len = 0, pos = 0;
+    unsigned char *buf = (unsigned char *)forja_alloc((int64_t)n * 8 + 8);
+    for (size_t i = 0; i < n;) {
+        int little = 1;
+        size_t salto = 1;
+        char ch = fmt[i];
+        if (i + 2 < n && fmt[i + 1] == 'e' && (fmt[i] == 'l' || fmt[i] == 'b')) {
+            little = fmt[i] == 'l';
+            ch = fmt[i + 2];
+            salto = 3;
+        }
+        int64_t val = (a && pos < (size_t)a->len) ? a->datos[pos] : 0;
+        size_t ancho = ch == 'b' ? 1 : ch == 'h' ? 2 : ch == 'i' ? 4 : ch == 'q' ? 8 : 0;
+        for (size_t k = 0; k < ancho; k++) buf[len++] = (unsigned char)((uint64_t)val >> (8 * k));
+        if (!little) {
+            for (size_t k = 0; k < ancho / 2; k++) {
+                unsigned char t = buf[len - 1 - k];
+                buf[len - 1 - k] = buf[len - ancho + k];
+                buf[len - ancho + k] = t;
+            }
+        }
+        pos++;
+        i += salto;
+    }
+    return forja_hex_codificar_bytes(buf, len);
+}
+
+/* `_binario_desempaquetar(formato, datos)`: los enteros del hex. Un hex
+ * inválido devuelve un arreglo vacío (la VM devuelve `Error`). */
+void *forja_binario_desempaquetar(const char *formato, const char *datos) {
+    const char *fmt = formato ? formato : "";
+    const char *hex = datos ? datos : "";
+    size_t n = strlen(fmt), noctetos = 0;
+    unsigned char *octetos = forja_hex_a_bytes(hex, hex + strlen(hex), &noctetos);
+    void *arr = forja_arreglo_nuevo(0, 0);
+    if (!octetos) return arr;
+    size_t byte_pos = 0;
+    int64_t casilla = 0;
+    for (size_t i = 0; i < n && byte_pos < noctetos;) {
+        int little = 1;
+        size_t salto = 1;
+        char ch = fmt[i];
+        if (i + 2 < n && fmt[i + 1] == 'e' && (fmt[i] == 'l' || fmt[i] == 'b')) {
+            little = fmt[i] == 'l';
+            ch = fmt[i + 2];
+            salto = 3;
+        }
+        size_t ancho = ch == 'b' ? 1 : ch == 'h' ? 2 : ch == 'i' ? 4 : ch == 'q' ? 8 : 0;
+        if (ancho) {
+            uint64_t v = 0;
+            for (size_t j = 0; j < ancho; j++) {
+                /* Los bytes que faltan al final se leen como 0, como la VM. */
+                unsigned char b = byte_pos + j < noctetos ? octetos[byte_pos + j] : 0;
+                v |= (uint64_t)b << (8 * (little ? j : ancho - 1 - j));
+            }
+            /* 'b' no se signa y 'h'/'i' sí, igual que el nativo de la VM. */
+            int64_t val = ch == 'b' ? (int64_t)octetos[byte_pos]
+                         : ch == 'h' ? (int16_t)v
+                         : ch == 'i' ? (int32_t)v
+                                     : (int64_t)v;
+            forja_arreglo_fijar(arr, casilla++, val);
+            byte_pos += ancho;
+        }
+        i += salto;
+    }
+    free(octetos);
+    return arr;
+}
+
+/* `_binario_a_hex` y `_binario_desde_hex`: los datos ya son hex, así que son
+ * identidad (como los nativos de la VM). */
+char *forja_binario_a_hex(const char *datos) { return forja_dup(datos ? datos : ""); }
+char *forja_binario_desde_hex(const char *datos) { return forja_dup(datos ? datos : ""); }
+
+/* `_binario_tamano(formato)`: bytes que ocupa el formato. */
+int64_t forja_binario_tamano(const char *formato) {
+    int64_t total = 0;
+    for (const char *p = formato ? formato : ""; *p; p++) {
+        if (*p == 'b') total += 1;
+        else if (*p == 'h') total += 2;
+        else if (*p == 'i') total += 4;
+        else if (*p == 'q') total += 8;
+    }
+    return total;
+}
+
 /* ── argumentos del proceso ───────────────────────────────────────────── */
 /* `main` recibe `argc`/`argv` y los guarda acá; `_sistema_argumentos()` los
  * devuelve como arreglo de textos (el primero es la ruta del ejecutable). */
@@ -2292,10 +2419,8 @@ static void forja_sha256_bloque(uint32_t h[8], const unsigned char *p) {
     h[7] += hh;
 }
 
-/* `_sha256(texto)`: el hash en hexadecimal minúsculas (64 caracteres). */
-char *forja_sha256(const char *s) {
-    const unsigned char *datos = (const unsigned char *)(s ? s : "");
-    size_t n = s ? strlen(s) : 0;
+/* SHA-256 de bytes arbitrarios (FIPS 180-4): lo usan `_sha256` y HMAC. */
+static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned char salida[32]) {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     size_t bloques = n / 64;
@@ -2303,18 +2428,26 @@ char *forja_sha256(const char *s) {
     /* Relleno: 0x80, ceros y la longitud en bits (big endian), en 1 o 2 bloques. */
     unsigned char resto[128];
     size_t sobra = n - bloques * 64;
-    memcpy(resto, datos + bloques * 64, sobra);
+    if (sobra) memcpy(resto, datos + bloques * 64, sobra);
     resto[sobra] = 0x80;
     size_t total = sobra + 1 + 8 <= 64 ? 64 : 128;
     memset(resto + sobra + 1, 0, total - sobra - 1);
     uint64_t bits = (uint64_t)n * 8;
-    for (int i = 0; i < 8; i++) resto[total - 1 - i] = (unsigned char)(bits >> (8 * i));
+    for (int i = 0; i < 8; i++) resto[total - 1 - (size_t)i] = (unsigned char)(bits >> (8 * i));
     forja_sha256_bloque(h, resto);
     if (total == 128) forja_sha256_bloque(h, resto + 64);
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 4; j++) salida[i * 4 + j] = (unsigned char)(h[i] >> (24 - 8 * j));
+    }
+}
 
+/* `_sha256(texto)`: el hash en hexadecimal minúsculas (64 caracteres). */
+char *forja_sha256(const char *s) {
+    unsigned char d[32];
+    forja_sha256_bytes((const unsigned char *)(s ? s : ""), s ? strlen(s) : 0, d);
     char *r = forja_texto_alloc(65);
-    for (int i = 0; i < 8; i++) sprintf(r + i * 8, "%08x", h[i]);
-    r[64] = ' ';
+    for (int i = 0; i < 32; i++) sprintf(r + i * 2, "%02x", d[i]);
+    r[64] = '\0';
     return r;
 }
 
@@ -3463,44 +3596,11 @@ char *forja_sha1(const char *s) {
  * `$pbkdf2-sha256$iteraciones$sal$hash` y las comparaciones son en tiempo
  * constante. */
 
-static char *forja_hex_codificar_bytes(const unsigned char *b, size_t n) {
-    static const char *const HEX = "0123456789abcdef";
-    char *r = forja_texto_alloc((int64_t)(n * 2) + 1);
-    for (size_t i = 0; i < n; i++) {
-        r[i * 2] = HEX[b[i] >> 4];
-        r[i * 2 + 1] = HEX[b[i] & 15];
-    }
-    r[n * 2] = '\0';
-    return r;
-}
-
 /* Comparación de bytes en tiempo constante (`constant_time_equal` de la VM). */
 static int forja_bytes_iguales(const unsigned char *a, const unsigned char *b, size_t n) {
     unsigned char dif = 0;
     for (size_t i = 0; i < n; i++) dif |= (unsigned char)(a[i] ^ b[i]);
     return dif == 0;
-}
-
-/* SHA-256 de bytes arbitrarios: `forja_sha256` sólo acepta un texto con
- * terminador, y HMAC necesita hashear bloques binarios. */
-static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned char salida[32]) {
-    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    size_t bloques = n / 64;
-    for (size_t i = 0; i < bloques; i++) forja_sha256_bloque(h, datos + i * 64);
-    unsigned char resto[128];
-    size_t sobra = n - bloques * 64;
-    if (sobra) memcpy(resto, datos + bloques * 64, sobra);
-    resto[sobra] = 0x80;
-    size_t total = sobra + 1 + 8 <= 64 ? 64 : 128;
-    memset(resto + sobra + 1, 0, total - sobra - 1);
-    uint64_t bits = (uint64_t)n * 8;
-    for (int i = 0; i < 8; i++) resto[total - 1 - (size_t)i] = (unsigned char)(bits >> (8 * i));
-    forja_sha256_bloque(h, resto);
-    if (total == 128) forja_sha256_bloque(h, resto + 64);
-    for (int i = 0; i < 8; i++) {
-        for (int j = 0; j < 4; j++) salida[i * 4 + j] = (unsigned char)(h[i] >> (24 - 8 * j));
-    }
 }
 
 /* HMAC-SHA256 (RFC 2104), como `hmac_sha256` de `forja-native/src/hash.rs`. */
@@ -3586,26 +3686,6 @@ char *forja_hash_password(const char *password) {
     char *hash_hex = forja_hex_codificar_bytes(hash, sizeof hash);
     char *r = forja_texto_alloc(128);
     snprintf(r, 128, "$pbkdf2-sha256$%u$%s$%s", FORJA_PBKDF2_ITERACIONES, sal_hex, hash_hex);
-    return r;
-}
-
-/* Trozo `[ini, fin)` de un texto como bytes hex (NULL si no es hex par). */
-static unsigned char *forja_hex_a_bytes(const char *ini, const char *fin, size_t *n) {
-    *n = 0;
-    size_t largo = (size_t)(fin - ini);
-    if (largo % 2 != 0) return NULL;
-    unsigned char *r = (unsigned char *)malloc(largo / 2 + 1);
-    if (!r) forja_error("crypto: sin memoria");
-    for (size_t i = 0; i < largo / 2; i++) {
-        int alto = forja_hex_valor((unsigned char)ini[i * 2]);
-        int bajo = forja_hex_valor((unsigned char)ini[i * 2 + 1]);
-        if (alto < 0 || bajo < 0) {
-            free(r);
-            return NULL;
-        }
-        r[i] = (unsigned char)((alto << 4) | bajo);
-    }
-    *n = largo / 2;
     return r;
 }
 

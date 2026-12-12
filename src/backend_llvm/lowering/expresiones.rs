@@ -44,6 +44,38 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Texto],
         T::Texto,
     ),
+    // `std/binario`: los datos viajan como hex (2 caracteres por byte) y el
+    // formato es el del nativo ('b'/'h'/'i'/'q' con prefijo `le`/`be`).
+    (
+        "_binario_empaquetar",
+        "forja_binario_empaquetar",
+        &[T::Texto, T::Arreglo],
+        T::Texto,
+    ),
+    (
+        "_binario_desempaquetar",
+        "forja_binario_desempaquetar",
+        &[T::Texto, T::Texto],
+        T::Arreglo,
+    ),
+    (
+        "_binario_a_hex",
+        "forja_binario_a_hex",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_binario_desde_hex",
+        "forja_binario_desde_hex",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_binario_tamano",
+        "forja_binario_tamano",
+        &[T::Texto],
+        T::Int,
+    ),
     (
         "_archivo_copiar",
         "forja_archivo_copiar",

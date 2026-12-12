@@ -425,6 +425,11 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_csv_parsear_con_cabeceras", "ptr (ptr)"),
     ("forja_csv_generar", "ptr (ptr)"),
     ("forja_csv_generar_con_cabeceras", "ptr (ptr, ptr)"),
+    ("forja_binario_empaquetar", "ptr (ptr, ptr)"),
+    ("forja_binario_desempaquetar", "ptr (ptr, ptr)"),
+    ("forja_binario_a_hex", "ptr (ptr)"),
+    ("forja_binario_desde_hex", "ptr (ptr)"),
+    ("forja_binario_tamano", "i64 (ptr)"),
     ("forja_constant_time_equal", "i64 (ptr, ptr)"),
     // `std/crypto`: HMAC-SHA256/PBKDF2, contraseñas y ChaCha20-Poly1305.
     ("forja_pbkdf2", "ptr (ptr, ptr, i64, i64)"),
@@ -2299,6 +2304,11 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         "_json_stringificar" | "_csv_parsear" | "_csv_parsear_con_cabeceras" => T::Arreglo,
         // `_csv_generar*` devuelve el CSV como texto.
         "_csv_generar" | "_csv_generar_con_cabeceras" => T::Texto,
+        // `std/binario`: el empaquetado y el roundtrip hex son texto y el
+        // desempaquetado es un arreglo; sin esto la variable se declaraba
+        // `Entero` y `valores[0]` se leía como número.
+        "_binario_empaquetar" | "_binario_a_hex" | "_binario_desde_hex" => T::Texto,
+        "_binario_desempaquetar" => T::Arreglo,
         "dividir" => T::Arreglo,
         "recortar" => T::Texto,
         // `unir_elementos(arr, sep)` arma un Texto: sin esto el retorno de
