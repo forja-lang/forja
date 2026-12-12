@@ -310,6 +310,18 @@ fn escalar_mult(k: &[u8; 32], p: &Punto) -> Punto {
     q
 }
 
+/// `true` si `p` tiene orden chico (incluida la identidad).
+///
+/// Una clave pública de orden chico hace que `k·A` sea la identidad para
+/// cualquier `k`, así que `[S]B - [k]A = [S]B` y el atacante puede firmar
+/// cualquier mensaje eligiendo `R = [S]B`. Se multiplica por el cofactor 8.
+fn es_orden_chico(p: &Punto) -> bool {
+    let mut ocho = [0u8; 32];
+    ocho[0] = 8;
+    let ocho_p = escalar_mult(&ocho, p);
+    punto_a_bytes(&ocho_p) == punto_a_bytes(&Punto::identidad())
+}
+
 fn punto_a_bytes(p: &Punto) -> [u8; 32] {
     let zinv = fe_inv(&p.z);
     let x = fe_mul(&p.x, &zinv);
@@ -513,7 +525,10 @@ pub fn verificar(publica: &[u8; 32], mensaje: &[u8], firma: &[u8; 64]) -> bool {
     let Some(a) = decodificar_punto(publica) else {
         return false;
     };
-    if decodificar_punto(&r_bytes).is_none() {
+    let Some(r) = decodificar_punto(&r_bytes) else {
+        return false;
+    };
+    if es_orden_chico(&a) || es_orden_chico(&r) {
         return false;
     }
 
@@ -603,6 +618,18 @@ mod tests {
         // Otra clave pública no valida la firma.
         let otra = par_desde_semilla(&[9u8; 32]);
         assert!(!verificar(&otra.publica, b"paquete original", &firma));
+    }
+
+    #[test]
+    fn clave_publica_de_orden_chico_no_verifica() {
+        // Regresión: con A = identidad, `k·A` es la identidad, así que
+        // `R = [S]B` valida para cualquier mensaje. Antes esto era una forja
+        // universal para cualquier clave pública de orden chico.
+        let mut identidad = [0u8; 32];
+        identidad[0] = 1; // y = 1, x = 0: punto en el infinito comprimido
+        let mut firma = [0u8; 64];
+        firma[..32].copy_from_slice(&identidad);
+        assert!(!verificar(&identidad, b"lo que sea", &firma));
     }
 }
 

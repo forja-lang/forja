@@ -3,10 +3,13 @@
 //
 // Por defecto, TODO está permitido. Los sandboxes solo se usan para RESTRINGIR.
 //
-// Uso (solo para restringir):
-//   --bloquear-red google.com        → bloquear ese host
-//   --bloquear-archivos /etc         → bloquear ese directorio
-//   --bloquear-procesos rm           → bloquear ese comando
+// Uso (solo para restringir), desde el propio programa Forja:
+//   sandbox.restringir_host("google.com")        → solo ese host
+//   sandbox.restringir_directorio("/tmp/proy")   → solo ese directorio
+//   sandbox.restringir_comando("ls")             → solo ese comando
+//
+// Desde el CLI/config (`forja.yaml`): `permitir_red` / `permitir_puertos`.
+// Son listas de PERMITIDOS, no de bloqueados.
 /// Control de acceso a red para programas Forja.
 ///
 /// # Todo permitido por defecto
@@ -46,18 +49,20 @@ impl SandboxRed {
         }
     }
 
-    /// Verifica si una conexión al `host:puerto` está permitida.
+    /// Verifica solo el host, sin mirar los puertos permitidos.
+    ///
+    /// Necesario para operaciones que no abren una conexión a un puerto
+    /// concreto (resolver DNS, ping, DoH): restringir puertos no debe
+    /// bloquearlas.
     ///
     /// # Errores
     /// - Si el sandbox está en modo air-gapped (`hosts_permitidos = None`).
     /// - Si el host no está en la lista de hosts permitidos.
-    /// - Si el puerto no está en la lista de puertos permitidos.
-    pub fn verificar_conexion(&self, anfitrion: &str, puerto: u16) -> Result<(), String> {
-        // Verificar hosts
+    pub fn verificar_host(&self, anfitrion: &str) -> Result<(), String> {
         if let Some(hosts) = &self.hosts_permitidos {
             // Si la lista contiene "*", todos los hosts están permitidos
             if hosts.iter().any(|h| h == "*") {
-                // Anfitrion permitido, verificar puerto
+                // Comodín: todos los hosts permitidos
             } else if !hosts.iter().any(|h| h == anfitrion) {
                 let texto_hosts = hosts.join(", ");
                 return Err(format!(
@@ -68,6 +73,18 @@ impl SandboxRed {
         } else {
             return Err("Red habilitada (sin restricciones).".into());
         }
+
+        Ok(())
+    }
+
+    /// Verifica si una conexión al `host:puerto` está permitida.
+    ///
+    /// # Errores
+    /// - Si el sandbox está en modo air-gapped (`hosts_permitidos = None`).
+    /// - Si el host no está en la lista de hosts permitidos.
+    /// - Si el puerto no está en la lista de puertos permitidos.
+    pub fn verificar_conexion(&self, anfitrion: &str, puerto: u16) -> Result<(), String> {
+        self.verificar_host(anfitrion)?;
 
         // Verificar puertos
         if let Some(puertos) = &self.puertos_permitidos {
@@ -191,6 +208,19 @@ mod tests {
         assert!(s.verificar_conexion("cualquier.host.com", 80).is_ok());
         assert!(s.verificar_conexion("cualquier.host.com", 443).is_ok());
     }
+
+    #[test]
+    fn verificar_host_ignora_los_puertos_permitidos() {
+        // Resolver DNS / ping no abren un puerto de la lista: mirar puertos ahí
+        // rompía el caso legítimo (host permitido, puertos restringidos).
+        let s = SandboxRed {
+            hosts_permitidos: Some(vec!["example.com".into()]),
+            puertos_permitidos: Some(vec![80, 443]),
+        };
+        assert!(s.verificar_host("example.com").is_ok());
+        assert!(s.verificar_host("otro.invalid").is_err());
+        assert!(s.verificar_conexion("example.com", 53).is_err());
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -264,7 +294,12 @@ impl SandboxFilesystem {
 
             for dir in directorios {
                 let directorio_normalizado = Self::normalizar_ruta(dir);
-                if ruta_normalizada.starts_with(&directorio_normalizado) {
+                // Comparar por componente: `starts_with` sobre texto deja pasar
+                // carpetas vecinas (`/tmp` admitía `/tmp-evil/x`).
+                let permitido = directorio_normalizado == "/"
+                    || ruta_normalizada == directorio_normalizado
+                    || ruta_normalizada.starts_with(&format!("{}/", directorio_normalizado));
+                if permitido {
                     if escritura && self.solo_lectura {
                         return Err(
                             "Escritura denegada: sandbox en modo solo-lectura. Usa --allow-write para habilitar escritura.".into()
@@ -439,6 +474,20 @@ mod tests_sandbox_fs {
         };
         // Path traversal con .. no debería escapar
         assert!(s.verificar_lectura("/tmp/../etc/passwd").is_err());
+    }
+
+    #[test]
+    fn fs_no_admite_carpetas_vecinas() {
+        // Regresión: se comparaba con starts_with sobre texto, así que permitir
+        // /tmp también permitía /tmp-evil y /tmpother.
+        let s = SandboxFilesystem {
+            directorios_permitidos: Some(vec!["/tmp".into()]),
+            solo_lectura: false,
+        };
+        assert!(s.verificar_lectura("/tmp/ok.txt").is_ok());
+        assert!(s.verificar_lectura("/tmp").is_ok());
+        assert!(s.verificar_lectura("/tmp-evil/x").is_err());
+        assert!(s.verificar_lectura("/tmpother/secreto").is_err());
     }
 }
 

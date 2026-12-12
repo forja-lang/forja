@@ -109,16 +109,28 @@ pub fn resolver_direccion(direccion: &str, puerto: u16) -> Result<std::net::Sock
 }
 
 /// Decodifica un string hexadecimal a bytes.
-/// Retorna Vec vacío si el hex es inválido.
-pub fn hex_a_bytes(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .filter_map(|i| {
-            if i + 1 < hex.len() {
-                u8::from_str_radix(&hex[i..i + 2], 16).ok()
-            } else {
-                None
-            }
-        })
-        .collect()
+/// Hex → bytes. Exige longitud par y dígitos hex válidos.
+///
+/// Antes descartaba en silencio los pares inválidos (y cortaba por índice de
+/// byte, que paniquea con texto no ASCII): un typo escribía bytes equivocados
+/// sin avisar.
+pub fn hex_a_bytes(hex: &str) -> Result<Vec<u8>, ErrFast> {
+    let bytes = hex.as_bytes();
+    if !bytes.len().is_multiple_of(2) {
+        return Err(ErrFast::TipoInv(
+            "hex inválido: se esperaba una cantidad par de dígitos".into(),
+        ));
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i < bytes.len() {
+        let par = std::str::from_utf8(&bytes[i..i + 2])
+            .map_err(|_| ErrFast::TipoInv("hex inválido: se esperaba [0-9a-f]".into()))?;
+        out.push(
+            u8::from_str_radix(par, 16)
+                .map_err(|_| ErrFast::TipoInv("hex inválido: se esperaba [0-9a-f]".into()))?,
+        );
+        i += 2;
+    }
+    Ok(out)
 }

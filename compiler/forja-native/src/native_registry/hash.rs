@@ -62,7 +62,7 @@ pub fn nativo_sha1_hex(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Val
     }
 
     let data_hex = obtener_texto(vm, args[0])?;
-    let data = hex_a_bytes(&data_hex);
+    let data = hex_a_bytes(&data_hex)?;
     let hash = crate::hash::Sha1::digest(&data);
     let hex_texto = crate::hash::hex_codificar(&hash);
     let indice = vm.reservar_texto(Arc::from(hex_texto.as_str()));

@@ -49,6 +49,17 @@ pub fn verificar_sandbox_red(
         .map_err(|mensaje| ErrFast::TipoInv(format!("sandbox_red: {}", mensaje)))
 }
 
+/// Verifica el sandbox de red mirando solo el host (sin puerto).
+///
+/// Para resolver DNS, ping y DoH: no abren un puerto de la lista en la
+/// conexión, así que aplicar la restricción de puertos ahí bloqueaba hosts
+/// permitidos.
+pub fn verificar_sandbox_host(vm: &mut dyn Anfitrion, anfitrion: &str) -> Result<(), ErrFast> {
+    vm.sandbox()
+        .verificar_host(anfitrion)
+        .map_err(|mensaje| ErrFast::TipoInv(format!("sandbox_red: {}", mensaje)))
+}
+
 pub fn nativo_socket_tcp_conectar(
     vm: &mut dyn Anfitrion,
     args: &[ValorFast],
@@ -656,7 +667,7 @@ pub fn nativo_socket_udp_enviar_binario(
     let ip_resuelta = destino.ip().to_string();
     verificar_sandbox_red(vm, &ip_resuelta, puerto as u16)?;
 
-    let octetos = hex_a_bytes(&hex_datos);
+    let octetos = hex_a_bytes(&hex_datos)?;
     let socket = socket_arc.lock().unwrap();
     match socket.send_to(&octetos, destino) {
         Ok(n) => Ok(ValorFast::entero(n as i64)),

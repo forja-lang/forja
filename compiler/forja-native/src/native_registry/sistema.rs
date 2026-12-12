@@ -173,6 +173,11 @@ pub fn nativo_ejecutar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Val
         ));
     }
     let cmd = obtener_texto(vm, args[0])?;
+    // Mismo chequeo que `_proceso_ejecutar`: antes `_ejecutar` lanzaba
+    // `cmd /C` / `sh -c` sin consultar el sandbox de procesos.
+    if let Err(e) = vm.sandbox_proc().verificar_comando(&cmd) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
 
     #[cfg(target_os = "windows")]
     let resultado = std::process::Command::new("cmd")
