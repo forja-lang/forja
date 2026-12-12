@@ -25,8 +25,8 @@ pub fn nativo_bt_handshake(
     }
 
     // Decodificar hex a bytes
-    let informacion_hash = hex_a_bytes(&informacion_hash_hex);
-    let peer_id = hex_a_bytes(&peer_id_hex);
+    let informacion_hash = hex_a_bytes(&informacion_hash_hex)?;
+    let peer_id = hex_a_bytes(&peer_id_hex)?;
 
     if informacion_hash.len() != 20 || peer_id.len() != 20 {
         let indice = vm.reservar_texto(Arc::from(""));
@@ -172,7 +172,7 @@ pub fn nativo_bt_enviar_mensaje(
     let socket_idx = extraer_indice_socket(vm, args[0])?;
     let hex_payload = obtener_texto(vm, args[1])?;
 
-    let payload = hex_a_bytes(&hex_payload);
+    let payload = hex_a_bytes(&hex_payload)?;
     let payload_longitud = payload.len();
 
     if !vm.socket_obtener(socket_idx).connected {
@@ -220,7 +220,7 @@ pub fn nativo_bt_verificar_pieza(
     let data_hex = obtener_texto(vm, args[0])?;
     let expected_hash_hex = obtener_texto(vm, args[1])?;
 
-    let data = hex_a_bytes(&data_hex);
+    let data = hex_a_bytes(&data_hex)?;
     let hash = crate::hash::Sha1::digest(&data);
     let computed_hex = crate::hash::hex_codificar(&hash);
 

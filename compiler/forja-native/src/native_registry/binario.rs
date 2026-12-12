@@ -194,22 +194,3 @@ fn bytes_a_hex(bytes: &[u8]) -> String {
     }
     s
 }
-
-fn hex_a_bytes(hex: &str) -> Result<Vec<u8>, ErrFast> {
-    if hex.len() % 2 != 0 {
-        return Err(ErrFast::TipoInv("binario: se esperaba hex".into()));
-    }
-    let mut out = Vec::with_capacity(hex.len() / 2);
-    let bytes = hex.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let par = std::str::from_utf8(&bytes[i..i + 2])
-            .map_err(|_| ErrFast::TipoInv("binario: hex inválido".into()))?;
-        out.push(
-            u8::from_str_radix(par, 16)
-                .map_err(|_| ErrFast::TipoInv("binario: hex inválido".into()))?,
-        );
-        i += 2;
-    }
-    Ok(out)
-}

@@ -19,7 +19,108 @@ pub struct ConexionTls {
 
 /// Heap global de conexiones TLS.
 /// Índices enteros (como socket_monticulo) para acceso desde Forja.
-static MONTICULO_TLS: Mutex<Vec<Option<ConexionTls>>> = Mutex::new(Vec::new());
+static MONTICULO_TLS: Mutex<MonticuloTls> = Mutex::new(MonticuloTls {
+    conexiones: Vec::new(),
+    generaciones: Vec::new(),
+    libres: Vec::new(),
+});
+
+/// Conexiones TLS vivas + slots liberados, para reusar índices.
+///
+/// Cada slot lleva su generación, que viaja dentro del handle. Sin eso un
+/// handle viejo (slot ya reusado por otra conexión) cerraba o escribía en la
+/// conexión nueva: ABA.
+struct MonticuloTls {
+    conexiones: Vec<Option<ConexionTls>>,
+    generaciones: Vec<u32>,
+    libres: Vec<u32>,
+}
+
+/// Handle TLS: `(generación << 32) | índice`.
+fn componer_handle(indice: u32, generacion: u32) -> i64 {
+    ((generacion as i64) << 32) | indice as i64
+}
+
+fn descomponer_handle(handle: i64) -> Option<(usize, u32)> {
+    if handle < 0 {
+        return None;
+    }
+    Some((
+        (handle as u64 & 0xFFFF_FFFF) as usize,
+        (handle >> 32) as u32,
+    ))
+}
+
+impl MonticuloTls {
+    fn asignar(&mut self, conn: ConexionTls) -> i64 {
+        match self.libres.pop() {
+            Some(indice) => {
+                let generacion = self.generaciones[indice as usize].wrapping_add(1);
+                self.generaciones[indice as usize] = generacion;
+                self.conexiones[indice as usize] = Some(conn);
+                componer_handle(indice, generacion)
+            }
+            None => {
+                let indice = self.conexiones.len() as u32;
+                self.conexiones.push(Some(conn));
+                self.generaciones.push(1);
+                componer_handle(indice, 1)
+            }
+        }
+    }
+
+    fn obtener_mut(&mut self, handle: i64) -> Result<&mut ConexionTls, String> {
+        let (indice, generacion) = match descomponer_handle(handle) {
+            Some(v) => v,
+            None => return Err("tls_error: handle TLS inválido".into()),
+        };
+        if self.generaciones.get(indice) != Some(&generacion) {
+            return Err(format!(
+                "tls_error: handle TLS obsoleto: la conexión {} ya se cerró",
+                indice
+            ));
+        }
+        match self.conexiones.get_mut(indice) {
+            Some(Some(conn)) => Ok(conn),
+            _ => Err("tls_error: conexión cerrada".into()),
+        }
+    }
+
+    /// Cierra el slot si el handle sigue siendo el vigente. Un handle viejo es
+    /// no-op: así no cierra la conexión nueva que reusó el índice.
+    fn cerrar(&mut self, handle: i64) {
+        let (indice, generacion) = match descomponer_handle(handle) {
+            Some(v) => v,
+            None => return,
+        };
+        if self.generaciones.get(indice) != Some(&generacion) {
+            return;
+        }
+        if let Some(conn) = self.conexiones.get_mut(indice).and_then(|slot| slot.take()) {
+            let _ = conn.stream.sock.shutdown(std::net::Shutdown::Both);
+            drop(conn);
+            let indice = indice as u32;
+            if !self.libres.contains(&indice) {
+                self.libres.push(indice);
+            }
+        }
+    }
+
+    fn activo(&self, handle: i64) -> bool {
+        let (indice, generacion) = match descomponer_handle(handle) {
+            Some(v) => v,
+            None => return false,
+        };
+        if self.generaciones.get(indice) != Some(&generacion) {
+            return false;
+        }
+        self.conexiones
+            .get(indice)
+            .and_then(|c| c.as_ref())
+            .map(|conn| conn.stream.sock.peer_addr().is_ok())
+            .unwrap_or(false)
+    }
+}
 
 // ═══════════════════════════════════════════════════════════════════════
 // API interna (usada desde native_registry para registrar)
@@ -78,29 +179,26 @@ fn nativo_tls_conectar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Val
 
     let stream_tls = rustls::StreamOwned::new(conn, stream);
 
-    // Almacenar en monticulo global
+    // Almacenar en monticulo global, reusando slots cerrados (si no, un
+    // servidor que abre una conexión por pedido hacía crecer el Vec sin techo).
     let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let idx = monticulo.len() as u32;
-    monticulo.push(Some(ConexionTls { stream: stream_tls }));
+    let handle = monticulo.asignar(ConexionTls { stream: stream_tls });
 
-    Ok(ValorFast::entero(idx as i64))
+    Ok(ValorFast::entero(handle))
 }
 
-/// _tls_enviar(tls_idx, datos) -> bool
+/// _tls_enviar(handle, datos) -> bool
 fn nativo_tls_enviar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.len() < 2 {
         return Err(ErrFast::TipoInv(
             "_tls_enviar requiere 2 args: tls_idx, datos".into(),
         ));
     }
-    let tls_idx = obtener_entero(args[0])? as usize;
+    let handle = obtener_entero(args[0])?;
     let datos = obtener_texto(vm, args[1])?;
 
     let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let conn = monticulo
-        .get_mut(tls_idx)
-        .and_then(|c| c.as_mut())
-        .ok_or_else(|| ErrFast::TipoInv("tls_error: conexión cerrada".into()))?;
+    let conn = monticulo.obtener_mut(handle).map_err(ErrFast::TipoInv)?;
 
     conn.stream
         .write_all(datos.as_bytes())
@@ -109,20 +207,17 @@ fn nativo_tls_enviar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valor
     Ok(ValorFast::booleano(true))
 }
 
-/// _tls_recibir(tls_idx) -> texto
+/// _tls_recibir(handle) -> texto
 fn nativo_tls_recibir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
             "_tls_recibir requiere 1 argumento: tls_idx".into(),
         ));
     }
-    let tls_idx = obtener_entero(args[0])? as usize;
+    let handle = obtener_entero(args[0])?;
 
     let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let conn = monticulo
-        .get_mut(tls_idx)
-        .and_then(|c| c.as_mut())
-        .ok_or_else(|| ErrFast::TipoInv("tls_error: conexión cerrada".into()))?;
+    let conn = monticulo.obtener_mut(handle).map_err(ErrFast::TipoInv)?;
 
     let mut buf = vec![0u8; 65536];
     let n = conn
@@ -139,39 +234,96 @@ fn nativo_tls_recibir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
     Ok(ValorFast::texto(vm.reservar_texto(s.into())))
 }
 
-/// _tls_cerrar(tls_idx) -> nulo
+/// _tls_cerrar(handle) -> nulo
 fn nativo_tls_cerrar(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
             "_tls_cerrar requiere 1 argumento: tls_idx".into(),
         ));
     }
-    let tls_idx = obtener_entero(args[0])? as usize;
+    let handle = obtener_entero(args[0])?;
 
-    let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    if let Some(Some(conn)) = monticulo.get_mut(tls_idx) {
-        let _ = conn.stream.sock.shutdown(std::net::Shutdown::Both);
-        monticulo[tls_idx] = None;
-    }
+    MONTICULO_TLS.lock().unwrap().cerrar(handle);
 
     Ok(ValorFast::nulo())
 }
 
-/// _tls_activo(tls_idx) -> bool
+/// _tls_activo(handle) -> bool
 fn nativo_tls_activo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
             "_tls_activo requiere 1 argumento: tls_idx".into(),
         ));
     }
-    let tls_idx = obtener_entero(args[0])? as usize;
+    let handle = obtener_entero(args[0])?;
 
-    let monticulo = MONTICULO_TLS.lock().unwrap();
-    let activo = monticulo
-        .get(tls_idx)
-        .and_then(|c| c.as_ref())
-        .map(|conn| conn.stream.sock.peer_addr().is_ok())
-        .unwrap_or(false);
+    let activo = MONTICULO_TLS.lock().unwrap().activo(handle);
 
     Ok(ValorFast::booleano(activo))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Conexión TLS sin handshake: alcanza para probar el libro de slots.
+    fn conexion_de_prueba() -> ConexionTls {
+        let escucha = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let tcp = std::net::TcpStream::connect(escucha.local_addr().unwrap()).unwrap();
+        let mut raiz = rustls::RootCertStore::empty();
+        raiz.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let config = std::sync::Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(raiz)
+                .with_no_client_auth(),
+        );
+        let conn = rustls::ClientConnection::new(
+            config,
+            ServerName::try_from("localhost".to_string()).unwrap(),
+        )
+        .unwrap();
+        ConexionTls {
+            stream: rustls::StreamOwned::new(conn, tcp),
+        }
+    }
+
+    fn monticulo_vacio() -> MonticuloTls {
+        MonticuloTls {
+            conexiones: Vec::new(),
+            generaciones: Vec::new(),
+            libres: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn handle_viejo_no_cierra_la_conexion_que_reuso_el_indice() {
+        let mut monticulo = monticulo_vacio();
+
+        let handle_a = monticulo.asignar(conexion_de_prueba());
+        monticulo.cerrar(handle_a);
+        // El índice de `a` se reusa: ABA clásico.
+        let handle_b = monticulo.asignar(conexion_de_prueba());
+
+        let (idx_a, gen_a) = descomponer_handle(handle_a).unwrap();
+        let (idx_b, gen_b) = descomponer_handle(handle_b).unwrap();
+        assert_eq!(idx_a, idx_b, "el test necesita que el slot se reuse");
+        assert_ne!(gen_a, gen_b, "la generación debe cambiar al reusar el slot");
+
+        // El handle viejo de `a` no debe cerrar `b`.
+        monticulo.cerrar(handle_a);
+        assert!(
+            monticulo.activo(handle_b),
+            "cerrar con el handle viejo cerró la conexión nueva"
+        );
+        assert!(monticulo.obtener_mut(handle_b).is_ok());
+
+        // Tampoco sirve para escribir en `b`: falla claro.
+        let error = match monticulo.obtener_mut(handle_a) {
+            Ok(_) => panic!("el handle viejo no debía alcanzar la conexión nueva"),
+            Err(e) => e,
+        };
+        assert!(error.contains("obsoleto"), "mensaje: {error}");
+
+        monticulo.cerrar(handle_b);
+    }
 }

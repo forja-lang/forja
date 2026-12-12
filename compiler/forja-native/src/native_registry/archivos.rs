@@ -137,6 +137,9 @@ pub fn nativo_archivo_existe(
         ));
     }
     let ruta = obtener_texto(vm, args[0])?;
+    if vm.sandbox_fs().verificar_lectura(&ruta).is_err() {
+        return Ok(ValorFast::booleano(false));
+    }
     Ok(ValorFast::booleano(std::path::Path::new(&ruta).exists()))
 }
 
@@ -154,6 +157,9 @@ pub fn nativo_archivo_eliminar(
         return Err(ErrFast::TipoInv(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
     }
     match std::fs::remove_file(&ruta) {
         Ok(()) => Ok(ValorFast::entero(0i64)),
@@ -183,6 +189,12 @@ pub fn nativo_archivo_copiar(
             "ruta_invalida: las rutas no pueden estar vacías".into(),
         ));
     }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&origen) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&destino) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
     match std::fs::copy(&origen, &destino) {
         Ok(_) => Ok(ValorFast::entero(0i64)),
         // Los módulos de std/archivo esperan el centinela -1 para devolver
@@ -211,6 +223,12 @@ pub fn nativo_archivo_mover(
             "ruta_invalida: las rutas no pueden estar vacías".into(),
         ));
     }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&origen) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&destino) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
     match std::fs::rename(&origen, &destino) {
         Ok(()) => Ok(ValorFast::entero(0i64)),
         // Los módulos de std/archivo esperan el centinela -1 para devolver
@@ -237,6 +255,9 @@ pub fn nativo_archivo_tamano(
         return Err(ErrFast::TipoInv(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
     }
     match std::fs::metadata(&ruta) {
         Ok(meta) => {
@@ -268,6 +289,9 @@ pub fn nativo_directorio_crear(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
     }
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
     match std::fs::create_dir_all(&ruta) {
         Ok(()) => Ok(ValorFast::entero(0i64)),
         // Los módulos de std/archivo esperan el centinela -1 para devolver
@@ -295,6 +319,9 @@ pub fn nativo_directorio_eliminar(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
     }
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
     match std::fs::remove_dir_all(&ruta) {
         Ok(()) => Ok(ValorFast::entero(0i64)),
         // Los módulos de std/archivo esperan el centinela -1 para devolver
@@ -321,6 +348,9 @@ pub fn nativo_directorio_listar(
         return Err(ErrFast::TipoInv(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
     }
     match std::fs::read_dir(&ruta) {
         Ok(entradas) => {
@@ -358,6 +388,9 @@ pub fn nativo_archivo_informacion(
         return Err(ErrFast::TipoInv(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
+    }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
     }
     match std::fs::metadata(&ruta) {
         Ok(meta) => {
@@ -414,6 +447,9 @@ pub fn nativo_archivo_leer_binario(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
     }
+    if let Err(e) = vm.sandbox_fs().verificar_lectura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
     match std::fs::read(&ruta) {
         Ok(octetos) => {
             let hex_texto = octetos
@@ -454,17 +490,11 @@ pub fn nativo_archivo_escribir_binario(
             "ruta_invalida: la ruta no puede estar vacía".into(),
         ));
     }
-    // Decodificar hex a bytes
-    let octetos: Vec<u8> = (0..hex_texto.len())
-        .step_by(2)
-        .filter_map(|i| {
-            if i + 1 < hex_texto.len() {
-                u8::from_str_radix(&hex_texto[i..i + 2], 16).ok()
-            } else {
-                None
-            }
-        })
-        .collect();
+    if let Err(e) = vm.sandbox_fs().verificar_escritura(&ruta) {
+        return Err(ErrFast::TipoInv(format!("Sandbox: {}", e)));
+    }
+    // Decodificar hex a bytes (error claro si no es hex válido)
+    let octetos = hex_a_bytes(&hex_texto)?;
     match std::fs::write(&ruta, &octetos) {
         Ok(()) => Ok(ValorFast::entero(0i64)),
         // Los módulos de std/archivo esperan el centinela -1 para devolver

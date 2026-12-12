@@ -363,7 +363,7 @@ pub fn nativo_bencode_decodificar(
     }
 
     let hex_bencode = obtener_texto(vm, args[0])?;
-    let data = hex_a_bytes(&hex_bencode);
+    let data = hex_a_bytes(&hex_bencode)?;
 
     if data.is_empty() {
         let _idx = vm.reservar_texto(Arc::from(""));
@@ -431,7 +431,7 @@ pub fn nativo_url_codificar_binario(
     }
 
     let hex_texto = obtener_texto(vm, args[0])?;
-    let octetos = hex_a_bytes(&hex_texto);
+    let octetos = hex_a_bytes(&hex_texto)?;
 
     let mut resultado = String::with_capacity(octetos.len() * 3);
     for &b in &octetos {
