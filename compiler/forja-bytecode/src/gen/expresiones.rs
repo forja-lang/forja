@@ -960,6 +960,19 @@ impl GeneradorBytecode {
                     argumentos.len(),
                 ));
             }
+
+            // `m["k"](args)`: el callee es un valor ya evaluado (closure); la
+            // llamada es indirecta y el destinatario se empuja primero.
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                self.generar_expresion(destinatario);
+                for arg in argumentos {
+                    self.generar_expresion(arg);
+                }
+                self.emitir(Opcode::LlamarClausura(argumentos.len()));
+            }
         }
         self.profundidad_actual -= 1;
     }

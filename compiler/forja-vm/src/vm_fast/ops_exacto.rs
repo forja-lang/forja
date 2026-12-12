@@ -6,13 +6,133 @@
 use super::*;
 
 impl ForjaFast {
+    /// Divide dos `Exacto` (coeficiente, escala).
+    ///
+    /// Antes truncaba en 20 dígitos y dejaba siempre escala 20, así que
+    /// `10.0 / 4.0` daba `2.50000000000000000000` y repartir plata perdía
+    /// centavos. Ahora redondea a la mitad hacia arriba y recorta los ceros de
+    /// cola hasta la escala de los operandos.
+    pub(crate) fn dividir_exacto(
+        &mut self,
+        a_coef: i128,
+        a_escala: u32,
+        b_coef: i128,
+        b_escala: u32,
+    ) -> Result<ValorFast, ErrFast> {
+        if b_coef == 0 {
+            return Ok(ValorFast::nulo());
+        }
+        const EXTRA: u32 = 20;
+        let (a_adj, b_adj, _) = homogeneizar_exacto_fast(a_coef, a_escala, b_coef, b_escala);
+        let factor = 10_i128.wrapping_pow(EXTRA);
+        let dividendo = a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
+        // Mitad del divisor, con el signo del cociente: redondeo mitad afuera.
+        let ajuste = b_adj.abs() / 2;
+        let ajuste = if (dividendo < 0) != (b_adj < 0) {
+            -ajuste
+        } else {
+            ajuste
+        };
+        let numerador = dividendo.checked_add(ajuste).ok_or(ErrFast::OverflowArit)?;
+        let mut coef = numerador.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
+        let mut escala = EXTRA;
+        let minimo = a_escala.max(b_escala);
+        while escala > minimo && coef % 10 == 0 {
+            coef /= 10;
+            escala -= 1;
+        }
+        Ok(self.exacto_valor(coef, escala))
+    }
+
+    /// Resto de dos `Exacto` (coeficiente, escala): `a - trunc(a/b)*b`.
+    ///
+    /// La escala es la del mayor de los operandos y el signo sigue al dividendo,
+    /// como `%` de enteros y `fmod` en C. El desazucarado viejo (`a - (a/b)*b`
+    /// con división real) daba 0 siempre: `7.0 % 2.0` daba `0.00`.
+    pub(crate) fn resto_exacto(
+        &mut self,
+        a_coef: i128,
+        a_escala: u32,
+        b_coef: i128,
+        b_escala: u32,
+    ) -> Result<ValorFast, ErrFast> {
+        if b_coef == 0 {
+            return Ok(ValorFast::nulo());
+        }
+        let (a_adj, b_adj, escala) = homogeneizar_exacto_fast(a_coef, a_escala, b_coef, b_escala);
+        // `rem` trunca hacia cero; el único caso que desborda (mínimo / -1) da 0.
+        let resto = a_adj.checked_rem(b_adj).unwrap_or(0);
+        Ok(self.exacto_valor(resto, escala))
+    }
+
+    /// `%` con despacho por tipo en runtime.
+    ///
+    /// El desazucarado `a - (a/b)*b` sólo es válido para enteros: con división
+    /// real da 0 siempre. Por eso el bytecode emite `Opcode::Resto` cuando los
+    /// tipos no son dos `Entero` conocidos, y acá se decide por el valor, como
+    /// el resto de la VM.
+    pub(crate) fn resto_binario(
+        &mut self,
+        a: ValorFast,
+        b: ValorFast,
+    ) -> Result<ValorFast, ErrFast> {
+        if a.es_exacto() || b.es_exacto() {
+            let a = self.normalizar_a_exacto(a);
+            let b = self.normalizar_a_exacto(b);
+            return if a.es_exacto() && b.es_exacto() {
+                let ae = self.obtener_exacto(a.indice_exacto());
+                let be = self.obtener_exacto(b.indice_exacto());
+                self.resto_exacto(ae.coeficiente, ae.escala, be.coeficiente, be.escala)
+            } else if a.es_entero() && b.es_exacto() {
+                let be = self.obtener_exacto(b.indice_exacto());
+                self.resto_exacto(a.a_entero() as i128, 0, be.coeficiente, be.escala)
+            } else if a.es_exacto() && b.es_entero() {
+                let ae = self.obtener_exacto(a.indice_exacto());
+                self.resto_exacto(ae.coeficiente, ae.escala, b.a_entero() as i128, 0)
+            } else {
+                Err(ErrFast::TipoInv(
+                    "operación Exacto con un operando que no es Exacto, Entero ni Decimal"
+                        .to_string(),
+                ))
+            };
+        }
+        if a.es_entero() && b.es_entero() {
+            return Ok(if b.a_entero() == 0 {
+                ValorFast::nulo()
+            } else {
+                obtener_small_entero_fast(a.a_entero().wrapping_rem(b.a_entero()))
+            });
+        }
+        if a.es_flotante() || b.es_flotante() {
+            let x = if a.es_flotante() {
+                a.a_flotante()
+            } else {
+                a.a_entero() as f64
+            };
+            let y = if b.es_flotante() {
+                b.a_flotante()
+            } else {
+                b.a_entero() as f64
+            };
+            return Ok(if y == 0.0 {
+                ValorFast::nulo()
+            } else {
+                ValorFast::flotante(x % y)
+            });
+        }
+        // Sin Exacto de por medio, un operando no numérico da `nulo`, que es lo
+        // que hacía el desazucarado viejo (`texto / n` → nulo). No convertir esto
+        // en error: hay programas que hacen `%` sobre un valor sin tipo.
+        Ok(ValorFast::nulo())
+    }
+
     /// Convierte un `Decimal` a `Exacto` para las operaciones Exacto (escala 10,
     /// la misma que `DecimalAExacto`).
     ///
     /// El backend AST coerciona los argumentos al tipo del parámetro, pero el IR
     /// no: sin esto `Exacto * Decimal` funcionaba por una ruta y fallaba por la
     /// otra (divergencia AST/IR en `400_exacto`).
-    fn normalizar_a_exacto(&mut self, v: ValorFast) -> ValorFast {
+    pub(crate) fn normalizar_a_exacto(&mut self, v: ValorFast) -> ValorFast {
         if v.es_flotante() {
             let escala = 10u32;
             let coeff = (v.a_flotante() * 10_f64.powi(escala as i32)) as i128;
@@ -179,57 +299,13 @@ impl ForjaFast {
                 let val = if a.es_exacto() && b.es_exacto() {
                     let ae = self.obtener_exacto(a.indice_exacto());
                     let be = self.obtener_exacto(b.indice_exacto());
-                    if be.coeficiente == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let extra = 20; // precisión extra para división
-                                        // Homogeneizar primero: ambos coeficientes a misma escala
-                        let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                            ae.coeficiente,
-                            ae.escala,
-                            be.coeficiente,
-                            be.escala,
-                        );
-                        // Luego agregar precisión extra solo al dividendo
-                        let factor = 10_i128.wrapping_pow(extra);
-                        let dividendo = a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                        let cociente = dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, extra)
-                    }
+                    self.dividir_exacto(ae.coeficiente, ae.escala, be.coeficiente, be.escala)?
                 } else if a.es_entero() && b.es_exacto() {
                     let be = self.obtener_exacto(b.indice_exacto());
-                    if be.coeficiente == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let extra = 20;
-                        let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                            a.a_entero() as i128,
-                            0,
-                            be.coeficiente,
-                            be.escala,
-                        );
-                        let factor = 10_i128.wrapping_pow(extra);
-                        let dividendo = a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                        let cociente = dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, extra)
-                    }
+                    self.dividir_exacto(a.a_entero() as i128, 0, be.coeficiente, be.escala)?
                 } else if a.es_exacto() && b.es_entero() {
                     let ae = self.obtener_exacto(a.indice_exacto());
-                    if b.a_entero() == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let extra = 20;
-                        let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                            ae.coeficiente,
-                            ae.escala,
-                            b.a_entero() as i128,
-                            0,
-                        );
-                        let factor = 10_i128.wrapping_pow(extra);
-                        let dividendo = a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                        let cociente = dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, extra)
-                    }
+                    self.dividir_exacto(ae.coeficiente, ae.escala, b.a_entero() as i128, 0)?
                 } else {
                     // Un exacto con un operando que no lo es (p. ej. un literal
                     // Decimal asignado a una variable Exacto) no debe dar Nulo en
@@ -239,6 +315,13 @@ impl ForjaFast {
                             .to_string(),
                     ));
                 };
+                self.empujar_valor(val);
+                self.ip += 1;
+            }
+            Opcode::Resto => {
+                let b = self.desapilar_valor()?;
+                let a = self.desapilar_valor()?;
+                let val = self.resto_binario(a, b)?;
                 self.empujar_valor(val);
                 self.ip += 1;
             }

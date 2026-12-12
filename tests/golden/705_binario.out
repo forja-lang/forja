@@ -1,0 +1,7 @@
+=== BINARIO ===
+Bytes:      5 (tamaño esperado 5)
+Hex:        4164000000
+Desempaquetado: [65,100]
+Roundtrip hex: verdadero
+be i=1: 00000001
+le i=1: 01000000

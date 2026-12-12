@@ -103,8 +103,10 @@ impl ForjaFast {
             BuiltinFast::Longitud => {
                 let v = self.desapilar_valor()?;
                 if v.es_texto() {
+                    // Caracteres, no bytes: es la unidad que usan `subcadena`,
+                    // `caracter_en` e `indice_de`.
                     self.empujar_valor(obtener_small_entero_fast(
-                        self.obtener_texto(v.indice_texto()).len() as i64,
+                        self.obtener_texto(v.indice_texto()).chars().count() as i64,
                     ));
                 } else if v.es_arreglo() {
                     self.empujar_valor(obtener_small_entero_fast(

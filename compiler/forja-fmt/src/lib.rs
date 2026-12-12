@@ -789,6 +789,20 @@ impl Formatter {
                 }
                 format!("{}({})", nombre, args.join(", "))
             }
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                let mut args = Vec::new();
+                for a in argumentos {
+                    args.push(self.expresion_a_texto(a));
+                }
+                format!(
+                    "{}({})",
+                    self.expresion_a_texto(destinatario),
+                    args.join(", ")
+                )
+            }
             Expresion::AccesoMiembro { objeto, miembro } => {
                 let obj = self.expresion_a_texto(objeto);
                 format!("{}.{}", obj, miembro)

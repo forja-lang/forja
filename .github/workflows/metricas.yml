@@ -1,0 +1,67 @@
+name: CI / Métricas
+
+# Las cifras publicadas (líneas de Rust, ejemplos, módulos) se derivan del
+# código, así que nadie las mantiene a mano: este workflow las recalcula y, en
+# push a main, commitea el README cuando cambian.
+#
+# Vive aparte de `ci.yml` porque es el ÚNICO workflow de CI que escribe en el
+# repo (`contents: write` + `git push`). Mezclarlo con la validación obligaba a
+# dar permiso de escritura a un workflow que sólo debía leer.
+#
+# Límites de la activación automática:
+#   - en PR sólo comprueba (`--check`) y avisa; nunca reescribe la rama de
+#     nadie ni deja un check pendiente (`continue-on-error`).
+#   - en push a main/master escribe y commitea.
+#   - no se re-dispara a sí mismo: si el último commit es el suyo, no corre
+#     (evita el bucle push → commit → push).
+#   - `concurrency` serializa: dos pushes seguidos no compiten por el README.
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metricas-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  metricas:
+    name: Cifras de documentación
+    # Guarda anti-bucle: el commit de las métricas no vuelve a disparar el job.
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(metricas)')
+    runs-on: ubuntu-latest
+    permissions:
+      # Sólo lo necesita la rama de push; en un PR el token queda en lectura.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Comprobar cifras (PR)
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python scripts/metricas.py --check
+      - name: Recalcular cifras (push a main)
+        if: github.event_name == 'push'
+        run: python scripts/metricas.py --write
+      - name: Commit del README (push a main)
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "✅ Cifras del README al día"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "chore(metricas): cifras de documentación al día"
+          git push

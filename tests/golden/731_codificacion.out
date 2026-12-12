@@ -1,0 +1,8 @@
+=== CODIFICACIÓN ===
+base64:    Rm9yamE=
+roundtrip: Forja
+hex:       466F726A61
+roundtrip: Forja
+url:       hola%20mundo%20%26%20mas
+roundtrip: hola mundo & mas
+base64 inválido: Texto base64 inválido

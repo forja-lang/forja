@@ -1,6 +1,6 @@
 [package]
 name = "forja-interprete"
-version = "0.11.0"
+version.workspace = true
 edition = "2021"
 description = "Intérprete tree-walking de Forja compartido por la GUI nativa y la web"
 authors = ["forja-lang"]

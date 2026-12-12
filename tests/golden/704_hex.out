@@ -1,0 +1,13 @@
+=== HEX ===
+decimal_a_hex(255) = FF
+decimal_a_binario(10) = 1010
+decimal_a_octal(64) = 100
+hex_a_decimal('ff') = 255
+binario_a_decimal('1010') = 10
+octal_a_decimal('100') = 64
+y_bits('f0','3c') = 30
+o_bits('f0','0f') = FF
+xor_bits('ff','0f') = F0
+texto_a_hex('Forja') = 466F726A61
+hex_a_texto = Forja
+hex_a_decimal('zz') → Error: Caracter inválido 'z' para base 16

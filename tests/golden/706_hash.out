@@ -1,0 +1,9 @@
+=== HASH ===
+sha1('Forja') = 170ee42981a49d93d909644ac246aa8875881394
+sha224('Forja') = 2ff3c6b73c1cc1a20d3924c2f64edff1d61f6b951e9865c6028c0dfc
+sha256('Forja') = 8b332623d76027b183881833a339036541fa9e08e81241b0808ecaeaae21cdef
+sha384('Forja') = 9b731b023a871d2afa539350b6b00d3eb0df0a193d86b040ecdacd8de5f68de5aad54fbd2d1c0517d21f4e47d06efaf8
+sha512('Forja') = 704a963d95380c67d3e4943facf9ca8c21cb75dde9bfc2b19772b371842b6f8aedd1fa015901fc5f8be15cb0dd185025b92a1557d870af63dd33f94d01b02811
+hmac_sha256('clave','mensaje') = 17e8847a84636888af5a7abe0910e50a0fa28d6f1d3591a175e6e01fcf80b412
+Determinista: falso
+Distinto para otra entrada: verdadero

@@ -1,0 +1,8 @@
+=== AZÚCAR SINTÁCTICA ===
+acceso = permitido
+a = 10, b = 20
+intercambio: x = 2, y = 1
+host   = localhost
+puerto = 8080
+persona = Ana (25)
+persona = Luis (30)

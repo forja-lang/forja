@@ -2878,6 +2878,10 @@ impl CompilerAsm {
                 self.emitir_fault("LlamadaMetodo");
                 ret.to_string()
             }
+            Expresion::Invocar { .. } => {
+                self.emitir_fault("Invocar");
+                ret.to_string()
+            }
             Expresion::LiteralExacto(_, _) => {
                 self.emitir_fault("LiteralExacto");
                 ret.to_string()

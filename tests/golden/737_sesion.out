@@ -1,0 +1,12 @@
+=== SESIÓN ===
+almacenes creados: verdadero
+sesión creada:     verdadero
+cantidad:          1
+firmar/verificar:  verdadero
+firma inválida:    verdadero
+csrf correcto:     verdadero
+csrf incorrecto:   falso
+renovar:           verdadero
+rotar:             verdadero
+tras invalidar:    1
+expiradas limpiadas: 2

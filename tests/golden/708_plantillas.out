@@ -1,0 +1,7 @@
+=== PLANTILLAS ===
+<h1>Hola Ana</h1>
+<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>
+<div><b>negrita</b></div>
+Cuenta bloqueada
+<ul><li>1</li><li>2</li><li>3</li></ul>
+<ul><li>comprar</li><li>estudiar</li><li>descansar</li></ul>

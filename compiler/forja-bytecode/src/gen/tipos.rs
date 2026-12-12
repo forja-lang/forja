@@ -168,8 +168,24 @@ impl GeneradorBytecode {
         izquierda: &Expresion,
         derecha: &Expresion,
     ) {
-        // Para módulo, siempre usamos la descomposición genérica (no hay ModInt/ModFloat)
+        // Intentar inferir tipos para especialización en compile-time
+        let tipo_izq = self.inferir_tipo_expresion(izquierda);
+        let tipo_der = self.inferir_tipo_expresion(derecha);
+
+        // Módulo: sólo se desazucara cuando los DOS lados son `Entero` conocidos
+        // (ahí `a - (a/b)*b` es resto entero exacto). En cualquier otro caso se
+        // emite `Opcode::Resto`, que decide por el valor en runtime: con división
+        // real el desazucarado daba 0 para `Decimal`/`Exacto`, y con tipos
+        // desconocidos (parámetros sin anotar) también.
         if let Operador::Modulo = op {
+            let ambos_entero =
+                matches!(tipo_izq, Some(Tipo::Entero)) && matches!(tipo_der, Some(Tipo::Entero));
+            if !ambos_entero {
+                self.generar_expresion(izquierda);
+                self.generar_expresion(derecha);
+                self.emitir(Opcode::Resto);
+                return;
+            }
             // a % b = a - (a/b)*b
             // FIX: Usamos variable temporal para evitar doble evaluación de b.
             // El patrón anterior evaluaba derecha dos veces (bug si tiene side effects).
@@ -187,10 +203,6 @@ impl GeneradorBytecode {
             self.emitir(Opcode::Restar); // [a % b]
             return;
         }
-
-        // Intentar inferir tipos para especialización en compile-time
-        let tipo_izq = self.inferir_tipo_expresion(izquierda);
-        let tipo_der = self.inferir_tipo_expresion(derecha);
 
         let especializado = match (op, tipo_izq.clone(), tipo_der.clone()) {
             // Aritméticas: Entero-Entero

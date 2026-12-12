@@ -1176,30 +1176,30 @@ impl Transpiler {
         }
     }
 
-/// `este.campo = valor` como `(campo, valor)`.
-///
-/// El parser emite estas asignaciones como
-/// `Declaracion::Expresion(Expresion::AsignacionCampo { .. })`; la variante
-/// `AsignacionMiembro` quedó vieja y no la produce nadie, pero se acepta por las
-/// dudas. Sin esto el constructor se generaba con `Clase { }` vacío y Rust
-/// fallaba con «missing fields in initializer».
-fn asignacion_a_este<'a>(decl: &'a Declaracion) -> Option<(String, &'a Expresion)> {
-    let es_este = |objeto: &Expresion| {
-        matches!(objeto, Expresion::Identificador { nombre, .. } if nombre == "este" || nombre == "self")
-    };
-    match decl {
-        Declaracion::Expresion(Expresion::AsignacionCampo {
-            objeto, campo, valor,
-        }) if es_este(objeto) => Some((campo.clone(), valor)),
-        Declaracion::AsignacionMiembro {
-            objeto,
-            miembro,
-            valor,
-            ..
-        } if es_este(objeto) => Some((miembro.clone(), valor)),
-        _ => None,
+    /// `este.campo = valor` como `(campo, valor)`.
+    ///
+    /// El parser emite estas asignaciones como
+    /// `Declaracion::Expresion(Expresion::AsignacionCampo { .. })`; la variante
+    /// `AsignacionMiembro` quedó vieja y no la produce nadie, pero se acepta por las
+    /// dudas. Sin esto el constructor se generaba con `Clase { }` vacío y Rust
+    /// fallaba con «missing fields in initializer».
+    fn asignacion_a_este<'a>(decl: &'a Declaracion) -> Option<(String, &'a Expresion)> {
+        let es_este = |objeto: &Expresion| matches!(objeto, Expresion::Identificador { nombre, .. } if nombre == "este" || nombre == "self");
+        match decl {
+            Declaracion::Expresion(Expresion::AsignacionCampo {
+                objeto,
+                campo,
+                valor,
+            }) if es_este(objeto) => Some((campo.clone(), valor)),
+            Declaracion::AsignacionMiembro {
+                objeto,
+                miembro,
+                valor,
+                ..
+            } if es_este(objeto) => Some((miembro.clone(), valor)),
+            _ => None,
+        }
     }
-}
 
     fn generar_clases(&mut self, declaraciones: &[Declaracion]) {
         for decl in declaraciones {
@@ -2589,6 +2589,20 @@ fn asignacion_a_este<'a>(decl: &'a Declaracion) -> Option<(String, &'a Expresion
                 format!("{}[{}]", obj_str, idx_str)
             }
 
+            // Llamada a un valor guardado (`m["k"](args)`): el transpilado
+            // invoca la expresión que produce el valor.
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                let callee = self.transpilar_expresion(destinatario);
+                let args: Vec<String> = argumentos
+                    .iter()
+                    .map(|a| self.transpilar_expresion(a))
+                    .collect();
+                format!("({})({})", callee, args.join(", "))
+            }
+
             Expresion::Mapa(pares) => {
                 let entries: Vec<String> = pares
                     .iter()
@@ -3268,6 +3282,20 @@ fn asignacion_a_este<'a>(decl: &'a Declaracion) -> Option<(String, &'a Expresion
             Expresion::AccesoMiembro { objeto, miembro } => {
                 format!("Expresion::AccesoMiembro {{ objeto: Box::new({}), miembro: String::from(\"{}\") }}",
                     self.generar_ast_expresion(objeto), self.esc_ast_texto(miembro))
+            }
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                let args: Vec<String> = argumentos
+                    .iter()
+                    .map(|a| self.generar_ast_expresion(a))
+                    .collect();
+                format!(
+                    "Expresion::Invocar {{ destinatario: Box::new({}), argumentos: vec![{}] }}",
+                    self.generar_ast_expresion(destinatario),
+                    args.join(", ")
+                )
             }
             Expresion::Instanciacion { clase, argumentos } => {
                 let args: Vec<String> = argumentos

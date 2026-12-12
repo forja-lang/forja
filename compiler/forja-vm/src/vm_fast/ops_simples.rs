@@ -84,20 +84,6 @@ impl ForjaFast {
             // evita la colisión de índices con las locales de las funciones.
             Opcode::CargarIndiceGlobal(idx) => {
                 let idx = *idx;
-                // TRACE TEMPORAL (investigación leibniz)
-                if self.show_bytecode && self.ejecutadas < 60 {
-                    eprintln!(
-                        "[TRACE] ejecutadas={} ip={} LoadIdxGlobal({}) = {}",
-                        self.ejecutadas,
-                        self.ip,
-                        idx,
-                        if idx < self.global_var_persist.len() {
-                            self.mostrar_valor(&self.global_var_persist[idx])
-                        } else {
-                            "<out-of-bounds>".to_string()
-                        }
-                    );
-                }
                 if idx < self.global_var_persist.len() {
                     self.empujar_valor(self.global_var_persist[idx]);
                 } else {
@@ -110,16 +96,6 @@ impl ForjaFast {
                 let val = self.desapilar_valor()?;
                 if idx >= self.global_var_persist.len() {
                     self.global_var_persist.resize(idx + 1, ValorFast::nulo());
-                }
-                // TRACE TEMPORAL (investigación leibniz)
-                if self.show_bytecode && self.ejecutadas < 60 {
-                    eprintln!(
-                        "[TRACE] ejecutadas={} ip={} StoreIdxGlobal({}) = {}",
-                        self.ejecutadas,
-                        self.ip,
-                        idx,
-                        self.mostrar_valor(&val)
-                    );
                 }
                 self.global_var_persist[idx] = val;
                 self.ip += 1;
