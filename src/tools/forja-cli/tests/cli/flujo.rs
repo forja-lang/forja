@@ -318,6 +318,32 @@ fn cli_asm_genera_binario_nativo() {
     let _ = std::fs::remove_dir_all(directorio_raiz);
 }
 
+#[test]
+fn cli_asm_sin_gcc_sale_con_codigo_de_error() {
+    let directorio_raiz = directorio_raiz_prueba("asm_sin_gcc");
+    escribir(&directorio_raiz, "hola.fa", "escribir(7)\n");
+    // PATH vacío: gcc no se puede ejecutar. El comando no debe mentir con
+    // éxito cuando el binario nativo no se generó.
+    let sin_compiladores = directorio_raiz.join("sin_compiladores");
+    std::fs::create_dir_all(&sin_compiladores).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_forja"))
+        .args(["asm", "hola.fa"])
+        .current_dir(&directorio_raiz)
+        .env("PATH", &sin_compiladores)
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!o.status.success(), "{}", salida(&o));
+    assert!(
+        directorio_raiz.join("hola.s").is_file(),
+        "el assembly debía quedar generado: {}",
+        salida(&o)
+    );
+    let _ = std::fs::remove_dir_all(directorio_raiz);
+}
+
 // ── Configuración forja.yaml ────────────────────────────────────────────────
 
 #[test]

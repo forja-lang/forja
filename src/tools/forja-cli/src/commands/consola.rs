@@ -304,7 +304,7 @@ pub(crate) fn cmd_transpile(args: &[String]) {
         format!(
             r#"[package]
 name = "{}"
-version = "0.9.6"
+version = "0.1.0"
 edition = "2021"
 
 [workspace]
@@ -343,7 +343,7 @@ features = ["android-native-activity"]
         format!(
             r#"[package]
 name = "{}"
-version = "0.9.6"
+version = "0.1.0"
 edition = "2021"
 
 # Exportado por Forja (fa) desde {} (podés ejecutar directo con 'forja ejecutar')
