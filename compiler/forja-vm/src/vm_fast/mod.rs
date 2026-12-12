@@ -1447,9 +1447,14 @@ impl ForjaFast {
         }
         if v.es_mapa() {
             let m = self.obtener_mapa(v.indice_mapa());
-            let s: Vec<String> = m
-                .iter()
-                .map(|(k, v)| format!("\"{}\":{}", k, self.mostrar_valor(v)))
+            // Claves ordenadas: el orden de un `HashMap` es aleatorio por
+            // proceso, así que sin esto la misma línea cambiaba entre corridas
+            // (goldens y paridad nativo↔VM inestables).
+            let mut claves: Vec<&String> = m.keys().collect();
+            claves.sort();
+            let s: Vec<String> = claves
+                .into_iter()
+                .map(|k| format!("\"{}\":{}", k, self.mostrar_valor(&m[k])))
                 .collect();
             return format!("{{{}}}", s.join(","));
         }

@@ -215,13 +215,17 @@ pub fn json_stringificar_valor(vm: &dyn Anfitrion, val: ValorFast) -> String {
     }
     if val.es_mapa() {
         let m = vm.obtener_mapa(val.indice_mapa());
-        let pares: Vec<String> = m
-            .iter()
-            .map(|(k, v)| {
+        // Claves ordenadas: el `HashMap` no garantiza orden y el JSON salía
+        // distinto en cada corrida (rompía goldens y comparaciones).
+        let mut claves: Vec<&String> = m.keys().collect();
+        claves.sort();
+        let pares: Vec<String> = claves
+            .into_iter()
+            .map(|k| {
                 format!(
                     "\"{}\":{}",
                     json_escapar_texto_inner(k),
-                    json_stringificar_valor(vm, *v)
+                    json_stringificar_valor(vm, m[k])
                 )
             })
             .collect();
