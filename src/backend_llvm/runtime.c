@@ -18,10 +18,16 @@
 //   - los mapas (`forja_mapa_*`) son lineales con linear probing sobre la arena.
 //   - `FORJA_DEBUG_TAGS=1` aborta si al registro entra algo que no sea texto o
 //     arreglo (ver `forja_registrar`).
+/* `_random_bytes` usa `rand_s` (RtlGenRandom por debajo) en Windows; la macro
+ * tiene que estar antes de `<stdlib.h>`. */
+#ifdef _WIN32
+#define _CRT_RAND_S 1
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <errno.h>
 #include <string.h>
 #include <time.h>
 #include <math.h>
@@ -32,6 +38,7 @@
 #include <direct.h>
 #define getcwd _getcwd
 #else
+#include <dirent.h>
 #include <unistd.h>
 #endif
 
@@ -341,23 +348,56 @@ char *forja_decimal_a_texto(double v) {
 
 char *forja_texto_nulo(void) { return forja_dup("nulo"); }
 
+/* Los índices y longitudes de texto son en caracteres UTF-8, como la VM. */
+
+/* Cantidad de caracteres: bytes que no son de continuación (0b10xxxxxx). */
+static int64_t texto_caracteres(const char *s) {
+    int64_t n = 0;
+    for (; *s; s++)
+        if (((unsigned char)*s & 0xC0) != 0x80) n++;
+    return n;
+}
+
+/* Offset en bytes del carácter `i` (o el final del texto si se pasa). */
+static size_t texto_offset(const char *s, int64_t i) {
+    size_t off = 0;
+    while (s[off] && i > 0) {
+        off++;
+        while (((unsigned char)s[off] & 0xC0) == 0x80) off++;
+        i--;
+    }
+    return off;
+}
+
 /* `s[i]`: un texto de un carácter (nulo si el índice se pasa), como la VM. */
 void *forja_texto_indice(const char *s, int64_t i) {
-    if (!s) return NULL;
-    int64_t n = (int64_t)strlen(s);
-    if (i < 0 || i >= n) return NULL;
-    /* Los textos de un carácter se cachean por byte: un recorrido
+    if (!s || i < 0) return NULL;
+    size_t off = texto_offset(s, i);
+    if (!s[off]) return NULL;
+    unsigned char c = (unsigned char)s[off];
+    size_t largo = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    /* Un texto puede venir de un archivo con UTF-8 truncado: no leer de más. */
+    {
+        size_t disp = strlen(s + off);
+        if (largo > disp) largo = disp;
+    }
+    /* Los textos ASCII de un carácter se cachean por byte: un recorrido
      * `texto[i]` en un bucle alocaba uno por vuelta (el matcher de 194 tardaba
      * 37 s). Nadie muta un texto, así que compartirlos es seguro. */
-    unsigned char c = (unsigned char)s[i];
     static char *cache[256];
-    char *r = cache[c];
-    if (!r) {
-        r = forja_texto_alloc(2);
-        r[0] = (char)c;
-        r[1] = ' ';
-        cache[c] = r;
+    if (largo == 1) {
+        char *r = cache[c];
+        if (!r) {
+            r = forja_texto_alloc(2);
+            r[0] = (char)c;
+            r[1] = '\0';
+            cache[c] = r;
+        }
+        return r;
     }
+    char *r = forja_texto_alloc((int64_t)largo + 1);
+    memcpy(r, s + off, largo);
+    r[largo] = '\0';
     return r;
 }
 
@@ -374,26 +414,33 @@ double forja_a_decimal(const char *s) {
     return strtod(s, NULL);
 }
 
-int64_t forja_longitud(const char *s) { return s ? (int64_t)strlen(s) : 0; }
+int64_t forja_longitud(const char *s) { return s ? texto_caracteres(s) : 0; }
 
 int64_t forja_indice_de(const char *s, const char *sub) {
     if (!s || !sub) return -1;
     const char *p = strstr(s, sub);
-    return p ? (int64_t)(p - s) : -1;
+    if (!p) return -1;
+    /* El índice es en caracteres, no en bytes. */
+    int64_t n = 0;
+    for (const char *q = s; q < p; q++)
+        if (((unsigned char)*q & 0xC0) != 0x80) n++;
+    return n;
 }
 
 /* El 3er argumento es la LONGITUD (como la VM), no el índice final:
    `subcadena("hola mundo", 1, 9)` = "ola mundo". */
 char *forja_subcadena(const char *s, int64_t ini, int64_t cant) {
     if (!s) return forja_dup("");
-    int64_t n = (int64_t)strlen(s);
+    int64_t n = texto_caracteres(s);
     if (ini < 0) ini = 0;
     if (ini > n) ini = n;
     if (cant < 0) cant = 0;
     if (ini + cant > n) cant = n - ini;
-    int64_t len = cant;
-    char *r = forja_texto_alloc(len + 1);
-    memcpy(r, s + ini, (size_t)len);
+    size_t desde = texto_offset(s, ini);
+    size_t hasta = texto_offset(s, ini + cant);
+    size_t len = hasta - desde;
+    char *r = forja_texto_alloc((int64_t)len + 1);
+    memcpy(r, s + desde, len);
     r[len] = '\0';
     return r;
 }
@@ -555,11 +602,19 @@ void forja_arreglo_fijar(void *pv, int64_t i, int64_t v) {
     a->datos[i] = v;
 }
 
-/* `v[i]`: arreglo → su casilla, texto → el carácter, otra cosa → `nulo`. */
+/* `forja_mapa_obtener_dinamico` se define más abajo: la clave de un mapa llega
+ * aquí como un i64 y el registro de tags dice si es un Texto. */
+int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave);
+
+/* `v[i]`: arreglo → su casilla, mapa → su entrada, texto → el carácter, otra
+ * cosa → `nulo`. La clave viaja en el i64: el registro de tags dice si es un
+ * Texto (un mapa que devuelve un nativo se indexa con `datos["clave"]`). */
 int64_t forja_indice_dinamico(void *v, int64_t i) {
     switch (forja_tag_de(v)) {
         case FORJA_T_ARREGLO:
             return forja_arreglo_obtener(v, i);
+        case FORJA_T_MAPA:
+            return forja_mapa_obtener_dinamico(v, i);
         case FORJA_T_TEXTO:
             return (int64_t)(intptr_t)forja_texto_indice((const char *)v, i);
         default:
@@ -1002,20 +1057,53 @@ int64_t forja_canal_recibir(void *pc) {
     return n->valor;
 }
 
-/* Intenta recibir sin bloquear: 0 si no hay nada (la VM devuelve nulo). */
-int64_t forja_canal_intentar(void *pc) {
-    ForjaCanal *c = (ForjaCanal *)pc;
+/* Saca un valor del canal sin bloquear: 1 si habia algo, 0 si no. Es el cuerpo
+ * de `forja_canal_intentar`, que lo necesita sin la ambiguedad «0 = vacio». */
+static int forja_canal_sacar(ForjaCanal *c, int64_t *valor) {
     if (!c) return 0;
-    int64_t valor = 0;
+    int sacado = 0;
     forja_mutex_lock(&c->mutex);
     ForjaNodo *n = c->cabeza;
     if (n) {
         c->cabeza = n->sig;
         if (!c->cabeza) c->cola = NULL;
-        valor = n->valor;
+        if (valor) *valor = n->valor;
+        sacado = 1;
     }
     forja_mutex_unlock(&c->mutex);
+    return sacado;
+}
+
+/* Intenta recibir sin bloquear: 0 si no hay nada (la VM devuelve nulo). */
+int64_t forja_canal_intentar(void *pc) {
+    int64_t valor = 0;
+    forja_canal_sacar((ForjaCanal *)pc, &valor);
     return valor;
+}
+
+/* `esperar(ms)` esta definida mas abajo: se adelanta el prototipo. */
+void forja_esperar(int64_t ms);
+
+/* `seleccionar`: sondea los canales en orden cada 1 ms y devuelve el indice del
+ * primero que tenga un valor (0-based), o -1 si no hubo ninguno. El valor ya
+ * extraido se deja en `*valor`: sacarlo aca y no en un `recibir` posterior evita
+ * que otro hilo se lo lleve entre el sondeo y la recepcion (con tres
+ * trabajadores sobre el mismo `rx`, ese `recibir` se colgaria para siempre).
+ * `espera_ms`: -1 no esperar (`otro`), 0 esperar siempre, >0 esperar como
+ * maximo esos ms (`tiempo`). Mismo contrato que la nativa de la VM
+ * (`_seleccionar_canales`). */
+int64_t forja_seleccionar(void **canales, int64_t n, int64_t espera_ms,
+                          int64_t *valor) {
+    if (!canales || n <= 0) return -1;
+    int64_t inicio = forja_tiempo_ms();
+    for (;;) {
+        for (int64_t i = 0; i < n; i++) {
+            if (forja_canal_sacar((ForjaCanal *)canales[i], valor)) return i;
+        }
+        if (espera_ms < 0) return -1;
+        if (espera_ms > 0 && forja_tiempo_ms() - inicio >= espera_ms) return -1;
+        forja_esperar(1);
+    }
 }
 
 /* Lanza `fn(entorno, indice)` en un hilo del sistema y devuelve un handle para
@@ -1207,6 +1295,7 @@ void *forja_exacto_desde_entero(int64_t v) {
 }
 
 void *forja_exacto_sumar(void *pa, void *pb) {
+    if (!pa || !pb) return NULL; /* nulo de una operación previa */
     ForjaExacto a = *(ForjaExacto *)pa;
     ForjaExacto b = *(ForjaExacto *)pb;
     homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
@@ -1215,6 +1304,7 @@ void *forja_exacto_sumar(void *pa, void *pb) {
 }
 
 void *forja_exacto_restar(void *pa, void *pb) {
+    if (!pa || !pb) return NULL;
     ForjaExacto a = *(ForjaExacto *)pa;
     ForjaExacto b = *(ForjaExacto *)pb;
     homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
@@ -1223,6 +1313,7 @@ void *forja_exacto_restar(void *pa, void *pb) {
 }
 
 void *forja_exacto_multiplicar(void *pa, void *pb) {
+    if (!pa || !pb) return NULL;
     ForjaExacto a = *(ForjaExacto *)pa;
     ForjaExacto b = *(ForjaExacto *)pb;
     __int128 r = a.coef * b.coef;
@@ -1230,17 +1321,46 @@ void *forja_exacto_multiplicar(void *pa, void *pb) {
 }
 
 void *forja_exacto_dividir(void *pa, void *pb) {
+    if (!pa || !pb) return NULL;
     ForjaExacto a = *(ForjaExacto *)pa;
     ForjaExacto b = *(ForjaExacto *)pb;
     if (b.coef == 0) return NULL; /* la VM devuelve nulo */
     homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
+    /* Misma semántica que `dividir_exacto` de la VM: 20 dígitos extra,
+     * redondeo mitad afuera y recorte de ceros hasta la escala del mayor. */
     const uint32_t extra = 20;
-    __int128 dividendo = a.coef * pow10_exacto(extra);
-    __int128 r = dividendo / b.coef;
-    return forja_exacto_nuevo((int64_t)(r >> 64), (int64_t)r, extra);
+    __int128 factor = pow10_exacto(extra);
+    /* La VM usa checked_mul y devuelve error de desborde: acá, nulo. */
+    __int128 dividendo;
+    if (__builtin_mul_overflow(a.coef, factor, &dividendo)) return NULL;
+    __int128 ajuste = (b.coef < 0 ? -b.coef : b.coef) / 2;
+    if ((dividendo < 0) != (b.coef < 0)) ajuste = -ajuste;
+    __int128 r = (dividendo + ajuste) / b.coef;
+    uint32_t escala = extra;
+    while (escala > a.escala && r % 10 == 0) {
+        r /= 10;
+        escala--;
+    }
+    return forja_exacto_nuevo((int64_t)(r >> 64), (int64_t)r, escala);
+}
+
+/* Resto real: `a - trunc(a/b)*b`. Misma semántica que `resto_exacto` de la VM:
+ * escala del mayor de los operandos y signo del dividendo (como `%` en C). */
+void *forja_exacto_resto(void *pa, void *pb) {
+    if (!pa || !pb) return NULL;
+    ForjaExacto a = *(ForjaExacto *)pa;
+    ForjaExacto b = *(ForjaExacto *)pb;
+    if (b.coef == 0) return NULL; /* la VM devuelve nulo */
+    homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
+    /* `%` con -1 da siempre 0 y evita el desborde de INT128_MIN / -1. */
+    __int128 r = (b.coef == -1 || b.coef == 1) ? 0 : a.coef % b.coef;
+    return forja_exacto_nuevo((int64_t)(r >> 64), (int64_t)r, a.escala);
 }
 
 int64_t forja_exacto_comparar(void *pa, void *pb) {
+    /* Un Exacto nulo (divisor cero) no debe desreferenciarse: igual a nulo y
+     * distinto de todo lo demás, como en la VM. */
+    if (!pa || !pb) return (!pa && !pb) ? 0 : (pa ? 1 : -1);
     ForjaExacto a = *(ForjaExacto *)pa;
     ForjaExacto b = *(ForjaExacto *)pb;
     homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
@@ -1977,4 +2097,1839 @@ int64_t forja_sistema_cpus(void) {
 void forja_sistema_salir(int64_t codigo) {
     fflush(NULL);
     exit((int)codigo);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * Primitivas de la stdlib que no tenían equivalente nativo.
+ *
+ * Cada función copia la semántica de su gemela de la VM
+ * (`compiler/forja-native/src/native_registry/*.rs`): el mismo `Texto` de
+ * entrada da el mismo `Texto`/`i64`. Los objetos de Forja (Timer,
+ * ReportePerfilado) se arman acá con el layout de la clase —palabra 0 = tag de
+ * la clase, después los campos en orden de declaración— porque las palabras del
+ * objeto son i64/ptr y la memoria es la misma que escribiría el lowering.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* Reloj de pared en milisegundos desde epoch, como
+ * `SystemTime::now().duration_since(UNIX_EPOCH)`: lo usan log y perfilado. */
+static int64_t forja_epoch_ms(void);
+
+/* `_sistema_tiempo_ms`/`_sistema_tiempo_actual_ms` de la VM devuelven ms desde
+ * epoch (SystemTime), no el reloj monótono del proceso. El monotónico
+ * (`forja_tiempo_ms`) queda para medir duraciones y uptime. */
+int64_t forja_sistema_tiempo_ms(void) { return forja_epoch_ms(); }
+
+static int64_t forja_epoch_ms(void) {
+#ifdef _WIN32
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    /* `GetSystemTimePreciseAsFileTime` (100 ns) en vez de
+     * `GetSystemTimeAsFileTime` (~1 ms): un `espera_ms` de una ventana recién
+     * creada daba 59999 por el redondeo del reloj. */
+    GetSystemTimePreciseAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (int64_t)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+/* ── rutas (`std/ruta`) ───────────────────────────────────────────────── */
+/* Mismo criterio que `std::path`: separadores `/` y `\` y se devuelve siempre
+ * `/` (la VM hace `to_string_lossy().replace('\\', "/")`). */
+
+static int forja_es_sep(char c) { return c == '/' || c == (char)92; }
+
+/* `Path::is_absolute`: en Windows hace falta unidad y raíz, o UNC. */
+static int forja_ruta_es_abs(const char *s) {
+    if (!s || !*s) return 0;
+#ifdef _WIN32
+    if (forja_es_sep(s[0]) && forja_es_sep(s[1])) return 1;
+    return ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':' &&
+           forja_es_sep(s[2]);
+#else
+    return s[0] == '/';
+#endif
+}
+
+/* Copia `s` cambiando los separadores por `/`. */
+static char *forja_ruta_barras(const char *s) {
+    if (!s) return forja_dup("");
+    char *r = forja_texto_alloc((int64_t)strlen(s) + 1);
+    size_t i = 0;
+    for (const char *p = s; *p; p++) r[i++] = forja_es_sep(*p) ? '/' : *p;
+    r[i] = '\0';
+    return r;
+}
+
+/* `Path::components()`: descarta los componentes vacíos y `.`, conserva `..`. */
+char *forja_ruta_normalizar(const char *s) {
+    if (!s) return forja_dup("");
+    size_t n = strlen(s);
+    char *r = forja_texto_alloc((int64_t)n + 3);
+    size_t o = 0;
+    const char *p = s;
+    /* Prefijo de unidad (`C:`) y raíz. */
+    if (n >= 2 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':') {
+        r[o++] = p[0];
+        r[o++] = ':';
+        p += 2;
+        if (forja_es_sep(*p)) {
+            r[o++] = '/';
+            p++;
+        }
+    } else if (forja_es_sep(*p)) {
+        r[o++] = '/';
+        p++;
+    }
+    while (*p) {
+        const char *ini = p;
+        while (*p && !forja_es_sep(*p)) p++;
+        size_t largo = (size_t)(p - ini);
+        while (forja_es_sep(*p)) p++;
+        if (largo == 0 || (largo == 1 && ini[0] == '.')) continue;
+        if (o && r[o - 1] != '/') r[o++] = '/';
+        memcpy(r + o, ini, largo);
+        o += largo;
+    }
+    r[o] = '\0';
+    return r;
+}
+
+/* `Path::join`: si la parte es absoluta gana ella; si la base ya termina en
+ * separador no se agrega otro. */
+char *forja_ruta_unir(const char *base, const char *parte) {
+    if (!base) base = "";
+    if (!parte) parte = "";
+    size_t lb = strlen(base), lp = strlen(parte);
+    if (!*parte || forja_ruta_es_abs(parte)) return forja_ruta_barras(parte);
+    if (!*base) return forja_ruta_barras(parte);
+    int pegado = forja_es_sep(base[lb - 1]);
+    char *completa = forja_texto_alloc((int64_t)(lb + lp + 2));
+    memcpy(completa, base, lb);
+    memcpy(completa + lb + (pegado ? 0 : 1), parte, lp);
+    if (!pegado) completa[lb] = '/';
+    completa[lb + lp + (pegado ? 0 : 1)] = '\0';
+    return forja_ruta_barras(completa);
+}
+
+/* Último componente (`Path::file_name`): NULL si la ruta termina en `..` o no
+ * tiene componentes. */
+static const char *forja_ruta_ultimo(const char *s, size_t *largo) {
+    if (!s) return NULL;
+    size_t n = strlen(s);
+    while (n > 0 && forja_es_sep(s[n - 1])) n--;
+    if (n == 0) return NULL;
+    size_t ini = n;
+    while (ini > 0 && !forja_es_sep(s[ini - 1])) ini--;
+    if (n - ini == 2 && s[ini] == '.' && s[ini + 1] == '.') return NULL;
+    *largo = n - ini;
+    return s + ini;
+}
+
+/* `Path::extension`: sin extensión → "", y `.oculto` no tiene. */
+char *forja_ruta_extension(const char *s) {
+    size_t l = 0;
+    const char *nombre = forja_ruta_ultimo(s, &l);
+    if (!nombre) return forja_dup("");
+    size_t punto = l;
+    while (punto > 0 && nombre[punto - 1] != '.') punto--;
+    if (punto <= 1) return forja_dup("");
+    return forja_dup(nombre + punto);
+}
+
+/* `Path::with_extension("")`: corta en el punto de la extensión. */
+char *forja_ruta_sin_extension(const char *s) {
+    size_t l = 0;
+    const char *nombre = forja_ruta_ultimo(s, &l);
+    if (!nombre) return forja_ruta_barras(s);
+    size_t punto = l;
+    while (punto > 0 && nombre[punto - 1] != '.') punto--;
+    if (punto <= 1) return forja_ruta_barras(s);
+    size_t corte = (size_t)(nombre - s) + punto - 1;
+    char *r = forja_texto_alloc((int64_t)corte + 1);
+    size_t i = 0;
+    for (size_t k = 0; k < corte; k++) r[i++] = forja_es_sep(s[k]) ? '/' : s[k];
+    r[i] = '\0';
+    return r;
+}
+
+char *forja_ruta_nombre_archivo(const char *s) {
+    size_t l = 0;
+    const char *nombre = forja_ruta_ultimo(s, &l);
+    if (!nombre) return forja_dup("");
+    char *r = forja_texto_alloc((int64_t)l + 1);
+    memcpy(r, nombre, l);
+    r[l] = '\0';
+    return r;
+}
+
+/* `Path::parent`. shortcut: en Windows el prefijo de unidad pierde la raíz
+ * (`C:/a` → `C:`, la VM da `C:/`); alinear si aparece un caso real. */
+char *forja_ruta_dir_padre(const char *s) {
+    size_t l = 0;
+    const char *nombre = forja_ruta_ultimo(s, &l);
+    if (!nombre) return forja_dup("");
+    size_t corte = (size_t)(nombre - s);
+    int es_raiz = corte > 0 && forja_es_sep(s[0]);
+    while (corte > 0 && forja_es_sep(s[corte - 1])) corte--;
+    if (corte == 0) return forja_dup(es_raiz ? "/" : "");
+    char *r = forja_texto_alloc((int64_t)corte + 1);
+    size_t i = 0;
+    for (size_t k = 0; k < corte; k++) r[i++] = forja_es_sep(s[k]) ? '/' : s[k];
+    r[i] = '\0';
+    return r;
+}
+
+/* `Path::is_absolute`. */
+int64_t forja_ruta_es_absoluta(const char *s) { return forja_ruta_es_abs(s) ? 1 : 0; }
+
+/* `ruta.absoluta`: la ruta tal cual si ya es absoluta; si no, cwd + ruta. "" si
+ * no hay cwd (la VM devuelve `nulo`; `std/ruta` compara contra ""). */
+char *forja_ruta_absoluta(const char *s) {
+    if (forja_ruta_es_abs(s)) return forja_ruta_barras(s);
+    char cwd[4096];
+    if (!getcwd(cwd, sizeof cwd)) return forja_dup("");
+    return forja_ruta_unir(cwd, s);
+}
+
+/* `std::path::MAIN_SEPARATOR`. */
+char *forja_ruta_separador(void) {
+#ifdef _WIN32
+    return forja_dup("\\");
+#else
+    return forja_dup("/");
+#endif
+}
+
+/* ── log (`std/log`) ──────────────────────────────────────────────────── */
+static int64_t forja_log_nivel = 1; /* INFO, como el OnceLock de la VM */
+static char *forja_log_archivo = NULL;
+
+static int64_t forja_log_nivel_num(const char *nivel) {
+    if (!nivel) return 1;
+    if (strcmp(nivel, "DEBUG") == 0) return 0;
+    if (strcmp(nivel, "INFO") == 0) return 1;
+    if (strcmp(nivel, "ADVERTENCIA") == 0) return 2;
+    if (strcmp(nivel, "ERROR") == 0) return 3;
+    if (strcmp(nivel, "CRITICAL") == 0) return 4;
+    return 1;
+}
+
+void forja_log_configurar(const char *nivel, const char *archivo) {
+    forja_log_nivel = forja_log_nivel_num(nivel);
+    forja_log_archivo = forja_dup(archivo ? archivo : "");
+}
+
+/* `[timestamp_ms] [NIVEL] mensaje`: a stderr, o al archivo si se configuró uno. */
+void forja_log_escribir(const char *nivel, const char *mensaje) {
+    if (forja_log_nivel_num(nivel) < forja_log_nivel) return;
+    const char *n = nivel ? nivel : "";
+    const char *m = mensaje ? mensaje : "";
+    int64_t ts = forja_epoch_ms();
+    FILE *f = stderr;
+    int abrir = forja_log_archivo && *forja_log_archivo;
+    if (abrir) {
+        f = fopen(forja_log_archivo, "a");
+        if (!f) return;
+    }
+    fprintf(f, "[%lld] [%s] %s\n", (long long)ts, n, m);
+    if (abrir) fclose(f);
+}
+
+/* ── env (`std/env`) ──────────────────────────────────────────────────── */
+#ifdef _WIN32
+extern char **_environ;
+#define FORJA_ENVIRON _environ
+#else
+extern char **environ;
+#define FORJA_ENVIRON environ
+#endif
+
+/* `std/env.fa` distingue "no parseable" por `val == nulo` (bits 0), así que
+ * NULL es la respuesta correcta para un texto que no es un entero. */
+char *forja_env_parsear_entero(const char *s) {
+    if (!s) return NULL;
+    const char *p = s;
+    while (*p && isspace((unsigned char)*p)) p++;
+    char *fin = NULL;
+    long long v = strtoll(p, &fin, 10);
+    if (fin == p) return NULL;
+    while (*fin && isspace((unsigned char)*fin)) fin++;
+    if (*fin) return NULL;
+    return forja_a_texto((int64_t)v);
+}
+
+/* Misma lista y en el mismo orden que `nativo_env_parsear_booleano`. */
+int64_t forja_env_parsear_booleano(const char *s) {
+    if (!s) return 0;
+    char bajo[8];
+    size_t n = strlen(s);
+    if (n >= sizeof bajo) return 0;
+    for (size_t i = 0; i <= n; i++) bajo[i] = (char)tolower((unsigned char)s[i]);
+    return (strcmp(bajo, "true") == 0 || strcmp(bajo, "1") == 0 || strcmp(bajo, "yes") == 0 ||
+            strcmp(bajo, "verdadero") == 0 || strcmp(bajo, "si") == 0)
+               ? 1
+               : 0;
+}
+
+/* `$VAR` / `${VAR}` → valor ("" si no está definida), como `simple_env_expand`. */
+char *forja_env_expandir(const char *s) {
+    if (!s) return forja_dup("");
+    size_t n = strlen(s);
+    char *r = forja_texto_alloc((int64_t)n + 1);
+    size_t o = 0;
+    for (const char *p = s; *p;) {
+        if (*p != '$') {
+            r[o++] = *p++;
+            continue;
+        }
+        p++;
+        char nombre[256];
+        size_t k = 0;
+        if (*p == '{') {
+            p++;
+            while (*p && *p != '}' && k + 1 < sizeof nombre) nombre[k++] = *p++;
+            if (*p == '}') p++;
+        } else {
+            while ((isalnum((unsigned char)*p) || *p == '_') && k + 1 < sizeof nombre)
+                nombre[k++] = *p++;
+        }
+        nombre[k] = '\0';
+        const char *valor = k ? getenv(nombre) : NULL;
+        for (const char *q = valor ? valor : ""; *q; q++) r[o++] = *q;
+    }
+    r[o] = '\0';
+    return r;
+}
+
+/* `_env_todos()`: arreglo de pares `[nombre, valor]`. */
+void *forja_env_todos(void) {
+    int64_t n = 0;
+    for (char **e = FORJA_ENVIRON; e && *e; e++) n++;
+    ForjaArreglo *todos = (ForjaArreglo *)forja_arreglo_nuevo(n, 1);
+    int64_t i = 0;
+    for (char **e = FORJA_ENVIRON; e && *e; e++) {
+        const char *par = *e;
+        const char *igual = strchr(par, '=');
+        size_t lk = igual ? (size_t)(igual - par) : strlen(par);
+        char *clave = forja_texto_alloc((int64_t)lk + 1);
+        memcpy(clave, par, lk);
+        clave[lk] = '\0';
+        ForjaArreglo *uno = (ForjaArreglo *)forja_arreglo_nuevo(2, 1);
+        uno->datos[0] = (int64_t)(intptr_t)clave;
+        uno->datos[1] = (int64_t)(intptr_t)forja_dup(igual ? igual + 1 : "");
+        todos->datos[i++] = (int64_t)(intptr_t)uno;
+    }
+    return todos;
+}
+
+/* Línea `CLAVE=valor` por renglón; ignora vacías y `#` (como la VM). */
+void forja_env_cargar_desde_texto(const char *texto) {
+    if (!texto) return;
+    const char *p = texto;
+    while (*p) {
+        const char *fin = strchr(p, '\n');
+        size_t largo = fin ? (size_t)(fin - p) : strlen(p);
+        char *linea = forja_texto_alloc((int64_t)largo + 1);
+        memcpy(linea, p, largo);
+        linea[largo] = '\0';
+        p = fin ? fin + 1 : p + largo;
+        char *ini = linea;
+        while (*ini && isspace((unsigned char)*ini)) ini++;
+        char *ult = ini + strlen(ini);
+        while (ult > ini && isspace((unsigned char)ult[-1])) *--ult = '\0';
+        if (!*ini || *ini == '#') continue;
+        char *igual = strchr(ini, '=');
+        if (!igual) continue;
+        *igual = '\0';
+        char *clave = ini;
+        char *valor = igual + 1;
+        while (*valor && isspace((unsigned char)*valor)) valor++;
+        forja_env_establecer(clave, valor);
+    }
+}
+
+/* ── url (`std/url`) ──────────────────────────────────────────────────── */
+/* `esquema`, `host`, `puerto`, `ruta`, `query` en un mapa de textos, con el
+ * mismo corte que `nativo_url_parsear`. */
+void *forja_url_parsear(const char *url) {
+    const char *u = url ? url : "";
+    const char *sep = strstr(u, "://");
+    const char *resto = u;
+    size_t l_esq = 0;
+    if (sep && !strstr(sep + 3, "://")) {
+        l_esq = (size_t)(sep - u);
+        resto = sep + 3;
+    }
+    const char *interrogacion = strchr(resto, '?');
+    size_t l_host_ruta = interrogacion ? (size_t)(interrogacion - resto) : strlen(resto);
+    const char *query = interrogacion ? interrogacion + 1 : "";
+    const char *barra = memchr(resto, '/', l_host_ruta);
+    size_t l_anfitrion = barra ? (size_t)(barra - resto) : l_host_ruta;
+    const char *ruta = barra ? barra : "/";
+    const char *dos_puntos = memchr(resto, ':', l_anfitrion);
+    size_t l_host = dos_puntos ? (size_t)(dos_puntos - resto) : l_anfitrion;
+
+    size_t l_ruta = 0;
+    while (ruta[l_ruta] && ruta[l_ruta] != '?') l_ruta++;
+
+    void *m = forja_mapa_nuevo();
+    struct {
+        const char *clave;
+        const char *valor;
+        size_t largo;
+    } partes[5] = {
+        {"esquema", u, l_esq},
+        {"host", resto, l_host},
+        {"puerto", dos_puntos ? dos_puntos + 1 : "", dos_puntos ? l_anfitrion - l_host - 1 : 0},
+        {"ruta", ruta, l_ruta},
+        {"query", query, strlen(query)},
+    };
+    for (int i = 0; i < 5; i++) {
+        char *clave = forja_dup(partes[i].clave);
+        char *valor = forja_texto_alloc((int64_t)partes[i].largo + 1);
+        memcpy(valor, partes[i].valor, partes[i].largo);
+        valor[partes[i].largo] = '\0';
+        forja_mapa_fijar_texto(m, clave, (int64_t)(intptr_t)valor, 1);
+    }
+    return m;
+}
+
+/* ── fechas (`std/fecha`) ─────────────────────────────────────────────── */
+/* Días desde 1970-01-01 de una fecha civil (algoritmo de la VM). */
+static int64_t forja_dias_desde_civil(int64_t anio, int64_t mes, int64_t dia) {
+    int64_t y = mes <= 2 ? anio - 1 : anio;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t yoe = y - era * 400;
+    int64_t mp = mes > 2 ? mes - 3 : mes + 9;
+    int64_t doy = (153 * mp + 2) / 5 + dia - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+/* `_fecha_a_timestamp(año, mes, dia, hora, minuto, segundo)`: segundos desde
+ * epoch. Un componente fuera de rango devuelve -1 (la VM aborta con error). */
+int64_t forja_fecha_a_timestamp(int64_t anio, int64_t mes, int64_t dia, int64_t hora, int64_t minuto,
+                               int64_t segundo) {
+    if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora < 0 || hora > 23 || minuto < 0 ||
+        minuto > 59 || segundo < 0 || segundo > 59)
+        return -1;
+    return forja_dias_desde_civil(anio, mes, dia) * 86400 + hora * 3600 + minuto * 60 + segundo;
+}
+
+/* ── archivos: mover, info y directorios (`std/archivo`) ──────────────── */
+/* `_archivo_mover(origen, destino)`: 0 si movió, -1 si no (como la VM). */
+int64_t forja_archivo_mover(const char *origen, const char *destino) {
+    if (!origen || !destino || !*origen || !*destino) return -1;
+    if (rename(origen, destino) != 0) return -1;
+    return 0;
+}
+
+/* `_archivo_info(ruta)`: "tamano:N;es_directorio:bool;es_archivo:bool;permisos:
+ * texto;modificado:segundos", o -1 si no existe (la VM devuelve -1). */
+int64_t forja_archivo_info(const char *ruta) {
+    if (!ruta || !*ruta) return -1;
+    struct stat st;
+    if (stat(ruta, &st) != 0) return -1;
+    int es_dir = (st.st_mode & S_IFMT) == S_IFDIR;
+    int es_archivo = (st.st_mode & S_IFMT) == S_IFREG;
+    int solo_lectura = (st.st_mode & S_IWRITE) == 0;
+    char *r = forja_texto_alloc(160);
+    snprintf(r, 160, "tamano:%lld;es_directorio:%s;es_archivo:%s;permisos:%s;modificado:%lld",
+             (long long)st.st_size, es_dir ? "true" : "false", es_archivo ? "true" : "false",
+             solo_lectura ? "solo_lectura" : "lectura_escritura", (long long)st.st_mtime);
+    return (int64_t)(intptr_t)r;
+}
+
+/* `_directorio_crear`: crea la ruta y los padres (como `create_dir_all`). */
+int64_t forja_directorio_crear(const char *ruta) {
+    if (!ruta || !*ruta) return -1;
+    char *copia = forja_dup(ruta);
+    /* En Windows el prefijo `C:` no se puede crear como directorio. */
+    char *desde = copia + 1;
+    if (((copia[0] >= 'A' && copia[0] <= 'Z') || (copia[0] >= 'a' && copia[0] <= 'z')) &&
+        copia[1] == ':' && forja_es_sep(copia[2]))
+        desde = copia + 3;
+    for (char *p = desde; *p; p++) {
+        if (!forja_es_sep(*p)) continue;
+        *p = '\0';
+#ifdef _WIN32
+        if (_mkdir(copia) != 0 && errno != EEXIST) return -1;
+#else
+        if (mkdir(copia, 0777) != 0 && errno != EEXIST) return -1;
+#endif
+        *p = '/';
+    }
+#ifdef _WIN32
+    if (_mkdir(copia) != 0 && errno != EEXIST) return -1;
+#else
+    if (mkdir(copia, 0777) != 0 && errno != EEXIST) return -1;
+#endif
+    return 0;
+}
+
+/* `_directorio_eliminar`. shortcut: sólo directorios vacíos (la VM borra
+ * recursivo con `remove_dir_all`); ampliar cuando haga falta. */
+/* Borra el directorio y todo su contenido, como `remove_dir_all` de la VM.
+ * `rmdir`/`_rmdir` solos fallan si el directorio no está vacío. */
+static int forja_borrar_arbol(const char *ruta) {
+    size_t n = strlen(ruta);
+    char *patron = (char *)malloc(n + 3);
+    if (!patron) return -1;
+    memcpy(patron, ruta, n);
+    if (n && !forja_es_sep(patron[n - 1])) patron[n++] = '/';
+    patron[n] = '*';
+    patron[n + 1] = '\0';
+
+    int ok = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA datos;
+    HANDLE h = FindFirstFileA(patron, &datos);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const char *nombre = datos.cFileName;
+            if (!strcmp(nombre, ".") || !strcmp(nombre, "..")) continue;
+            size_t m = n - 1 + strlen(nombre) + 2;
+            char *hijo = (char *)malloc(m);
+            if (!hijo) { ok = -1; break; }
+            snprintf(hijo, m, "%s/%s", ruta, nombre);
+            if (datos.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                if (forja_borrar_arbol(hijo) != 0) ok = -1;
+            } else if (!DeleteFileA(hijo)) {
+                ok = -1;
+            }
+            free(hijo);
+        } while (FindNextFileA(h, &datos));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir(ruta);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            const char *nombre = e->d_name;
+            if (!strcmp(nombre, ".") || !strcmp(nombre, "..")) continue;
+            size_t m = n - 1 + strlen(nombre) + 2;
+            char *hijo = (char *)malloc(m);
+            if (!hijo) { ok = -1; break; }
+            snprintf(hijo, m, "%s/%s", ruta, nombre);
+            struct stat st;
+            if (stat(hijo, &st) == 0 && S_ISDIR(st.st_mode)) {
+                if (forja_borrar_arbol(hijo) != 0) ok = -1;
+            } else if (remove(hijo) != 0) {
+                ok = -1;
+            }
+            free(hijo);
+        }
+        closedir(d);
+    } else {
+        ok = -1;
+    }
+#endif
+    free(patron);
+    if (ok != 0) return -1;
+#ifdef _WIN32
+    return _rmdir(ruta) == 0 ? 0 : -1;
+#else
+    return rmdir(ruta) == 0 ? 0 : -1;
+#endif
+}
+
+int64_t forja_directorio_eliminar(const char *ruta) {
+    if (!ruta || !*ruta) return -1;
+    return forja_borrar_arbol(ruta) == 0 ? 0 : -1;
+}
+
+/* `_directorio_listar`: nombres separados por "\n" ("" si está vacío), -1 si no
+ * se puede abrir. */
+int64_t forja_directorio_listar(const char *ruta) {
+    if (!ruta || !*ruta) return -1;
+    size_t n = strlen(ruta);
+    char *patron = forja_texto_alloc((int64_t)n + 3);
+    memcpy(patron, ruta, n);
+    if (n && !forja_es_sep(patron[n - 1])) patron[n++] = '/';
+    patron[n] = '*';
+    patron[n + 1] = '\0';
+
+    char *salida = forja_texto_alloc(1);
+    size_t usado = 0, cap = 0;
+    int encontrado = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA datos;
+    HANDLE h = FindFirstFileA(patron, &datos);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    do {
+        const char *nombre = datos.cFileName;
+        if (strcmp(nombre, ".") == 0 || strcmp(nombre, "..") == 0) continue;
+        size_t l = strlen(nombre);
+        if (usado + l + 2 > cap) {
+            cap = (usado + l + 2) * 2;
+            char *nuevo = forja_texto_alloc((int64_t)cap);
+            memcpy(nuevo, salida, usado);
+            salida = nuevo;
+        }
+        if (usado) salida[usado++] = '\n';
+        memcpy(salida + usado, nombre, l);
+        usado += l;
+        salida[usado] = '\0';
+        encontrado = 1;
+    } while (FindNextFileA(h, &datos));
+    FindClose(h);
+#else
+    DIR *d = opendir(ruta);
+    if (!d) return -1;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        const char *nombre = e->d_name;
+        if (strcmp(nombre, ".") == 0 || strcmp(nombre, "..") == 0) continue;
+        size_t l = strlen(nombre);
+        if (usado + l + 2 > cap) {
+            cap = (usado + l + 2) * 2;
+            char *nuevo = forja_texto_alloc((int64_t)cap);
+            memcpy(nuevo, salida, usado);
+            salida = nuevo;
+        }
+        if (usado) salida[usado++] = '\n';
+        memcpy(salida + usado, nombre, l);
+        usado += l;
+        salida[usado] = '\0';
+        encontrado = 1;
+    }
+    closedir(d);
+#endif
+    (void)encontrado;
+    return (int64_t)(intptr_t)salida;
+}
+
+/* ── aleatoriedad (`std/aleatorio`, `std/crypto`) ────────────────────── */
+/* xorshift32 sembrable: la misma secuencia que `nativo_aleatorio_entero`. */
+static uint32_t forja_aleatorio_estado = 123456789u;
+
+void forja_aleatorio_semilla(int64_t valor) { forja_aleatorio_estado = (uint32_t)(int32_t)valor; }
+
+int64_t forja_aleatorio_entero(int64_t max) {
+    if (max <= 0) return 0; /* la VM aborta con error */
+    uint32_t e = forja_aleatorio_estado;
+    e ^= e << 13;
+    e ^= e >> 17;
+    e ^= e << 5;
+    forja_aleatorio_estado = e;
+    int64_t valor = ((int32_t)e) < 0 ? -(int64_t)(int32_t)e : (int64_t)(int32_t)e;
+    int64_t modulo = (int32_t)max; /* `max as i32` de la VM */
+    if (modulo <= 0) return 0;
+    return valor % modulo;
+}
+
+/* Bytes del CSPRNG del sistema; `0` si falló. */
+static int forja_aleatorio_seguro(unsigned char *buf, size_t n) {
+#ifdef _WIN32
+    size_t i = 0;
+    while (i < n) {
+        unsigned int v = 0;
+        if (rand_s(&v) != 0) return 0;
+        size_t k = (n - i) < sizeof v ? (n - i) : sizeof v;
+        memcpy(buf + i, &v, k);
+        i += k;
+    }
+    return 1;
+#else
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f) return 0;
+    size_t leidos = fread(buf, 1, n, f);
+    fclose(f);
+    return leidos == n;
+#endif
+}
+
+/* `_random_bytes(n)`: n bytes aleatorios en HEX (2 caracteres por byte), como
+ * la VM. NULL si el CSPRNG no responde. */
+char *forja_random_bytes(int64_t n) {
+    if (n < 0) n = 0;
+    unsigned char *buf = (unsigned char *)forja_alloc(n + 1);
+    if (!forja_aleatorio_seguro(buf, (size_t)n)) return NULL;
+    static const char *const HEX = "0123456789abcdef";
+    char *r = forja_texto_alloc(n * 2 + 1);
+    for (int64_t i = 0; i < n; i++) {
+        r[i * 2] = HEX[buf[i] >> 4];
+        r[i * 2 + 1] = HEX[buf[i] & 15];
+    }
+    r[n * 2] = '\0';
+    return r;
+}
+
+/* ── sha1 (`std/hash`) ────────────────────────────────────────────────── */
+static uint32_t forja_rotl32(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
+
+static void forja_sha1_bloque(uint32_t h[5], const unsigned char *p) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) |
+               ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
+    }
+    for (int i = 16; i < 80; i++) {
+        w[i] = forja_rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    for (int i = 0; i < 80; i++) {
+        uint32_t f, k;
+        if (i < 20) {
+            f = (b & c) | ((~b) & d);
+            k = 0x5A827999u;
+        } else if (i < 40) {
+            f = b ^ c ^ d;
+            k = 0x6ED9EBA1u;
+        } else if (i < 60) {
+            f = (b & c) | (b & d) | (c & d);
+            k = 0x8F1BBCDCu;
+        } else {
+            f = b ^ c ^ d;
+            k = 0xCA62C1D6u;
+        }
+        uint32_t t = forja_rotl32(a, 5) + f + e + k + w[i];
+        e = d;
+        d = c;
+        c = forja_rotl32(b, 30);
+        b = a;
+        a = t;
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+}
+
+/* `_sha1(datos)`: SHA-1 del texto en hexadecimal (40 caracteres). */
+/* Igualdad en tiempo constante (como `constant_time_equal` de la VM): si los
+ * largos difieren devuelve 0 sin comparar; si no, acumula el XOR de todos los
+ * bytes. La usan las comparaciones de tokens/contraseñas. */
+int64_t forja_constant_time_equal(const char *a, const char *b) {
+    if (!a || !b) return a == b;
+    size_t la = strlen(a), lb = strlen(b);
+    if (la != lb) return 0;
+    unsigned char dif = 0;
+    for (size_t i = 0; i < la; i++) dif |= (unsigned char)a[i] ^ (unsigned char)b[i];
+    return dif == 0;
+}
+
+char *forja_sha1(const char *s) {
+    static const uint32_t INICIAL[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u,
+                                        0xC3D2E1F0u};
+    uint32_t h[5];
+    memcpy(h, INICIAL, sizeof h);
+    size_t n = s ? strlen(s) : 0;
+    size_t bloques = n / 64;
+    for (size_t i = 0; i < bloques; i++) forja_sha1_bloque(h, (const unsigned char *)s + i * 64);
+    /* Relleno: 0x80, ceros y el largo en bits al final del último bloque. */
+    unsigned char resto[128];
+    memset(resto, 0, sizeof resto);
+    size_t sobra = n % 64;
+    if (s) memcpy(resto, s + bloques * 64, sobra);
+    resto[sobra] = 0x80;
+    size_t usado = sobra + 1 <= 56 ? 64 : 128;
+    uint64_t bits = (uint64_t)n * 8;
+    for (int i = 0; i < 8; i++) resto[usado - 1 - (size_t)i] = (unsigned char)(bits >> (8 * i));
+    forja_sha1_bloque(h, resto);
+    if (usado == 128) forja_sha1_bloque(h, resto + 64);
+    char *r = forja_texto_alloc(41);
+    for (int i = 0; i < 5; i++) snprintf(r + i * 8, 9, "%08x", h[i]);
+    r[40] = '\0';
+    return r;
+}
+
+/* ── atómicos (`std/atomicos`) ────────────────────────────────────────── */
+/* Las casillas son memoria de la arena; las operaciones usan los builtins
+ * atómicos de C con orden relajado, como el `Ordering::Relaxed` de la VM. */
+int64_t forja_atomico_entero_nuevo(int64_t valor) {
+    /* Fuera de la arena: un puntero de arena sin registrar se clasifica como
+     * Texto en `forja_tag_de` (y `forja_a_texto_dinamico` lo leería como
+     * C-string). Mismo motivo que el handle de hilo. */
+    int64_t *p = (int64_t *)calloc(1, sizeof(int64_t));
+    if (!p) forja_error("atomico: sin memoria");
+    *p = valor;
+    return (int64_t)(intptr_t)p;
+}
+
+int64_t forja_atomico_cargar(int64_t ptr) {
+    int64_t *p = (int64_t *)(intptr_t)ptr;
+    if (!p) return 0;
+    return __atomic_load_n(p, __ATOMIC_RELAXED);
+}
+
+void forja_atomico_almacenar(int64_t ptr, int64_t valor) {
+    int64_t *p = (int64_t *)(intptr_t)ptr;
+    if (!p) return;
+    __atomic_store_n(p, valor, __ATOMIC_RELAXED);
+}
+
+/* Devuelve el valor **anterior** (fetch_add). */
+int64_t forja_atomico_sumar(int64_t ptr, int64_t delta) {
+    int64_t *p = (int64_t *)(intptr_t)ptr;
+    if (!p) return 0;
+    return __atomic_fetch_add(p, delta, __ATOMIC_RELAXED);
+}
+
+/* Devuelve el valor **anterior** (swap). */
+int64_t forja_atomico_intercambiar(int64_t ptr, int64_t valor) {
+    int64_t *p = (int64_t *)(intptr_t)ptr;
+    if (!p) return 0;
+    return __atomic_exchange_n(p, valor, __ATOMIC_RELAXED);
+}
+
+/* CAS: 1 si cambió, 0 si el valor actual no era `esperado`. */
+int64_t forja_atomico_cas(int64_t ptr, int64_t esperado, int64_t nuevo) {
+    int64_t *p = (int64_t *)(intptr_t)ptr;
+    if (!p) return 0;
+    return __atomic_compare_exchange_n(p, &esperado, nuevo, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)
+               ? 1
+               : 0;
+}
+
+int64_t forja_atomico_booleano_nuevo(int64_t valor) {
+    return forja_atomico_entero_nuevo(valor ? 1 : 0);
+}
+
+int64_t forja_atomico_booleano_cargar(int64_t ptr) { return forja_atomico_cargar(ptr) ? 1 : 0; }
+
+void forja_atomico_booleano_almacenar(int64_t ptr, int64_t valor) {
+    forja_atomico_almacenar(ptr, valor ? 1 : 0);
+}
+
+/* ── perfilado (`std/perfilado`) ──────────────────────────────────────── */
+typedef struct {
+    char *etiqueta;
+    int64_t inicio_ms;
+    int64_t total_ms;
+    int64_t iteraciones;
+} ForjaPerfil;
+
+static ForjaPerfil *forja_perfiles = NULL;
+static int64_t forja_perfiles_n = 0;
+static int64_t forja_perfiles_cap = 0;
+
+static ForjaPerfil *forja_perfil_buscar(const char *etiqueta, int crear) {
+    const char *e = etiqueta ? etiqueta : "";
+    for (int64_t i = 0; i < forja_perfiles_n; i++) {
+        if (strcmp(forja_perfiles[i].etiqueta, e) == 0) return &forja_perfiles[i];
+    }
+    if (!crear) return NULL;
+    if (forja_perfiles_n == forja_perfiles_cap) {
+        int64_t cap = forja_perfiles_cap ? forja_perfiles_cap * 2 : 8;
+        ForjaPerfil *nuevos = (ForjaPerfil *)forja_alloc(cap * (int64_t)sizeof(ForjaPerfil));
+        for (int64_t i = 0; i < forja_perfiles_n; i++) nuevos[i] = forja_perfiles[i];
+        forja_perfiles = nuevos;
+        forja_perfiles_cap = cap;
+    }
+    ForjaPerfil *nuevo = &forja_perfiles[forja_perfiles_n++];
+    nuevo->etiqueta = forja_dup(e);
+    nuevo->inicio_ms = 0;
+    nuevo->total_ms = 0;
+    nuevo->iteraciones = 0;
+    return nuevo;
+}
+
+/* Objeto `ReportePerfilado { etiqueta, tiempo_total_ms, iteraciones,
+ * tiempo_medio_us }` con el tag de la clase en la palabra 0. */
+static void *forja_perfil_objeto(const char *etiqueta, int64_t total_ms, int64_t iteraciones,
+                                int64_t tag) {
+    int64_t *obj = (int64_t *)forja_alloc(5 * 8);
+    obj[0] = tag;
+    obj[1] = (int64_t)(intptr_t)forja_dup(etiqueta ? etiqueta : "");
+    obj[2] = total_ms;
+    obj[3] = iteraciones;
+    obj[4] = iteraciones > 0 ? total_ms / iteraciones : 0;
+    return obj;
+}
+
+void forja_perfilado_iniciar(const char *etiqueta) {
+    ForjaPerfil *e = forja_perfil_buscar(etiqueta, 1);
+    if (e) e->inicio_ms = forja_epoch_ms();
+}
+
+/* Cierra la medición abierta: suma el tiempo transcurrido y devuelve el reporte
+ * acumulado (la VM reinicia el inicio, así que hace falta otro `iniciar`). */
+void *forja_perfilado_detener(const char *etiqueta, int64_t tag) {
+    int64_t ahora = forja_epoch_ms();
+    ForjaPerfil *e = forja_perfil_buscar(etiqueta, 1);
+    if (!e) return NULL;
+    int64_t inicio = e->inicio_ms ? e->inicio_ms : ahora;
+    e->inicio_ms = 0;
+    e->total_ms += ahora - inicio;
+    e->iteraciones += 1;
+    return forja_perfil_objeto(e->etiqueta, e->total_ms, e->iteraciones, tag);
+}
+
+void *forja_perfilado_reportes(int64_t tag) {
+    ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(forja_perfiles_n, 0);
+    for (int64_t i = 0; i < forja_perfiles_n; i++) {
+        ForjaPerfil *e = &forja_perfiles[i];
+        r->datos[i] = (int64_t)(intptr_t)forja_perfil_objeto(e->etiqueta, e->total_ms,
+                                                            e->iteraciones, tag);
+    }
+    return r;
+}
+
+/* ── json (`std/json`) ────────────────────────────────────────────────── */
+/* `_json_stringificar(v)` devuelve `[0, texto]`, como el nativo de la VM: el
+ * registro de tags distingue texto/arreglo/mapa, pero no booleano (`verdadero`
+ * es el i64 1), decimal ni nulo. Por eso el lowering pasa además el tipo
+ * estático del **primer nivel** en `tipo`. En las casillas de un arreglo y en
+ * las de un mapa manda el tag del registro (un mapa sabe si el valor es Texto),
+ * así que un booleano o un decimal anidado sale como entero y un objeto o enum
+ * como texto — la misma limitación que `forja_arreglo_a_texto`, que sólo tiene
+ * el i64. */
+#define FORJA_JSON_TAG 0    /* el tag del registro decide */
+#define FORJA_JSON_BOOL 1   /* true/false */
+#define FORJA_JSON_NULO 2   /* null */
+#define FORJA_JSON_NUMERO 3 /* texto ya formateado con el número crudo (decimal) */
+
+typedef struct {
+    char *datos;
+    size_t largo;
+    size_t cap;
+} ForjaTextoBuf;
+
+static void forja_buf_agregar(ForjaTextoBuf *b, const char *s, size_t n) {
+    if (b->largo + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 64;
+        while (cap < b->largo + n + 1) cap *= 2;
+        char *nuevos = (char *)realloc(b->datos, cap);
+        if (!nuevos) {
+            fputs("forja: sin memoria\n", stderr);
+            exit(1);
+        }
+        b->datos = nuevos;
+        b->cap = cap;
+    }
+    memcpy(b->datos + b->largo, s, n);
+    b->largo += n;
+    b->datos[b->largo] = '\0';
+}
+
+static void forja_buf_texto(ForjaTextoBuf *b, const char *s) {
+    forja_buf_agregar(b, s, strlen(s));
+}
+
+/* Mismo escape que `json_escapar_texto` de la VM: comillas, barra, \n\r\t y los
+ * caracteres de control en `\u00XX` (los bytes UTF-8 de >= 0x80 pasan tal
+ * cual, como el char de Rust). */
+static void forja_buf_json_texto(ForjaTextoBuf *b, const char *s) {
+    forja_buf_agregar(b, "\"", 1);
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        char esc[8];
+        switch (*p) {
+            case '"': forja_buf_agregar(b, "\\\"", 2); break;
+            case '\\': forja_buf_agregar(b, "\\\\", 2); break;
+            case '\n': forja_buf_agregar(b, "\\n", 2); break;
+            case '\r': forja_buf_agregar(b, "\\r", 2); break;
+            case '\t': forja_buf_agregar(b, "\\t", 2); break;
+            default:
+                if (*p < 0x20 || *p == 0x7F) {
+                    snprintf(esc, sizeof esc, "\\u%04x", (unsigned)*p);
+                    forja_buf_texto(b, esc);
+                } else {
+                    forja_buf_agregar(b, (const char *)p, 1);
+                }
+        }
+    }
+    forja_buf_agregar(b, "\"", 1);
+}
+
+static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
+    if (tipo == FORJA_JSON_BOOL) {
+        forja_buf_texto(b, valor ? "true" : "false");
+        return;
+    }
+    if (tipo == FORJA_JSON_NULO) {
+        forja_buf_texto(b, "null");
+        return;
+    }
+    if (tipo == FORJA_JSON_NUMERO) {
+        forja_buf_texto(b, (const char *)(intptr_t)valor);
+        return;
+    }
+    void *p = (void *)(intptr_t)valor;
+    switch (forja_tag_de(p)) {
+        case FORJA_T_TEXTO:
+            forja_buf_json_texto(b, (const char *)p);
+            return;
+        case FORJA_T_ARREGLO: {
+            const ForjaArreglo *a = (const ForjaArreglo *)p;
+            forja_buf_agregar(b, "[", 1);
+            for (int64_t i = 0; a && i < a->len; i++) {
+                if (i) forja_buf_agregar(b, ",", 1);
+                forja_json_valor(b, FORJA_JSON_TAG, a->datos[i]);
+            }
+            forja_buf_agregar(b, "]", 1);
+            return;
+        }
+        case FORJA_T_MAPA: {
+            const ForjaMapa *m = (const ForjaMapa *)p;
+            forja_buf_agregar(b, "{", 1);
+            int64_t escritos = 0;
+            /* Orden de la tabla (hash), igual que el `HashMap` de la VM: el
+             * orden de claves no está garantizado en ninguno de los dos. */
+            for (int64_t i = 0; m && i < m->cap; i++) {
+                if (!m->tabla[i].usado) continue;
+                if (escritos++) forja_buf_agregar(b, ",", 1);
+                if (m->tabla[i].clave_texto) {
+                    forja_buf_json_texto(b, m->tabla[i].clave_texto);
+                } else {
+                    char clave[32];
+                    snprintf(clave, sizeof clave, "%lld", (long long)m->tabla[i].clave);
+                    forja_buf_json_texto(b, clave);
+                }
+                forja_buf_agregar(b, ":", 1);
+                forja_json_valor(b, FORJA_JSON_TAG, m->tabla[i].valor);
+            }
+            forja_buf_agregar(b, "}", 1);
+            return;
+        }
+        default: {
+            char numero[32];
+            snprintf(numero, sizeof numero, "%lld", (long long)valor);
+            forja_buf_texto(b, numero);
+        }
+    }
+}
+
+/* `tipo` es el tag estático del primer nivel (ver los `FORJA_JSON_*`). */
+void *forja_json_stringificar(int64_t valor, int64_t tipo) {
+    ForjaTextoBuf b = {NULL, 0, 0};
+    forja_buf_agregar(&b, "", 0);
+    forja_json_valor(&b, tipo, valor);
+    ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(2, 0);
+    r->datos[0] = 0;
+    r->datos[1] = (int64_t)(intptr_t)forja_dup(b.datos ? b.datos : "");
+    free(b.datos);
+    return r;
+}
+
+/* ── csv (`std/csv`) ──────────────────────────────────────────────────── */
+/* `_csv_parsear(texto)`: una fila por línea, un campo por coma. Copia el nativo:
+ * `lines()` de Rust (sin la fila vacía del `\n` final y con el `\r` recortado) y
+ * cada campo con `trim()`. Los mapas de `_csv_parsear_con_cabeceras` todavía no
+ * tienen equivalente nativo.
+ *
+ * shortcut: el recorte es de espacios ASCII, no el `trim()` Unicode de la VM;
+ * subir a UTF-8 completo si aparece un CSV con espacios no ASCII. */
+#define FORJA_ESPACIO(c)                                                                            \
+    ((c) == ' ' || (c) == '\t' || (c) == '\r' || (c) == '\n' || (c) == '\v' || (c) == '\f')
+
+void *forja_csv_parsear(const char *texto) {
+    const char *p = texto ? texto : "";
+    ForjaArreglo *filas = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const char *fin_fila = nl ? nl : p + strlen(p);
+        if (fin_fila > p && fin_fila[-1] == '\r') fin_fila--;
+        ForjaArreglo *campos = (ForjaArreglo *)forja_arreglo_nuevo(0, 1);
+        const char *ini = p;
+        for (;;) {
+            const char *coma = (const char *)memchr(ini, ',', (size_t)(fin_fila - ini));
+            const char *fin_campo = coma ? coma : fin_fila;
+            const char *c = ini;
+            while (c < fin_campo && FORJA_ESPACIO((unsigned char)*c)) c++;
+            const char *d = fin_campo;
+            while (d > c && FORJA_ESPACIO((unsigned char)d[-1])) d--;
+            char *campo = forja_texto_alloc((int64_t)(d - c) + 1);
+            memcpy(campo, c, (size_t)(d - c));
+            campo[d - c] = '\0';
+            forja_empujar(campos, (int64_t)(intptr_t)campo);
+            if (!coma) break;
+            ini = coma + 1;
+        }
+        forja_empujar(filas, (int64_t)(intptr_t)campos);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return filas;
+}
+
+/* ── temporizador (`std/temporizador`) ────────────────────────────────── */
+/* Objeto `Timer { id, duracion_ms, activo }` (los tres campos son Entero). */
+void *forja_temporizador_nuevo(int64_t duracion_ms, int64_t tag) {
+    static int64_t contador = 0;
+    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
+    obj[0] = tag;
+    obj[1] = contador++;
+    obj[2] = duracion_ms;
+    obj[3] = 1;
+    return obj;
+}
+
+/* ── compartido (`std/compartido`) ────────────────────────────────────── */
+/* Celdas globales del proceso: cada `hilo { }` corre con una VM nueva y un
+ * montículo clonado, así que una variable del hilo principal no se ve desde el
+ * hilo. Estas celdas sí. Un mutex para todas —igual que el `Mutex<Vec<_>>` de
+ * `compiler/forja-native`—: `shortcut:` con mucha contención pediría un mutex
+ * por celda, pero el caso de uso es un contador de requests.
+ *
+ * shortcut: el valor viaja en un i64, así que el runtime sólo distingue enteros
+ * y booleanos (1/0, como la casilla de un mapa): un Decimal se trunca y
+ * `tipo()` de la celda dice siempre "entero". Llega exacto con el modelo de
+ * valores con tag (A6). */
+static ForjaMutex compartidos_mutex;
+static int64_t *compartidos = NULL;
+static int64_t compartidos_n = 0;
+static int64_t compartidos_cap = 0;
+
+/* El mutex necesita inicialización de una sola vez y `_compartido_nuevo` puede
+ * llamarse desde un `hilo { }`: `InitOnce`/`pthread_once` evitan la carrera de
+ * un flag booleano. */
+#ifdef _WIN32
+static INIT_ONCE compartidos_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK forja_compartido_iniciar(PINIT_ONCE una, PVOID p, PVOID *c) {
+    (void)una;
+    (void)p;
+    (void)c;
+    forja_mutex_init(&compartidos_mutex);
+    return TRUE;
+}
+static void forja_compartido_asegurar(void) {
+    InitOnceExecuteOnce(&compartidos_once, forja_compartido_iniciar, NULL, NULL);
+}
+#else
+static pthread_once_t compartidos_once = PTHREAD_ONCE_INIT;
+static void forja_compartido_iniciar(void) { forja_mutex_init(&compartidos_mutex); }
+static void forja_compartido_asegurar(void) {
+    pthread_once(&compartidos_once, forja_compartido_iniciar);
+}
+#endif
+
+/* Un handle fuera de rango es un error del programa: la VM devuelve ErrFast. */
+static void forja_compartido_verificar(int64_t handle, const char *quien) {
+    if (handle < 0 || handle >= compartidos_n) {
+        fprintf(stderr, "forja: %s: handle inexistente (%lld)\n", quien, (long long)handle);
+        exit(1);
+    }
+}
+
+int64_t forja_compartido_nuevo(int64_t valor) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    if (compartidos_n == compartidos_cap) {
+        int64_t cap = compartidos_cap ? compartidos_cap * 2 : 8;
+        int64_t *nuevas = (int64_t *)calloc((size_t)cap, sizeof(int64_t));
+        if (!nuevas) forja_error("sin memoria");
+        if (compartidos) memcpy(nuevas, compartidos, (size_t)compartidos_n * sizeof(int64_t));
+        free(compartidos);
+        compartidos = nuevas;
+        compartidos_cap = cap;
+    }
+    int64_t handle = compartidos_n++;
+    compartidos[handle] = valor;
+    forja_mutex_unlock(&compartidos_mutex);
+    return handle;
+}
+
+int64_t forja_compartido_obtener(int64_t handle) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_compartido_verificar(handle, "_compartido_obtener");
+    int64_t valor = compartidos[handle];
+    forja_mutex_unlock(&compartidos_mutex);
+    return valor;
+}
+
+/* `shortcut:` el store compartido es i64: un Decimal se trunca (la VM hace
+ * aritmética real y acepta decimales). Los usos reales son enteros (contadores
+ * de requests); upgrade cuando el modelo de escalares con tag llegue a A6. */
+int64_t forja_compartido_fijar(int64_t handle, int64_t valor) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_compartido_verificar(handle, "_compartido_fijar");
+    int64_t anterior = compartidos[handle];
+    compartidos[handle] = valor;
+    forja_mutex_unlock(&compartidos_mutex);
+    return anterior;
+}
+
+/* Suma atómica bajo el mutex: es el contador de requests. */
+int64_t forja_compartido_sumar(int64_t handle, int64_t delta) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_compartido_verificar(handle, "_compartido_sumar");
+    compartidos[handle] += delta;
+    int64_t nuevo = compartidos[handle];
+    forja_mutex_unlock(&compartidos_mutex);
+    return nuevo;
+}
+
+/* ── toml (`std/toml`) ────────────────────────────────────────────────── */
+/* `_toml_parsear(texto)`: pares `clave = valor`, tablas `[a.b]`, textos,
+ * enteros, decimales, booleanos y arreglos (sin fechas, multilínea ni tablas
+ * inline). Misma semántica que
+ * `compiler/forja-native/src/native_registry/toml.rs`; las claves del mapa
+ * viajan a la arena para que el registro de tags las reconozca como textos.
+ *
+ * shortcut: un booleano o un decimal anidado viaja como i64 (el registro de
+ * tags sólo distingue texto/arreglo/mapa): el booleano queda 1/0 —igual que en
+ * la casilla de un mapa literal— y el decimal se trunca. La impresión exacta
+ * llega con el modelo de valores con tag (A6). El recorte es de espacios ASCII,
+ * no el `trim()` Unicode de la VM. */
+
+static void forja_toml_recortar(const char **ini, const char **fin) {
+    while (*ini < *fin && FORJA_ESPACIO((unsigned char)**ini)) (*ini)++;
+    while (*fin > *ini && FORJA_ESPACIO((unsigned char)(*fin)[-1])) (*fin)--;
+}
+
+static char *forja_texto_rango(const char *ini, const char *fin) {
+    int64_t n = (int64_t)(fin - ini);
+    char *r = forja_texto_alloc(n + 1);
+    memcpy(r, ini, (size_t)n);
+    r[n] = '\0';
+    return r;
+}
+
+static void forja_toml_error(int64_t linea, const char *detalle) {
+    char msg[256];
+    snprintf(msg, sizeof msg, "toml_invalido: línea %lld: %s", (long long)linea, detalle);
+    forja_error(msg);
+}
+
+/* Tabla de la ruta `partes`: crea las que falten. Un valor que no era tabla se
+ * reemplaza por una, como el `or_insert_with` de la referencia. */
+static ForjaMapa *forja_toml_tabla(ForjaMapa *raiz, char *const *partes, int64_t n) {
+    ForjaMapa *actual = raiz;
+    for (int64_t i = 0; i < n; i++) {
+        ForjaPar *p = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
+        if (!p->usado) {
+            forja_mapa_fijar_texto(actual, partes[i], (int64_t)(intptr_t)forja_mapa_nuevo(), 0);
+            /* `fijar` pudo hacer crecer la tabla: el slot anterior ya no vale. */
+            p = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
+        } else if (forja_tag_de((void *)(intptr_t)p->valor) != FORJA_T_MAPA) {
+            p->valor = (int64_t)(intptr_t)forja_mapa_nuevo();
+            p->valor_texto = 0;
+        }
+        actual = (ForjaMapa *)(intptr_t)p->valor;
+    }
+    return actual;
+}
+
+/* Trozos de `[s, fin)` separados por comas de primer nivel (las de dentro de
+ * un texto o de otro arreglo no cuentan). */
+typedef struct {
+    const char **datos;
+    int64_t cuantos;
+    int64_t cap;
+} ForjaTomlTrozos;
+
+static void forja_toml_trozo(ForjaTomlTrozos *trozos, const char *ini) {
+    if (trozos->cuantos == trozos->cap) {
+        trozos->cap = trozos->cap ? trozos->cap * 2 : 4;
+        trozos->datos = (const char **)realloc((void *)trozos->datos,
+                                               (size_t)trozos->cap * sizeof(char *));
+        if (!trozos->datos) forja_error("sin memoria");
+    }
+    trozos->datos[trozos->cuantos++] = ini;
+}
+
+static void forja_toml_trozos(const char *s, const char *fin, ForjaTomlTrozos *trozos) {
+    trozos->cuantos = 0;
+    const char *ini = s;
+    int32_t profundidad = 0;
+    char comilla = 0;
+    for (const char *p = s; p < fin; p++) {
+        if (comilla) {
+            if (*p == comilla) comilla = 0;
+            continue;
+        }
+        if (*p == '"' || *p == '\'') {
+            comilla = *p;
+        } else if (*p == '[') {
+            profundidad++;
+        } else if (*p == ']') {
+            profundidad--;
+        } else if (*p == ',' && profundidad == 0) {
+            forja_toml_trozo(trozos, ini);
+            ini = p + 1;
+        }
+    }
+    forja_toml_trozo(trozos, ini);
+}
+
+/* Valor a partir de `[s, fin)`: devuelve la casilla (i64) y si es un Texto. */
+static int64_t forja_toml_valor(const char *s, const char *fin, int64_t *es_texto) {
+    if (s >= fin) forja_error("toml_invalido: valor vacío");
+    *es_texto = 1;
+    if (*s == '"' || *s == '\'') {
+        char comilla = *s;
+        if (fin - s < 2 || fin[-1] != comilla) forja_error("toml_invalido: texto sin comilla de cierre");
+        const char *ini = s + 1, *c = ini, *c_fin = fin - 1;
+        if (comilla == '\'') return (int64_t)(intptr_t)forja_texto_rango(ini, c_fin);
+        /* `unescape` de la referencia: \n \t \r \" \\ y el resto queda igual. */
+        int64_t n = (int64_t)(c_fin - ini);
+        char *r = forja_texto_alloc(n + 1);
+        char *o = r;
+        while (c < c_fin) {
+            if (*c != '\\') {
+                *o++ = *c++;
+                continue;
+            }
+            c++;
+            if (c >= c_fin) {
+                *o++ = '\\';
+                break;
+            }
+            switch (*c) {
+                case 'n': *o++ = '\n'; break;
+                case 't': *o++ = '\t'; break;
+                case 'r': *o++ = '\r'; break;
+                case '"': *o++ = '"'; break;
+                case '\\': *o++ = '\\'; break;
+                default:
+                    *o++ = '\\';
+                    *o++ = *c;
+            }
+            c++;
+        }
+        *o = '\0';
+        return (int64_t)(intptr_t)r;
+    }
+    if (*s == '[') {
+        if (fin[-1] != ']') forja_error("toml_invalido: arreglo sin ']'");
+        ForjaTomlTrozos trozos = {NULL, 0, 0};
+        forja_toml_trozos(s + 1, fin - 1, &trozos);
+        ForjaArreglo *a = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+        for (int64_t i = 0; i < trozos.cuantos; i++) {
+            const char *ti = trozos.datos[i];
+            const char *tf = i + 1 < trozos.cuantos ? trozos.datos[i + 1] - 1 : fin - 1;
+            forja_toml_recortar(&ti, &tf);
+            if (ti >= tf) continue;
+            int64_t texto = 0;
+            forja_empujar(a, forja_toml_valor(ti, tf, &texto));
+        }
+        free(trozos.datos);
+        *es_texto = 0;
+        return (int64_t)(intptr_t)a;
+    }
+    {
+        int64_t n = (int64_t)(fin - s);
+        if (n == 4 && memcmp(s, "true", 4) == 0) {
+            *es_texto = 0;
+            return 1;
+        }
+        if (n == 5 && memcmp(s, "false", 5) == 0) {
+            *es_texto = 0;
+            return 0;
+        }
+        /* Los `_` de agrupación (`1_000`) se quitan antes de parsear. */
+        char *limpio = (char *)malloc((size_t)n + 1);
+        if (!limpio) forja_error("sin memoria");
+        size_t k = 0;
+        for (const char *p = s; p < fin; p++)
+            if (*p != '_') limpio[k++] = *p;
+        limpio[k] = '\0';
+        char *resto = NULL;
+        long long entero = strtoll(limpio, &resto, 10);
+        if (resto != limpio && resto && *resto == '\0') {
+            free(limpio);
+            *es_texto = 0;
+            return (int64_t)entero;
+        }
+        resto = NULL;
+        double decimal = strtod(limpio, &resto);
+        if (resto != limpio && resto && *resto == '\0') {
+            free(limpio);
+            *es_texto = 0;
+            /* La casilla de un mapa es un i64: el decimal se trunca (ver el
+             * `shortcut` de arriba). */
+            return (int64_t)decimal;
+        }
+        char detalle[160];
+        snprintf(detalle, sizeof detalle, "valor no soportado: %.*s", (int)n, s);
+        free(limpio);
+        forja_error(detalle);
+    }
+    return 0;
+}
+
+void *forja_toml_parsear(const char *texto) {
+    ForjaMapa *raiz = (ForjaMapa *)forja_mapa_nuevo();
+    /* Ruta de la tabla actual (`[a.b]`): textos de la arena, reusados como
+     * claves del mapa. */
+    char **tabla = NULL;
+    int64_t n_tabla = 0, cap_tabla = 0;
+
+    const char *p = texto ? texto : "";
+    int64_t linea = 0;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const char *fin = nl ? nl : p + strlen(p);
+        const char *ini = p;
+        linea++;
+        forja_toml_recortar(&ini, &fin);
+        if (ini == fin || *ini == '#') {
+            if (!nl) break;
+            p = nl + 1;
+            continue;
+        }
+        if (*ini == '[') {
+            const char *tini = ini + 1, *tfin = fin;
+            if (tfin - tini < 1 || tfin[-1] != ']') forja_toml_error(linea, "falta ']'");
+            tfin--;
+            n_tabla = 0;
+            const char *q = tini;
+            for (;;) {
+                const char *coma = (const char *)memchr(q, '.', (size_t)(tfin - q));
+                const char *pf = coma ? coma : tfin;
+                const char *pi = q;
+                forja_toml_recortar(&pi, &pf);
+                while (pi < pf && *pi == '"') pi++;
+                while (pf > pi && pf[-1] == '"') pf--;
+                if (pf > pi) {
+                    if (n_tabla == cap_tabla) {
+                        cap_tabla = cap_tabla ? cap_tabla * 2 : 4;
+                        tabla = (char **)realloc(tabla, (size_t)cap_tabla * sizeof(char *));
+                        if (!tabla) forja_error("sin memoria");
+                    }
+                    tabla[n_tabla++] = forja_texto_rango(pi, pf);
+                }
+                if (!coma) break;
+                q = coma + 1;
+            }
+            if (n_tabla == 0) forja_toml_error(linea, "tabla sin nombre");
+            if (!nl) break;
+            p = nl + 1;
+            continue;
+        }
+        const char *igual = (const char *)memchr(ini, '=', (size_t)(fin - ini));
+        if (!igual) forja_toml_error(linea, "se esperaba clave = valor");
+        const char *ci = ini, *cf = igual;
+        forja_toml_recortar(&ci, &cf);
+        while (ci < cf && *ci == '"') ci++;
+        while (cf > ci && cf[-1] == '"') cf--;
+        if (ci == cf) forja_toml_error(linea, "clave vacía");
+        const char *vi = igual + 1, *vf = fin;
+        forja_toml_recortar(&vi, &vf);
+        int64_t es_texto = 0;
+        int64_t valor = forja_toml_valor(vi, vf, &es_texto);
+        forja_mapa_fijar_texto(forja_toml_tabla(raiz, tabla, n_tabla),
+                               forja_texto_rango(ci, cf), valor, es_texto);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    free(tabla);
+    return raiz;
+}
+
+/* Pares de un mapa ordenados por clave, para `_toml_generar` (la referencia
+ * recorre un `BTreeMap`). */
+typedef struct {
+    const char *clave;
+    int64_t valor;
+} ForjaTomlPar;
+
+static int forja_toml_comparar(const void *a, const void *b) {
+    const ForjaTomlPar *x = (const ForjaTomlPar *)a;
+    const ForjaTomlPar *y = (const ForjaTomlPar *)b;
+    return strcmp(x->clave, y->clave);
+}
+
+/* Valor TOML: los textos entre comillas (escapando `\` y `"`), los arreglos
+ * entre corchetes y los escalares con su número. */
+static void forja_toml_texto_valor(ForjaTextoBuf *b, int64_t casilla) {
+    void *p = (void *)(intptr_t)casilla;
+    switch (forja_tag_de(p)) {
+        case FORJA_T_TEXTO: {
+            forja_buf_agregar(b, "\"", 1);
+            for (const char *q = (const char *)p; *q; q++) {
+                if (*q == '\\' || *q == '"') forja_buf_agregar(b, "\\", 1);
+                forja_buf_agregar(b, q, 1);
+            }
+            forja_buf_agregar(b, "\"", 1);
+            return;
+        }
+        case FORJA_T_ARREGLO: {
+            const ForjaArreglo *a = (const ForjaArreglo *)p;
+            forja_buf_agregar(b, "[", 1);
+            for (int64_t i = 0; a && i < a->len; i++) {
+                if (i) forja_buf_agregar(b, ", ", 2);
+                forja_toml_texto_valor(b, a->datos[i]);
+            }
+            forja_buf_agregar(b, "]", 1);
+            return;
+        }
+        case FORJA_T_MAPA:
+            forja_buf_agregar(b, "\"{}\"", 4);
+            return;
+        default: {
+            char numero[32];
+            snprintf(numero, sizeof numero, "%lld", (long long)casilla);
+            forja_buf_texto(b, numero);
+        }
+    }
+}
+
+static void forja_toml_escribir_tabla(ForjaMapa *m, const char *prefijo, ForjaTextoBuf *b) {
+    if (!m) return;
+    ForjaTomlPar *escalares = (ForjaTomlPar *)calloc((size_t)m->len + 1, sizeof(ForjaTomlPar));
+    ForjaTomlPar *tablas = (ForjaTomlPar *)calloc((size_t)m->len + 1, sizeof(ForjaTomlPar));
+    if (!escalares || !tablas) forja_error("sin memoria");
+    int64_t n_esc = 0, n_tab = 0;
+    for (int64_t i = 0; i < m->cap; i++) {
+        ForjaPar *p = &m->tabla[i];
+        if (!p->usado) continue;
+        char clave[32];
+        const char *nombre = p->clave_texto;
+        if (!nombre) {
+            snprintf(clave, sizeof clave, "%lld", (long long)p->clave);
+            nombre = clave;
+        }
+        ForjaTomlPar par = {forja_dup(nombre), p->valor};
+        if (forja_tag_de((void *)(intptr_t)p->valor) == FORJA_T_MAPA) {
+            tablas[n_tab++] = par;
+        } else {
+            escalares[n_esc++] = par;
+        }
+    }
+    qsort(escalares, (size_t)n_esc, sizeof(ForjaTomlPar), forja_toml_comparar);
+    qsort(tablas, (size_t)n_tab, sizeof(ForjaTomlPar), forja_toml_comparar);
+    for (int64_t i = 0; i < n_esc; i++) {
+        forja_buf_texto(b, escalares[i].clave);
+        forja_buf_agregar(b, " = ", 3);
+        forja_toml_texto_valor(b, escalares[i].valor);
+        forja_buf_agregar(b, "\n", 1);
+    }
+    for (int64_t i = 0; i < n_tab; i++) {
+        size_t largo = strlen(prefijo) + strlen(tablas[i].clave) + 2;
+        char *ruta = (char *)malloc(largo);
+        if (!ruta) forja_error("sin memoria");
+        if (*prefijo) snprintf(ruta, largo, "%s.%s", prefijo, tablas[i].clave);
+        else snprintf(ruta, largo, "%s", tablas[i].clave);
+        /* Un renglón en blanco entre tablas, como la referencia. */
+        if (b->largo && !(b->largo >= 2 && b->datos[b->largo - 1] == '\n' &&
+                          b->datos[b->largo - 2] == '\n'))
+            forja_buf_agregar(b, "\n", 1);
+        forja_buf_agregar(b, "[", 1);
+        forja_buf_texto(b, ruta);
+        forja_buf_agregar(b, "]\n", 2);
+        forja_toml_escribir_tabla((ForjaMapa *)(intptr_t)tablas[i].valor, ruta, b);
+        free(ruta);
+    }
+    free(escalares);
+    free(tablas);
+}
+
+void *forja_toml_generar(void *pmapa) {
+    ForjaTextoBuf b = {NULL, 0, 0};
+    forja_buf_agregar(&b, "", 0);
+    forja_toml_escribir_tabla((ForjaMapa *)pmapa, "", &b);
+    char *r = forja_dup(b.datos ? b.datos : "");
+    free(b.datos);
+    return r;
+}
+
+/* ── xhb (`std/xhb`) ──────────────────────────────────────────────────── */
+/* HomeBank XHB: XML de `<etiqueta atributo="valor"/>`. Misma semántica que
+ * `compiler/forja-native/src/native_registry/xhb.rs`: el documento es un mapa
+ * con `versiones` y `properties` (mapas) y ocho arreglos de mapas de texto.
+ *
+ * shortcut: los valores son textos, como en el nativo; un escalar que no sea
+ * texto se emite con su número (la referencia deja `""` para nulo y escribe
+ * `true`/`false` para un booleano: A6). */
+
+static ForjaPar *forja_mapa_par_texto(ForjaMapa *m, const char *clave) {
+    if (!m || m->len == 0) return NULL;
+    ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
+    return p->usado ? p : NULL;
+}
+
+typedef struct {
+    char *clave;
+    char *valor;
+} ForjaXhbAtributo;
+
+typedef struct {
+    ForjaXhbAtributo *datos;
+    int64_t cuantos;
+    int64_t cap;
+} ForjaXhbAtributos;
+
+static void forja_xhb_empujar(ForjaXhbAtributos *attrs, char *clave, char *valor) {
+    if (attrs->cuantos == attrs->cap) {
+        attrs->cap = attrs->cap ? attrs->cap * 2 : 8;
+        attrs->datos = (ForjaXhbAtributo *)realloc(
+            attrs->datos, (size_t)attrs->cap * sizeof(ForjaXhbAtributo));
+        if (!attrs->datos) forja_error("sin memoria");
+    }
+    attrs->datos[attrs->cuantos].clave = clave;
+    attrs->datos[attrs->cuantos].valor = valor;
+    attrs->cuantos++;
+}
+
+/* Atributos de una etiqueta: `clave = "valor"` (o con comillas simples). Igual
+ * que `parsear_xml_attrs` de la referencia: una clave sin comillas no deja par.
+ * Los valores se desescapan en el acto. */
+static void forja_xhb_atributos(const char *s, size_t n, ForjaXhbAtributos *attrs) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = (unsigned char)s[i];
+        /* `is_alphanumeric() || '_' || '-'`: un byte UTF-8 arranca una clave
+         * igual que una letra. */
+        if (isalnum(c) || c == '_' || c == '-' || c >= 0x80) {
+            size_t clave_ini = i;
+            while (i < n && s[i] != '=' && !FORJA_ESPACIO((unsigned char)s[i])) i++;
+            size_t clave_fin = i;
+            while (i < n && (FORJA_ESPACIO((unsigned char)s[i]) || s[i] == '=')) i++;
+            if (i < n && (s[i] == '"' || s[i] == '\'')) {
+                char comilla = s[i++];
+                size_t valor_ini = i;
+                size_t valor_fin = i;
+                int cerrada = 0;
+                while (i < n) {
+                    if (s[i] == comilla) {
+                        valor_fin = i;
+                        i++;
+                        cerrada = 1;
+                        break;
+                    }
+                    valor_fin = ++i;
+                }
+                (void)cerrada; /* sin comilla de cierre el valor llega al final */
+                char *valor = forja_texto_rango(s + valor_ini, s + valor_fin);
+                valor = forja_reemplazar(valor, "&quot;", "\"");
+                valor = forja_reemplazar(valor, "&amp;", "&");
+                valor = forja_reemplazar(valor, "&lt;", "<");
+                valor = forja_reemplazar(valor, "&gt;", ">");
+                valor = forja_reemplazar(valor, "&apos;", "'");
+                forja_xhb_empujar(attrs, forja_texto_rango(s + clave_ini, s + clave_fin), valor);
+            }
+        } else {
+            i++;
+        }
+    }
+}
+
+void *forja_xhb_parsear(const char *xml) {
+    const char *doc = xml ? xml : "";
+    size_t n = strlen(doc);
+    char *version = forja_dup("1.3");
+    char *fecha = forja_dup("");
+    ForjaMapa *properties = (ForjaMapa *)forja_mapa_nuevo();
+    ForjaArreglo *cur = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *cuentas = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *beneficiarios = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *categorias = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *etiquetas = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *operaciones = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *archivos = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    ForjaArreglo *asignaciones = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    size_t pos = 0;
+    while (pos < n) {
+        const char *abre = (const char *)memchr(doc + pos, '<', n - pos);
+        if (!abre) break;
+        size_t contenido_ini = (size_t)(abre - doc) + 1;
+        const char *cierra = (const char *)memchr(doc + contenido_ini, '>', n - contenido_ini);
+        if (!cierra) break;
+        size_t contenido_fin = (size_t)(cierra - doc);
+        pos = contenido_fin + 1;
+        const char *contenido = doc + contenido_ini;
+        size_t largo = contenido_fin - contenido_ini;
+        if (largo >= 4 && memcmp(contenido, "?xml", 4) == 0) continue;
+        if (largo >= 3 && memcmp(contenido, "!--", 3) == 0) continue;
+        /* `trim_end_matches('/')` y después `trim()`. */
+        while (largo > 0 && contenido[largo - 1] == '/') largo--;
+        while (largo > 0 && FORJA_ESPACIO((unsigned char)*contenido)) {
+            contenido++;
+            largo--;
+        }
+        while (largo > 0 && FORJA_ESPACIO((unsigned char)contenido[largo - 1])) largo--;
+        size_t corte = 0;
+        while (corte < largo && !FORJA_ESPACIO((unsigned char)contenido[corte])) corte++;
+        const char *nombre = contenido;
+        size_t n_nombre = corte;
+        ForjaXhbAtributos attrs = {NULL, 0, 0};
+        forja_xhb_atributos(contenido + corte, largo - corte, &attrs);
+#define FORJA_ETIQUETA(texto) (n_nombre == sizeof(texto) - 1 && memcmp(nombre, texto, sizeof(texto) - 1) == 0)
+        if (FORJA_ETIQUETA("homebank")) {
+            for (int64_t i = 0; i < attrs.cuantos; i++) {
+                if (strcmp(attrs.datos[i].clave, "v") == 0) version = attrs.datos[i].valor;
+                if (strcmp(attrs.datos[i].clave, "d") == 0) fecha = attrs.datos[i].valor;
+            }
+        } else if (FORJA_ETIQUETA("properties")) {
+            for (int64_t i = 0; i < attrs.cuantos; i++)
+                forja_mapa_fijar_texto(properties, attrs.datos[i].clave,
+                                       (int64_t)(intptr_t)attrs.datos[i].valor, 1);
+        } else {
+            ForjaArreglo *destino = NULL;
+            if (FORJA_ETIQUETA("cur")) destino = cur;
+            else if (FORJA_ETIQUETA("account")) destino = cuentas;
+            else if (FORJA_ETIQUETA("pay")) destino = beneficiarios;
+            else if (FORJA_ETIQUETA("cat")) destino = categorias;
+            else if (FORJA_ETIQUETA("tag")) destino = etiquetas;
+            else if (FORJA_ETIQUETA("ope")) destino = operaciones;
+            else if (FORJA_ETIQUETA("archive")) destino = archivos;
+            else if (FORJA_ETIQUETA("assign")) destino = asignaciones;
+            if (destino) {
+                ForjaMapa *item = (ForjaMapa *)forja_mapa_nuevo();
+                for (int64_t i = 0; i < attrs.cuantos; i++)
+                    forja_mapa_fijar_texto(item, attrs.datos[i].clave,
+                                           (int64_t)(intptr_t)attrs.datos[i].valor, 1);
+                forja_empujar(destino, (int64_t)(intptr_t)item);
+            }
+        }
+#undef FORJA_ETIQUETA
+        free(attrs.datos);
+    }
+
+    ForjaMapa *versiones = (ForjaMapa *)forja_mapa_nuevo();
+    forja_mapa_fijar_texto(versiones, forja_dup("file"), (int64_t)(intptr_t)version, 1);
+    forja_mapa_fijar_texto(versiones, forja_dup("date"), (int64_t)(intptr_t)fecha, 1);
+    ForjaMapa *raiz = (ForjaMapa *)forja_mapa_nuevo();
+    forja_mapa_fijar_texto(raiz, forja_dup("versiones"), (int64_t)(intptr_t)versiones, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("properties"), (int64_t)(intptr_t)properties, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("currencies"), (int64_t)(intptr_t)cur, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("accounts"), (int64_t)(intptr_t)cuentas, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("payees"), (int64_t)(intptr_t)beneficiarios, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("categories"), (int64_t)(intptr_t)categorias, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("tags"), (int64_t)(intptr_t)etiquetas, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("operations"), (int64_t)(intptr_t)operaciones, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("archives"), (int64_t)(intptr_t)archivos, 0);
+    forja_mapa_fijar_texto(raiz, forja_dup("assigns"), (int64_t)(intptr_t)asignaciones, 0);
+    return raiz;
+}
+
+/* Secciones de `_xhb_serializar` en el orden en que las emite la referencia.
+ * El último elemento de `atributos` es NULL. */
+static const struct {
+    const char *campo;
+    const char *etiqueta;
+    const char *atributos[13];
+} FORJA_XHB_SECCIONES[] = {
+    {"properties", "properties",
+     {"title", "car_category", "auto_smem", "auto_bmem", "curr", NULL}},
+    {"currencies", "cur",
+     {"key", "flags", "iso", "name", "symb", "syprf", "dchar", "gchar", "frac", "rate", "mdate",
+      NULL}},
+    {"accounts", "account",
+     {"key", "pos", "type", "curr", "name", "number", "bankname", "initial", "minimum", "cheque1",
+      "cheque2", NULL}},
+    {"payees", "pay", {"key", "name", "category", "paymode", "notes", NULL}},
+    {"categories", "cat", {"key", "parent", "flags", "name", NULL}},
+    {"tags", "tag", {"key", "name", NULL}},
+    {"assigns", "assign", {"key", "name", NULL}},
+    {"archives", "archive", {"key", "name", NULL}},
+    {"operations", "ope",
+     {"date", "amount", "account", "dst_account", "paymode", "payee", "category", "wording", "tags",
+      "flags", "status", "kmo", NULL}},
+};
+
+static void forja_xhb_valor(ForjaTextoBuf *b, int64_t casilla) {
+    void *p = (void *)(intptr_t)casilla;
+    switch (forja_tag_de(p)) {
+        case FORJA_T_TEXTO:
+            forja_buf_texto(b, (const char *)p);
+            return;
+        case FORJA_T_ARREGLO:
+        case FORJA_T_MAPA:
+            return; /* la referencia deja `""` para lo que no es escalar */
+        default: {
+            char numero[32];
+            snprintf(numero, sizeof numero, "%lld", (long long)casilla);
+            forja_buf_texto(b, numero);
+        }
+    }
+}
+
+/* `&`, `"`, `<` y `>` escapados, en ese orden (el `&` primero). */
+static void forja_xhb_escapar(ForjaTextoBuf *b, int64_t casilla) {
+    int64_t ini = (int64_t)b->largo;
+    forja_xhb_valor(b, casilla);
+    if (b->largo == ini) return;
+    size_t n = b->largo - (size_t)ini;
+    char *crudo = (char *)malloc(n + 1);
+    if (!crudo) forja_error("sin memoria");
+    memcpy(crudo, b->datos + ini, n);
+    crudo[n] = '\0';
+    b->largo = (size_t)ini;
+    b->datos[b->largo] = '\0';
+    char *escapado = forja_reemplazar(crudo, "&", "&amp;");
+    escapado = forja_reemplazar(escapado, "\"", "&quot;");
+    escapado = forja_reemplazar(escapado, "<", "&lt;");
+    escapado = forja_reemplazar(escapado, ">", "&gt;");
+    forja_buf_texto(b, escapado);
+    free(crudo);
+}
+
+static void forja_xhb_atributo(ForjaTextoBuf *b, const char *clave, int64_t casilla) {
+    forja_buf_agregar(b, " ", 1);
+    forja_buf_texto(b, clave);
+    forja_buf_agregar(b, "=\"", 2);
+    forja_xhb_escapar(b, casilla);
+    forja_buf_agregar(b, "\"", 1);
+}
+
+static void forja_xhb_escribir_atributos(ForjaTextoBuf *b, ForjaMapa *m, const char *const *orden) {
+    for (int64_t i = 0; orden[i]; i++) {
+        ForjaPar *p = forja_mapa_par_texto(m, orden[i]);
+        if (p) forja_xhb_atributo(b, orden[i], p->valor);
+    }
+    /* Los pares que no están en el orden de la sección van al final. */
+    for (int64_t i = 0; i < m->cap; i++) {
+        ForjaPar *p = &m->tabla[i];
+        if (!p->usado || !p->clave_texto) continue;
+        int64_t en_orden = 0;
+        for (int64_t k = 0; orden[k]; k++)
+            if (strcmp(orden[k], p->clave_texto) == 0) en_orden = 1;
+        if (!en_orden) forja_xhb_atributo(b, p->clave_texto, p->valor);
+    }
+}
+
+void *forja_xhb_serializar(void *pdoc) {
+    ForjaMapa *doc = (ForjaMapa *)pdoc;
+    ForjaTextoBuf b = {NULL, 0, 0};
+    forja_buf_agregar(&b, "", 0);
+    forja_buf_texto(&b, "<?xml version=\"1.0\"?>\n");
+    int64_t version = (int64_t)(intptr_t)forja_dup("1.3");
+    int64_t fecha = (int64_t)(intptr_t)forja_dup("");
+    ForjaPar *versiones = forja_mapa_par_texto(doc, "versiones");
+    if (versiones && forja_tag_de((void *)(intptr_t)versiones->valor) == FORJA_T_MAPA) {
+        ForjaMapa *vm = (ForjaMapa *)(intptr_t)versiones->valor;
+        ForjaPar *p = forja_mapa_par_texto(vm, "file");
+        if (p && forja_tag_de((void *)(intptr_t)p->valor) == FORJA_T_TEXTO) version = p->valor;
+        p = forja_mapa_par_texto(vm, "date");
+        if (p && forja_tag_de((void *)(intptr_t)p->valor) == FORJA_T_TEXTO) fecha = p->valor;
+    }
+    forja_buf_texto(&b, "<homebank v=\"");
+    forja_xhb_escapar(&b, version);
+    if (*(const char *)(intptr_t)fecha) {
+        forja_buf_texto(&b, "\" d=\"");
+        forja_xhb_escapar(&b, fecha);
+    }
+    forja_buf_texto(&b, "\">\n");
+
+    for (size_t s = 0; s < sizeof FORJA_XHB_SECCIONES / sizeof FORJA_XHB_SECCIONES[0]; s++) {
+        ForjaPar *sec = forja_mapa_par_texto(doc, FORJA_XHB_SECCIONES[s].campo);
+        if (!sec) continue;
+        void *casilla = (void *)(intptr_t)sec->valor;
+        if (forja_tag_de(casilla) == FORJA_T_ARREGLO) {
+            const ForjaArreglo *a = (const ForjaArreglo *)casilla;
+            for (int64_t i = 0; a && i < a->len; i++) {
+                void *item = (void *)(intptr_t)a->datos[i];
+                if (forja_tag_de(item) != FORJA_T_MAPA) continue;
+                forja_buf_agregar(&b, "<", 1);
+                forja_buf_texto(&b, FORJA_XHB_SECCIONES[s].etiqueta);
+                forja_xhb_escribir_atributos(&b, (ForjaMapa *)item, FORJA_XHB_SECCIONES[s].atributos);
+                forja_buf_texto(&b, "/>\n");
+            }
+        } else if (strcmp(FORJA_XHB_SECCIONES[s].campo, "properties") == 0 &&
+                   forja_tag_de(casilla) == FORJA_T_MAPA) {
+            ForjaMapa *pm = (ForjaMapa *)casilla;
+            if (pm->len) {
+                forja_buf_texto(&b, "<properties");
+                forja_xhb_escribir_atributos(&b, pm, FORJA_XHB_SECCIONES[s].atributos);
+                forja_buf_texto(&b, "/>\n");
+            }
+        }
+    }
+    forja_buf_texto(&b, "</homebank>\n");
+    char *r = forja_dup(b.datos ? b.datos : "");
+    free(b.datos);
+    return r;
 }

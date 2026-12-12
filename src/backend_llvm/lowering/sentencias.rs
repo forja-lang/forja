@@ -582,8 +582,27 @@ impl Lowering {
             | Declaracion::Importar(_)
             | Declaracion::ImportarExterna(_)
             | Declaracion::Enum { .. } => {}
-            Declaracion::Cuando { .. } => {
-                return Err("`cuando` (bloque reactivo) no está soportado por la ruta LLVM".into())
+            Declaracion::Cuando {
+                condicion, cuerpo, ..
+            } => {
+                // Igual que la VM: el bloque corre UNA vez, en la declaración,
+                // si la condición es verdadera (no se re-ejecuta al cambiar).
+                let c = self.expr(condicion)?;
+                let c = self.cond(&c);
+                let cuerpo_bb = self.bloque("cuando.cuerpo");
+                let fin = self.bloque("cuando.fin");
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}",
+                    c, cuerpo_bb, fin
+                ));
+                self.etiqueta(&cuerpo_bb);
+                for s in cuerpo {
+                    self.sentencia(s)?;
+                }
+                if !self.termina {
+                    self.linea(&format!("br label %{}", fin));
+                }
+                self.etiqueta(&fin);
             }
             Declaracion::AsignacionMultiple {
                 variables, valor, ..

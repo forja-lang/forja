@@ -26,11 +26,36 @@ fn lit_double(d: f64) -> String {
 const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     // Base64: misma implementacion RFC 4648 que la VM (`forja-native/src/base64.rs`);
     // `_base64_decodificar` devuelve "" si el texto no es base64 valido.
-    ("_base64_codificar", "forja_base64_codificar", &[T::Texto], T::Texto),
-    ("_base64_decodificar", "forja_base64_decodificar", &[T::Texto], T::Texto),
-    ("_hex_decodificar_nativo", "forja_hex_decodificar", &[T::Texto], T::Texto),
-    ("_archivo_copiar", "forja_archivo_copiar", &[T::Texto, T::Texto], T::Int),
-    ("_fecha_desde_timestamp", "forja_fecha_desde_timestamp", &[T::Int], T::Texto),
+    (
+        "_base64_codificar",
+        "forja_base64_codificar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_base64_decodificar",
+        "forja_base64_decodificar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_hex_decodificar_nativo",
+        "forja_hex_decodificar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_archivo_copiar",
+        "forja_archivo_copiar",
+        &[T::Texto, T::Texto],
+        T::Int,
+    ),
+    (
+        "_fecha_desde_timestamp",
+        "forja_fecha_desde_timestamp",
+        &[T::Int],
+        T::Texto,
+    ),
     ("_sha256", "forja_sha256", &[T::Texto], T::Texto),
     ("_sistema_argumentos", "forja_argumentos", &[], T::Arreglo),
     ("_archivo_leer", "forja_archivo_leer", &[T::Texto], T::Int),
@@ -95,8 +120,283 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_sistema_hostname", "forja_sistema_hostname", &[], T::Texto),
     ("_sistema_usuario", "forja_sistema_usuario", &[], T::Texto),
     ("_sistema_cpus", "forja_sistema_cpus", &[], T::Int),
-    ("_sistema_tiempo_actual_ms", "forja_tiempo_ms", &[], T::Int),
+    // La VM devuelve ms desde epoch para los dos nombres; el monotónico interno
+    // (`forja_tiempo_ms`) se queda para medir duraciones.
+    (
+        "_sistema_tiempo_actual_ms",
+        "forja_sistema_tiempo_ms",
+        &[],
+        T::Int,
+    ),
+    ("_sistema_tiempo_ms", "forja_sistema_tiempo_ms", &[], T::Int),
     ("_sistema_salir", "forja_sistema_salir", &[T::Int], T::Nulo),
+    // `std/ruta`: mismo criterio que `std::path` (separador `/` en la salida).
+    (
+        "_ruta_normalizar",
+        "forja_ruta_normalizar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_unir",
+        "forja_ruta_unir",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_extension",
+        "forja_ruta_extension",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_sin_extension",
+        "forja_ruta_sin_extension",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_nombre_archivo",
+        "forja_ruta_nombre_archivo",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_dir_padre",
+        "forja_ruta_dir_padre",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_absoluta",
+        "forja_ruta_absoluta",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ruta_es_absoluta",
+        "forja_ruta_es_absoluta",
+        &[T::Texto],
+        T::Bool,
+    ),
+    ("_ruta_separador", "forja_ruta_separador", &[], T::Texto),
+    // `std/log`: `[epoch_ms] [NIVEL] mensaje` a stderr o al archivo configurado.
+    (
+        "_log_configurar",
+        "forja_log_configurar",
+        &[T::Texto, T::Texto],
+        T::Nulo,
+    ),
+    (
+        "_log_escribir",
+        "forja_log_escribir",
+        &[T::Texto, T::Texto],
+        T::Nulo,
+    ),
+    // `std/env`. `_env_parsear_entero` devuelve el entero como texto y NULL
+    // cuando no parsea: `std/env.fa` distingue "no parseable" con `== nulo`.
+    (
+        "_env_parsear_entero",
+        "forja_env_parsear_entero",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_env_parsear_booleano",
+        "forja_env_parsear_booleano",
+        &[T::Texto],
+        T::Bool,
+    ),
+    ("_env_expandir", "forja_env_expandir", &[T::Texto], T::Texto),
+    ("_env_todos", "forja_env_todos", &[], T::Arreglo),
+    (
+        "_env_cargar_desde_texto",
+        "forja_env_cargar_desde_texto",
+        &[T::Texto],
+        T::Nulo,
+    ),
+    // `std/url`: mapa con esquema/host/puerto/ruta/query.
+    ("_url_parsear", "forja_url_parsear", &[T::Texto], T::Mapa),
+    // `std/fecha`.
+    (
+        "_fecha_a_timestamp",
+        "forja_fecha_a_timestamp",
+        &[T::Int, T::Int, T::Int, T::Int, T::Int, T::Int],
+        T::Int,
+    ),
+    // `std/archivo` y `std/directorio` (centinela -1 al fallar, como la VM).
+    (
+        "_archivo_mover",
+        "forja_archivo_mover",
+        &[T::Texto, T::Texto],
+        T::Int,
+    ),
+    ("_archivo_info", "forja_archivo_info", &[T::Texto], T::Int),
+    (
+        "_directorio_crear",
+        "forja_directorio_crear",
+        &[T::Texto],
+        T::Int,
+    ),
+    (
+        "_directorio_eliminar",
+        "forja_directorio_eliminar",
+        &[T::Texto],
+        T::Int,
+    ),
+    (
+        "_directorio_listar",
+        "forja_directorio_listar",
+        &[T::Texto],
+        T::Int,
+    ),
+    // `std/aleatorio`: xorshift32 sembrable (misma secuencia que la VM).
+    (
+        "_aleatorio_semilla",
+        "forja_aleatorio_semilla",
+        &[T::Int],
+        T::Nulo,
+    ),
+    (
+        "_aleatorio_entero",
+        "forja_aleatorio_entero",
+        &[T::Int],
+        T::Int,
+    ),
+    // `std/crypto`: bytes del CSPRNG del sistema en hexadecimal.
+    ("_random_bytes", "forja_random_bytes", &[T::Int], T::Texto),
+    ("_sha1", "forja_sha1", &[T::Texto], T::Texto),
+    (
+        "_constant_time_equal",
+        "forja_constant_time_equal",
+        &[T::Texto, T::Texto],
+        T::Bool,
+    ),
+    // `std/csv`: arreglo de arreglos de texto, como el nativo de la VM.
+    ("_csv_parsear", "forja_csv_parsear", &[T::Texto], T::Arreglo),
+    // `std/atomicos`.
+    (
+        "_atomico_entero_nuevo",
+        "forja_atomico_entero_nuevo",
+        &[T::Int],
+        T::Int,
+    ),
+    ("_atomico_cargar", "forja_atomico_cargar", &[T::Int], T::Int),
+    (
+        "_atomico_almacenar",
+        "forja_atomico_almacenar",
+        &[T::Int, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_atomico_sumar",
+        "forja_atomico_sumar",
+        &[T::Int, T::Int],
+        T::Int,
+    ),
+    (
+        "_atomico_intercambiar",
+        "forja_atomico_intercambiar",
+        &[T::Int, T::Int],
+        T::Int,
+    ),
+    (
+        "_atomico_cas",
+        "forja_atomico_cas",
+        &[T::Int, T::Int, T::Int],
+        T::Bool,
+    ),
+    (
+        "_atomico_booleano_nuevo",
+        "forja_atomico_booleano_nuevo",
+        &[T::Int],
+        T::Int,
+    ),
+    (
+        "_atomico_booleano_cargar",
+        "forja_atomico_booleano_cargar",
+        &[T::Int],
+        T::Bool,
+    ),
+    (
+        "_atomico_booleano_almacenar",
+        "forja_atomico_booleano_almacenar",
+        &[T::Int, T::Int],
+        T::Nulo,
+    ),
+    // `std/temporizador` y `std/perfilado`.
+    ("_temporizador_dormir", "forja_esperar", &[T::Int], T::Nulo),
+    (
+        "_perfilado_iniciar",
+        "forja_perfilado_iniciar",
+        &[T::Texto],
+        T::Nulo,
+    ),
+    // `std/toml`: mapa de mapas/arreglos/textos/números. Un booleano o un
+    // decimal anidado viaja como i64 (ver el `shortcut` de `forja_toml_parsear`).
+    ("_toml_parsear", "forja_toml_parsear", &[T::Texto], T::Mapa),
+    ("_toml_generar", "forja_toml_generar", &[T::Mapa], T::Texto),
+    // `std/xhb`: documento = mapas y arreglos de mapas de texto.
+    ("_xhb_parsear", "forja_xhb_parsear", &[T::Texto], T::Mapa),
+    (
+        "_xhb_serializar",
+        "forja_xhb_serializar",
+        &[T::Mapa],
+        T::Texto,
+    ),
+    // `std/compartido`: celdas globales bajo un mutex, handle = índice (entero).
+    (
+        "_compartido_nuevo",
+        "forja_compartido_nuevo",
+        &[T::Int],
+        T::Int,
+    ),
+    (
+        "_compartido_obtener",
+        "forja_compartido_obtener",
+        &[T::Int],
+        T::Int,
+    ),
+    (
+        "_compartido_fijar",
+        "forja_compartido_fijar",
+        &[T::Int, T::Int],
+        T::Int,
+    ),
+    (
+        "_compartido_sumar",
+        "forja_compartido_sumar",
+        &[T::Int, T::Int],
+        T::Int,
+    ),
+];
+
+/// Primitivas que devuelven un objeto de Forja (o un arreglo de objetos).
+/// nombre nativo → (función C, clase, ¿arreglo?, tipos de los argumentos).
+/// `runtime.c` arma el objeto con el layout de la clase —palabra 0 = tag— y por
+/// eso recibe el tag de la clase como **último** argumento.
+const NATIVAS_OBJETO: &[(&str, &str, &str, bool, &[T])] = &[
+    (
+        "_temporizador_nuevo",
+        "forja_temporizador_nuevo",
+        "Timer",
+        false,
+        &[T::Int],
+    ),
+    (
+        "_perfilado_detener",
+        "forja_perfilado_detener",
+        "ReportePerfilado",
+        false,
+        &[T::Texto],
+    ),
+    (
+        "_perfilado_reportes",
+        "forja_perfilado_reportes",
+        "ReportePerfilado",
+        true,
+        &[],
+    ),
 ];
 
 impl Lowering {
@@ -138,37 +438,15 @@ impl Lowering {
                 ));
                 Ok(V::Texto(r))
             }
-            // El runtime de Exacto (`runtime.c`) está escrito, pero la ruta
-            // nativa todavía no se habilita: el caso mínimo revienta y no hay
-            // benchmark que lo ejercite. Mejor un error que un binario roto.
-            // Upgrade: habilitar cuando `forja aot` corra 400_exacto.fa igual
-            // que la VM (ver el bloque `forja_exacto_*` de runtime.c).
-            // shortcut: `Exacto` funciona en programas autocontenidos
-            // (literales, + - * /, comparaciones, a_texto, escribir). Con la
-            // stdlib inlineada (p. ej. `ejemplos/exactitud/400_exacto.fa`) hay
-            // una colisión de nombres de variables de nivel superior que
-            // todavía revienta. Upgrade: unificar el espacio de nombres al
-            // inlinear módulos.
+            // `Exacto` está habilitado en la ruta nativa: literales, + - * / %,
+            // comparaciones, `a_texto`, `escribir`, `y`/`o` y división con la
+            // misma escala y redondeo que la VM.
             Expresion::LiteralExacto(coef, escala) => {
                 let (alto, bajo) = ((*coef >> 64) as i64, *coef as i64);
                 let r = self.r();
                 self.linea(&format!(
                     "{} = call ptr @forja_exacto_nuevo(i64 {}, i64 {}, i64 {})",
                     r, alto, bajo, escala
-                ));
-                Ok(V::Exacto(r))
-            }
-            #[allow(unreachable_patterns)]
-            Expresion::LiteralExacto(..) => Err(
-                "`Exacto` (BigDecimal) todavía no está habilitado en la ruta nativa: compilá con la VM o usá Decimal"
-                    .into(),
-            ),
-            #[allow(unreachable_patterns)]
-            Expresion::LiteralExacto(coef, escala) => {
-                let r = self.r();
-                self.linea(&format!(
-                    "{} = call ptr @forja_exacto_nuevo(i128 {}, i64 {})",
-                    r, coef, escala
                 ));
                 Ok(V::Exacto(r))
             }
@@ -288,6 +566,11 @@ impl Lowering {
                 metodo,
                 argumentos,
             } => self.llamada_metodo(objeto, metodo, argumentos),
+            // Llamada a un valor guardado (`m["k"](args)`): el backend nativo
+            // sólo llama por nombre.
+            Expresion::Invocar { .. } => {
+                Err("llamada a un valor guardado no soportada en el backend nativo".to_string())
+            }
             Expresion::AccesoMiembro { objeto, miembro } => {
                 // `r.valor` / `r.error` sobre un `Resultado` guardado en una variable:
                 // la VM los resuelve por el valor del momento (`nulo` si la variante no
@@ -325,10 +608,7 @@ impl Lowering {
                             let payload = self.r();
                             self.linea(&format!("{} = load i64, ptr {}", payload, pp));
                             let es = self.r();
-                            self.linea(&format!(
-                                "{} = icmp eq i64 {}, {}",
-                                es, tag, esperado
-                            ));
+                            self.linea(&format!("{} = icmp eq i64 {}, {}", es, tag, esperado));
                             let sel = self.r();
                             self.linea(&format!(
                                 "{} = select i1 {}, i64 {}, i64 0",
@@ -347,16 +627,10 @@ impl Lowering {
             Expresion::Arreglo(items) => {
                 let n = items.len().to_string();
                 // tag: 1 si los elementos son texto (para `escribir`), 0 si no.
-                let con_texto = items
-                    .iter()
-                    .any(|e| self.tipo_estatico(e) == T::Texto);
+                let con_texto = items.iter().any(|e| self.tipo_estatico(e) == T::Texto);
                 // El runtime guarda un solo `tipo` por arreglo: mezclar textos y
                 // números guardaría el puntero en una casilla de entero.
-                if con_texto
-                    && items
-                        .iter()
-                        .any(|e| self.tipo_estatico(e) != T::Texto)
-                {
+                if con_texto && items.iter().any(|e| self.tipo_estatico(e) != T::Texto) {
                     return Err(
                         "arreglo heterogéneo (textos y números en el mismo literal): la ruta nativa guarda un solo tipo por arreglo. Usá un arreglo de textos o de números, o compilá con la VM"
                             .to_string(),
@@ -417,12 +691,14 @@ impl Lowering {
                 }
                 let a = self.como(&arr, T::Arreglo);
                 let iv = self.expr(indice)?;
-                let i = self.como(&iv, T::Int);
-                if self.incierto(objeto) {
-                    // Elemento de un arreglo que vive en un campo: el tipo del
-                    // elemento es una suposición de la inferencia. Si la casilla
-                    // no guarda un arreglo, la VM devuelve `nulo`; el runtime lo
-                    // decide (registro de arreglos) para no reventar.
+                // La clave viaja con sus bits: puede ser un Texto que llega por
+                // un slot sin tipo (`datos["clave"]` sobre un mapa que devolvió
+                // un nativo).
+                let i = self.como_slot(&iv);
+                if self.incierto(objeto) || !matches!(arr.t(), T::Arreglo) {
+                    // Sin tipo estático (un campo, o el payload de un `Ok`): el
+                    // runtime decide con el registro de tags. Antes se leía como
+                    // `ForjaArreglo` y un mapa reventaba al desreferenciar.
                     let r = self.r();
                     self.linea(&format!(
                         "{} = call i64 @forja_indice_dinamico(ptr {}, i64 {})",
@@ -616,9 +892,7 @@ impl Lowering {
                 Ok(V::Canal(r))
             }
             Expresion::Coincidir { expr, brazos } => self.coincidir(expr, brazos),
-            Expresion::Seleccionar { .. } => {
-                Err("`seleccionar` no está soportado por la ruta LLVM".into())
-            }
+            Expresion::Seleccionar { brazos } => self.seleccionar(brazos),
             Expresion::Try(expr) => {
                 let v = self.expr(expr)?;
                 let (obj, en) = match v {
@@ -827,7 +1101,11 @@ impl Lowering {
             let otro = if matches!(a, V::Nulo) { &b } else { &a };
             let bits = self.como_slot(otro);
             let r = self.r();
-            let op = if matches!(operador, IgualIgual) { "eq" } else { "ne" };
+            let op = if matches!(operador, IgualIgual) {
+                "eq"
+            } else {
+                "ne"
+            };
             self.linea(&format!("{} = icmp {} i64 {}, 0", r, op, bits));
             let z = self.r();
             self.linea(&format!("{} = zext i1 {} to i64", z, r));
@@ -913,6 +1191,28 @@ impl Lowering {
 
         // Exacto: si alguno es Exacto, todo se convierte a Exacto (como la VM).
         if a.t() == T::Exacto || b.t() == T::Exacto {
+            match operador {
+                Y | O => {
+                    // Regla de la VM: si el otro operando es numérico
+                    // (Entero/Decimal/Exacto) se coacciona a Exacto antes del
+                    // `y`/`o`, y cualquier Exacto es verdadero → resultado
+                    // verdadero. Con Bool/Texto el otro operando sí manda:
+                    // `Exacto y falso` es falso.
+                    let otro = if a.t() == T::Exacto { &b } else { &a };
+                    let otro_numerico = matches!(otro.t(), T::Int | T::Dec | T::Exacto);
+                    if matches!(operador, O) || otro_numerico {
+                        return Ok(V::Bool("1".to_string()));
+                    }
+                    // Con Bool/Texto manda el otro operando; se deja a la VM
+                    // (fallback) en vez de arriesgar una conversión distinta.
+                    return Err(
+                        "`y`/`o` sobre `Exacto` con un operando que no es numérico no está \
+                         soportado en la ruta nativa"
+                            .into(),
+                    );
+                }
+                _ => {}
+            }
             let x = self.a_exacto(&a);
             let y = self.a_exacto(&b);
             let r = self.r();
@@ -947,11 +1247,14 @@ impl Lowering {
                     self.linea(&format!("{} = zext i1 {} to i64", zb, z));
                     return Ok(V::Bool(zb));
                 }
-                Modulo | Y | O => {
-                    return Err(
-                        "`%`/`y`/`o` sobre `Exacto` no está soportado en la ruta LLVM".into(),
-                    )
+                Modulo => {
+                    self.linea(&format!(
+                        "{} = call ptr @forja_exacto_resto(ptr {}, ptr {})",
+                        r, x, y
+                    ));
+                    return Ok(V::Exacto(r));
                 }
+                Y | O => unreachable!("Y|O se resuelve antes de convertir a Exacto"),
             }
         }
 
@@ -1105,7 +1408,7 @@ impl Lowering {
         // Funciones nativas de la stdlib (`_sistema_*`) que tienen equivalente
         // directo en el runtime nativo.
         if let Some(real) = match nombre {
-            "_sistema_tiempo_actual_ms" | "_sistema_tiempo_ms" => Some("forja_tiempo_ms"),
+            "_sistema_tiempo_actual_ms" | "_sistema_tiempo_ms" => Some("forja_sistema_tiempo_ms"),
             _ => None,
         } {
             let mut lista = Vec::new();
@@ -1611,9 +1914,32 @@ impl Lowering {
                 V::Arreglo(r)
             }
             "esperar" | "dormir" => {
+                // Misma regla que la VM: entero = milisegundos, decimal =
+                // segundos. Antes todo se truncaba a milisegundos, así que
+                // `esperar(0.5)` no esperaba nada y `esperar(3.0)` dormía 3 ms.
                 let a0 = self.arg(nombre, args, 0)?;
-                let ms = self.como(&a0, T::Int);
-                self.linea(&format!("call void @forja_esperar(i64 {})", ms));
+                match &a0 {
+                    V::Dec(r) => {
+                        let ms = self.r();
+                        self.linea(&format!("{} = fmul double {}, 1000.0", ms, r));
+                        let ent = self.r();
+                        self.linea(&format!("{} = fptosi double {} to i64", ent, ms));
+                        self.linea(&format!("call void @forja_esperar(i64 {})", ent));
+                    }
+                    _ => {
+                        // La VM sólo duerme enteros y decimales: con otra cosa
+                        // (un objeto, `t.esperar()` sobre un `Timer` sin ese
+                        // método) no espera. Mandar la dirección como milisegundos
+                        // colgaba el programa para siempre.
+                        if !matches!(
+                            a0,
+                            V::Texto(_) | V::Arreglo(_) | V::Mapa(_) | V::Clase(..) | V::Nulo
+                        ) {
+                            let ms = self.como(&a0, T::Int);
+                            self.linea(&format!("call void @forja_esperar(i64 {})", ms));
+                        }
+                    }
+                }
                 V::Nulo
             }
             "absoluto" => {
@@ -1831,6 +2157,69 @@ impl Lowering {
                 self.etiqueta(&fin);
                 V::Nulo
             }
+            // Primitivas que devuelven un objeto de la stdlib (`Timer`,
+            // `ReportePerfilado`): el runtime arma las palabras del objeto y
+            // recibe el tag de la clase para la palabra 0.
+            _ if NATIVAS_OBJETO.iter().any(|(n, ..)| *n == nombre) => {
+                let (_, funcion, clase, es_arreglo, params) = NATIVAS_OBJETO
+                    .iter()
+                    .find(|(n, ..)| *n == nombre)
+                    .expect("nativa de objeto en la tabla");
+                let mut lista = Vec::with_capacity(params.len() + 1);
+                for (i, t) in params.iter().enumerate() {
+                    let v = self.arg(nombre, args, i)?;
+                    lista.push(format!(
+                        "{} {}",
+                        t.llvm().to_llvm_ir(),
+                        self.como(&v, t.clone())
+                    ));
+                }
+                let tag = self.clases.get(*clase).map(|c| c.tag).unwrap_or(0);
+                lista.push(format!("i64 {tag}"));
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @{}({})",
+                    r,
+                    funcion,
+                    lista.join(", ")
+                ));
+                if *es_arreglo {
+                    V::Arreglo(r)
+                } else {
+                    V::Clase(r, clase.to_string())
+                }
+            }
+            // `_json_stringificar(valor)`: `[0, texto JSON]`, como el nativo.
+            // No va en `NATIVAS_STDLIB` por dos motivos: el valor viaja por el
+            // slot (un Texto en un parámetro `Entero` lo convertiría
+            // `forja_a_entero`) y además se pasa el tipo estático del **primer
+            // nivel**, porque el registro de tags del runtime no distingue
+            // booleano, nulo ni decimal (ver `forja_json_stringificar`).
+            "_json_stringificar" => {
+                let v = self.arg(nombre, args, 0)?;
+                let (valor, tipo) = match v.t() {
+                    T::Bool => (self.como_slot(&v), 1),
+                    T::Nulo => ("0".to_string(), 2),
+                    // El decimal se formatea acá (`forja_decimal_a_texto` es el
+                    // `Display` de f64 de la VM) y el runtime lo emite crudo.
+                    T::Dec => {
+                        let s = self.como(&v, T::Texto);
+                        let p = self.r();
+                        self.linea(&format!("{} = ptrtoint ptr {} to i64", p, s));
+                        (p, 3)
+                    }
+                    // El resto (objetos, enums, exactos, canales, funciones) es
+                    // `null` en la VM: `json_stringificar_valor` no los trata.
+                    T::Int | T::Texto | T::Arreglo | T::Mapa => (self.como_slot(&v), 0),
+                    _ => ("0".to_string(), 2),
+                };
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @forja_json_stringificar(i64 {}, i64 {})",
+                    r, valor, tipo
+                ));
+                V::Arreglo(r)
+            }
             // Primitivas de la stdlib (`_archivo_*`, `_env_*`, `_sistema_*`)
             // con equivalente en `runtime.c`. Se emite la llamada con los
             // argumentos coercionados al tipo que declara la tabla.
@@ -1859,6 +2248,11 @@ impl Lowering {
                     match ret {
                         T::Texto => V::Texto(r),
                         T::Bool => V::Bool(r),
+                        // `_url_parsear` devuelve un mapa y `_csv_parsear` un
+                        // arreglo: el resto de la tabla logra el mismo efecto
+                        // por el camino dinámico (`i64`).
+                        T::Mapa => V::Mapa(r),
+                        T::Arreglo => V::Arreglo(r),
                         _ => V::Int(r),
                     }
                 }
@@ -2362,6 +2756,136 @@ impl Lowering {
         }
         self.etiqueta(&fin);
         Ok(V::Int("0".into()))
+    }
+
+    /// `seleccionar`: sondea los canales de los brazos de recepción en orden y
+    /// corre el cuerpo del primero que tenga un valor; si ninguno lo tiene,
+    /// corre el del `otro`/`tiempo`. El valor lo saca el runtime **una sola
+    /// vez** (`forja_seleccionar`), así que dos hilos sondeando el mismo canal
+    /// no se roban el mensaje y el `recibir` posterior no se cuelga.
+    fn seleccionar(&mut self, brazos: &[crate::ast::BrazoSeleccionar]) -> Result<V, String> {
+        // Puntero de cada canal, en el orden de los brazos: el índice que
+        // devuelve el runtime es la posición en este arreglo.
+        let mut canales: Vec<String> = Vec::new();
+        for brazo in brazos {
+            let Some((_, recepcion)) = &brazo.recepcion else {
+                continue;
+            };
+            let v = self.expr(&canal_del_brazo(recepcion))?;
+            let t = v.t();
+            let es_canal = match &t {
+                T::Canal => true,
+                // `T::Int` es el comodín de la inferencia: un parámetro sin anotar
+                // sin evidencia (`correr_cronometro(tx, rx)` llamado desde un
+                // `hilo`) guarda los bits del puntero del canal en su casilla.
+                T::Int => true,
+                // `CanalEmisor`/`CanalReceptor` de std/concurrencia: un nombre de
+                // clase que no declaramos es un canal (ver `metodo`).
+                T::Clase(n) => !self.clases.contains_key(n),
+                _ => false,
+            };
+            if !es_canal {
+                return Err(format!(
+                    "`seleccionar` espera un canal en cada brazo de recepción, no un {}",
+                    t.nombre()
+                ));
+            }
+            canales.push(self.como(&v, T::Canal));
+        }
+        // Modo del sondeo: manda el `tiempo` más corto; sin `tiempo`, `otro` no
+        // espera; sin ninguno de los dos se espera indefinidamente. Mismo
+        // criterio que `desugar::desugar_seleccionar` y la nativa de la VM.
+        let con_otro = brazos
+            .iter()
+            .any(|b| b.recepcion.is_none() && b.timeout_ms == 0);
+        let tiempo = brazos
+            .iter()
+            .filter(|b| b.recepcion.is_none() && b.timeout_ms > 0)
+            .map(|b| b.timeout_ms)
+            .min();
+        let modo: i64 = match tiempo {
+            Some(ms) => ms as i64,
+            None if con_otro => -1,
+            None => 0,
+        };
+        // Cuerpo del `otro`/`tiempo`: corre cuando ningún canal tenía datos (a lo
+        // sumo uno corre, el primero sin recepción).
+        let resto: &[crate::ast::Declaracion] = brazos
+            .iter()
+            .find(|b| b.recepcion.is_none())
+            .map(|b| &b.cuerpo[..])
+            .unwrap_or(&[]);
+
+        // Sin brazos de recepción no hay nada que sondear: sólo el `otro`/`tiempo`.
+        if canales.is_empty() {
+            for s in resto {
+                self.sentencia(s)?;
+            }
+            return Ok(V::Nulo);
+        }
+
+        // El arreglo de punteros y la casilla del valor van al prólogo: un alloca
+        // dentro del bucle crecería la pila en cada vuelta.
+        let n = canales.len();
+        self.lc += 1;
+        let arreglo = format!("%selcanales.{}", self.lc);
+        let _ = writeln!(self.prologo, "  {} = alloca [{} x ptr]", arreglo, n);
+        for (i, p) in canales.iter().enumerate() {
+            let g = self.r();
+            self.linea(&format!(
+                "{} = getelementptr inbounds [{} x ptr], ptr {}, i64 0, i64 {}",
+                g, n, arreglo, i
+            ));
+            self.linea(&format!("store ptr {}, ptr {}", p, g));
+        }
+        let valor_slot = self.alloca(&T::Int, "selvalor");
+        let idx = self.r();
+        self.linea(&format!(
+            "{} = call i64 @forja_seleccionar(ptr {}, i64 {}, i64 {}, ptr {})",
+            idx, arreglo, n, modo, valor_slot
+        ));
+
+        // Cadena de comparaciones del índice contra la posición del brazo.
+        let fin = self.bloque("seleccionar.fin");
+        let mut pos = 0;
+        for brazo in brazos {
+            let Some((nombre, _)) = &brazo.recepcion else {
+                continue;
+            };
+            let cuerpo = self.bloque("seleccionar.caso");
+            let sig = self.bloque("seleccionar.siguiente");
+            let c = self.r();
+            self.linea(&format!("{} = icmp eq i64 {}, {}", c, idx, pos));
+            pos += 1;
+            self.linea(&format!("br i1 {}, label %{}, label %{}", c, cuerpo, sig));
+            self.etiqueta(&cuerpo);
+            if nombre != "_" {
+                let slot = self.alloca(&T::Int, nombre);
+                let v = self.r();
+                self.linea(&format!("{} = load i64, ptr {}", v, valor_slot));
+                self.guardar(&slot, V::Int(v), &T::Int);
+                self.vars.insert(nombre.clone(), Var { slot, t: T::Int });
+                // Por un canal nativo viaja un i64 sin tag: la variable del brazo
+                // se imprime y se concatena por su tag del runtime (como la VM).
+                self.inciertos.insert(nombre.clone());
+            }
+            for s in &brazo.cuerpo {
+                self.sentencia(s)?;
+            }
+            if !self.termina {
+                self.linea(&format!("br label %{}", fin));
+            }
+            self.etiqueta(&sig);
+        }
+        // Cae acá cuando el runtime devolvió -1: el `otro`/`tiempo`.
+        for s in resto {
+            self.sentencia(s)?;
+        }
+        if !self.termina {
+            self.linea(&format!("br label %{}", fin));
+        }
+        self.etiqueta(&fin);
+        Ok(V::Nulo)
     }
 
     /// Convierte un valor a la casilla `i64` de un arreglo o mapa: los punteros
@@ -3474,6 +3998,25 @@ fn valor_desde(r: &str, t: &T) -> V {
         T::Nulo => V::Nulo,
         T::Int => V::Int(r.to_string()),
     }
+}
+
+/// Canal de un brazo de `seleccionar`: `rx` o `rx.recibir()` → `rx`. Mismo
+/// criterio que `desugar::expr_canal` (la VM ve el mismo canal).
+fn canal_del_brazo(e: &Expresion) -> Expresion {
+    match e {
+        Expresion::LlamadaMetodo { objeto, metodo, .. } if es_recepcion(metodo) => {
+            (**objeto).clone()
+        }
+        Expresion::AccesoMiembro { objeto, miembro } if es_recepcion(miembro) => (**objeto).clone(),
+        otra => otra.clone(),
+    }
+}
+
+fn es_recepcion(nombre: &str) -> bool {
+    matches!(
+        nombre,
+        "recibir" | "recv" | "receive" | "try_recibir" | "intentar_recibir"
+    )
 }
 
 /// ¿El valor de la expresión es una **suposición** de la inferencia? Pasa con

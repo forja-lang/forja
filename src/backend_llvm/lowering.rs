@@ -64,6 +64,14 @@ impl T {
             Tipo::Texto => T::Texto,
             Tipo::Booleano => T::Bool,
             Tipo::Nulo => T::Nulo,
+            // `Mapa<K, V>` y `Arreglo<T>` llegan como `Clase("Mapa")` /
+            // `Clase("Arreglo")` (el parser descarta los argumentos): sin esto un
+            // `-> Mapa<...>` se tipaba como clase y `m[clave]` bajaba por el
+            // camino de arreglo (leía el largo del mapa como si fuera un
+            // `ForjaArreglo` y reventaba), y un `-> Arreglo<...>` se imprimía
+            // como la dirección.
+            Tipo::Clase(n) if n == "Mapa" => T::Mapa,
+            Tipo::Clase(n) if n == "Arreglo" => T::Arreglo,
             Tipo::Clase(n) => T::Clase(n.clone()),
             Tipo::Arreglo(_) => T::Arreglo,
             Tipo::Exacto => T::Exacto,
@@ -270,6 +278,7 @@ pub struct Lowering {
 const RUNTIME: &[(&str, &str)] = &[
     ("forja_alloc", "ptr (i64)"),
     ("forja_tiempo_ms", "i64 ()"),
+    ("forja_sistema_tiempo_ms", "i64 ()"),
     ("forja_concat", "ptr (ptr, ptr)"),
     ("forja_a_texto", "ptr (i64)"),
     ("forja_decimal_a_texto", "ptr (double)"),
@@ -319,6 +328,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_exacto_restar", "ptr (ptr, ptr)"),
     ("forja_exacto_multiplicar", "ptr (ptr, ptr)"),
     ("forja_exacto_dividir", "ptr (ptr, ptr)"),
+    ("forja_exacto_resto", "ptr (ptr, ptr)"),
     ("forja_exacto_comparar", "i64 (ptr, ptr)"),
     ("forja_exacto_a_entero", "i64 (ptr)"),
     ("forja_exacto_a_decimal", "double (ptr)"),
@@ -347,6 +357,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_canal_enviar", "void (ptr, i64)"),
     ("forja_canal_recibir", "i64 (ptr)"),
     ("forja_canal_intentar", "i64 (ptr)"),
+    ("forja_seleccionar", "i64 (ptr, i64, i64, ptr)"),
     ("forja_esperar", "void (i64)"),
     // Primitivas de la stdlib (`_archivo_*`, `_env_*`, `_sistema_*`): mismo
     // contrato que `forja-native` (centinela -1 / `nulo` en vez de abortar).
@@ -375,6 +386,65 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_sistema_usuario", "ptr ()"),
     ("forja_sistema_cpus", "i64 ()"),
     ("forja_sistema_salir", "void (i64)"),
+    // Primitivas de la stdlib agregadas después (`std/ruta`, `std/log`,
+    // `std/env`, `std/url`, `std/fecha`, `std/archivo`, `std/aleatorio`,
+    // `std/crypto`, `std/atomicos`, `std/perfilado`, `std/temporizador`).
+    ("forja_ruta_normalizar", "ptr (ptr)"),
+    ("forja_ruta_unir", "ptr (ptr, ptr)"),
+    ("forja_ruta_extension", "ptr (ptr)"),
+    ("forja_ruta_sin_extension", "ptr (ptr)"),
+    ("forja_ruta_nombre_archivo", "ptr (ptr)"),
+    ("forja_ruta_dir_padre", "ptr (ptr)"),
+    ("forja_ruta_absoluta", "ptr (ptr)"),
+    ("forja_ruta_es_absoluta", "i64 (ptr)"),
+    ("forja_ruta_separador", "ptr ()"),
+    ("forja_log_configurar", "void (ptr, ptr)"),
+    ("forja_log_escribir", "void (ptr, ptr)"),
+    ("forja_env_parsear_entero", "ptr (ptr)"),
+    ("forja_env_parsear_booleano", "i64 (ptr)"),
+    ("forja_env_expandir", "ptr (ptr)"),
+    ("forja_env_todos", "ptr ()"),
+    ("forja_env_cargar_desde_texto", "void (ptr)"),
+    ("forja_url_parsear", "ptr (ptr)"),
+    (
+        "forja_fecha_a_timestamp",
+        "i64 (i64, i64, i64, i64, i64, i64)",
+    ),
+    ("forja_archivo_mover", "i64 (ptr, ptr)"),
+    ("forja_archivo_info", "i64 (ptr)"),
+    ("forja_directorio_crear", "i64 (ptr)"),
+    ("forja_directorio_eliminar", "i64 (ptr)"),
+    ("forja_directorio_listar", "i64 (ptr)"),
+    ("forja_aleatorio_semilla", "void (i64)"),
+    ("forja_aleatorio_entero", "i64 (i64)"),
+    ("forja_random_bytes", "ptr (i64)"),
+    ("forja_sha1", "ptr (ptr)"),
+    ("forja_json_stringificar", "ptr (i64, i64)"),
+    ("forja_csv_parsear", "ptr (ptr)"),
+    ("forja_constant_time_equal", "i64 (ptr, ptr)"),
+    ("forja_atomico_entero_nuevo", "i64 (i64)"),
+    ("forja_atomico_cargar", "i64 (i64)"),
+    ("forja_atomico_almacenar", "void (i64, i64)"),
+    ("forja_atomico_sumar", "i64 (i64, i64)"),
+    ("forja_atomico_intercambiar", "i64 (i64, i64)"),
+    ("forja_atomico_cas", "i64 (i64, i64, i64)"),
+    ("forja_atomico_booleano_nuevo", "i64 (i64)"),
+    ("forja_atomico_booleano_cargar", "i64 (i64)"),
+    ("forja_atomico_booleano_almacenar", "void (i64, i64)"),
+    ("forja_perfilado_iniciar", "void (ptr)"),
+    ("forja_perfilado_detener", "ptr (ptr, i64)"),
+    ("forja_perfilado_reportes", "ptr (i64)"),
+    ("forja_temporizador_nuevo", "ptr (i64, i64)"),
+    // `std/toml` y `std/xhb`: mapa/arreglo/texto anidados (ver `runtime.c`).
+    ("forja_toml_parsear", "ptr (ptr)"),
+    ("forja_toml_generar", "ptr (ptr)"),
+    ("forja_xhb_parsear", "ptr (ptr)"),
+    ("forja_xhb_serializar", "ptr (ptr)"),
+    // `std/compartido`: celdas globales bajo un mutex; el handle es un índice.
+    ("forja_compartido_nuevo", "i64 (i64)"),
+    ("forja_compartido_obtener", "i64 (i64)"),
+    ("forja_compartido_fijar", "i64 (i64, i64)"),
+    ("forja_compartido_sumar", "i64 (i64, i64)"),
     ("forja_hilo_lanzar", "ptr (ptr, ptr)"),
     ("forja_hilo_unir", "i64 (ptr)"),
     ("exit", "void (i32)"),
@@ -493,6 +563,16 @@ impl Lowering {
         // descarte) en la misma etiqueta colisionaban (`201_login_gui`: `%_.98`
         // definido dos veces).
         self.lc += 1;
+        // Un símbolo de LLVM sin comillas sólo admite ASCII: los identificadores
+        // de los módulos importados no pasan por `sanear_identificadores` (lo
+        // hace la CLI sobre el archivo principal), así que `variable año` de
+        // `std/fecha` llegaba al `.ll` como `%año.85`. shortcut: sólo se sanean
+        // los slots; una función/clase con acento en un módulo importado sigue
+        // rompiendo (hoy no hay ninguna en `library/std`).
+        let nombre: String = nombre
+            .chars()
+            .map(|c| if c.is_ascii() { c } else { '_' })
+            .collect();
         let slot = format!("%{}.{}", nombre, self.lc);
         let _ = writeln!(
             self.prologo,
@@ -829,6 +909,14 @@ impl Lowering {
                     }
                     let campos: Vec<(String, T)> = campos
                         .iter()
+                        // `clase C { a: Texto; b: Entero }`: el parser toma el `;`
+                        // como un campo más (nombre `";"`). Si entra al layout,
+                        // las palabras del objeto quedan corridas y `campo` se
+                        // lee en la posición equivocada.
+                        .filter(|c| {
+                            !c.nombre.is_empty()
+                                && c.nombre.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                        })
                         .map(|c| {
                             (
                                 c.nombre.clone(),
@@ -1245,7 +1333,10 @@ impl Lowering {
         let _ = writeln!(salida, "define i32 @main(i32 %argc, ptr %argv) {{");
         let _ = writeln!(salida, "entry:");
         // `_sistema_argumentos()` en la ruta nativa: el runtime guarda argc/argv
-        let _ = writeln!(salida, "  call void @forja_guardar_args(i32 %argc, ptr %argv)");
+        let _ = writeln!(
+            salida,
+            "  call void @forja_guardar_args(i32 %argc, ptr %argv)"
+        );
         let _ = writeln!(salida, "  call void @forja_init()");
         // `main()` sólo corre si el programa lo llama: así se comporta la VM
         // (antes el nativo lo invocaba solo y un ejemplo imprimía de más).
@@ -2151,6 +2242,10 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         // retorno se infería Entero y la casilla se leía como `%ForjaArreglo`
         // por `inttoptr` (segfault en `fusionar`, ejemplo `732`).
         "_mapa_pares" | "_mapa_claves" | "_mapa_valores" => T::Arreglo,
+        // `_json_stringificar` devuelve `[codigo, texto]` y `_csv_parsear` un
+        // arreglo de filas: sin esto la variable se declaraba `Entero` y la
+        // casilla se desreferenciaba como número.
+        "_json_stringificar" | "_csv_parsear" => T::Arreglo,
         "dividir" => T::Arreglo,
         "recortar" => T::Texto,
         // `unir_elementos(arr, sep)` arma un Texto: sin esto el retorno de
@@ -2161,6 +2256,10 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         // `leer()` devuelve Texto (o el nulo en el slot de texto al final de la
         // entrada); si el slot fuera `Entero` el nulo se perdía como 0.
         "leer" => T::Texto,
+        // `std/toml` y `std/xhb`: el mapa o el texto generado se guardaba en un
+        // slot `Entero` (con `forja_a_entero` de por medio el XML daba 0).
+        "_toml_parsear" | "_xhb_parsear" => T::Mapa,
+        "_toml_generar" | "_xhb_serializar" => T::Texto,
         _ => return None,
     })
 }

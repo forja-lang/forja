@@ -120,6 +120,7 @@ pub(crate) fn cmd_construir_asm(args: &[String]) {
             );
             eprintln!("   Compilá manualmente:");
             eprintln!("   gcc -O2 -o {} {}", salida_ruta, asm_ruta.display());
+            process::exit(1);
         }
         Err(e) => {
             eprintln!("⚠️  No se pudo ejecutar gcc: {}", e);
@@ -127,6 +128,7 @@ pub(crate) fn cmd_construir_asm(args: &[String]) {
             eprintln!("   Instalá MinGW o MSYS2 con gcc para compilar.");
             eprintln!("   Compilá manualmente:");
             eprintln!("   gcc -O2 -o {} {}", salida_ruta, asm_ruta.display());
+            process::exit(1);
         }
     }
 }

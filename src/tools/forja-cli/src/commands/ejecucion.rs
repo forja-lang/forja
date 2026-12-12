@@ -69,6 +69,10 @@ pub(crate) fn compilar_llvm_nativo_cache(
 ) -> Result<std::path::PathBuf, String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    // `env!("CARGO_PKG_VERSION")` es el único lugar del repo que declara la
+    // versión: sin ella, un `forja actualizar` seguía reusando el ejecutable
+    // que dejó el compilador viejo para la misma fuente.
+    env!("CARGO_PKG_VERSION").hash(&mut h);
     fuente.hash(&mut h);
     forja::backend_llvm::RUNTIME_C.hash(&mut h);
     variante.hash(&mut h);
