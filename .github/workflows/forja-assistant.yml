@@ -1,14 +1,40 @@
 name: 🤖 Asistente de Forja
+
+# Responde con las secciones de INSTRUCCIONES.md que mencionen las palabras
+# clave del issue. No usa LLM: es búsqueda de texto con `github-script`.
+#
+# Límites de la activación automática:
+#   - un issue nuevo lo responde siempre (si lo abrió un humano), que es el caso
+#     útil: quien pregunta no puede etiquetar y no tiene por qué saber hacerlo.
+#   - un comentario sólo en issues con la etiqueta `pregunta`/`question`, y nunca
+#     en comentarios de un bot (`user.type != 'Bot'`): sin eso, su propia
+#     respuesta volvía a dispararlo → bucle infinito de comentarios.
+#   - no tiene `workflow_dispatch`: el payload de un dispatch no trae issue y el
+#     script no tendría a qué responder. Para reintentar, usá "Re-run jobs" en
+#     la pestaña Actions sobre la corrida del issue.
+#   - `concurrency` por issue: dos comentarios seguidos no comentan dos veces.
 on:
-  workflow_dispatch:
   issues:
     types: [opened, labeled]
   issue_comment:
     types: [created]
 
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: asistente-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
 jobs:
   answer:
-    if: contains(github.event.issue.labels.*.name, 'pregunta') || contains(github.event.issue.labels.*.name, 'question') || github.event_name == 'issues' && github.event.action == 'opened'
+    if: >-
+      (github.event_name == 'issues' && github.event.issue.user.type != 'Bot') ||
+      (github.event_name == 'issue_comment' &&
+       github.event.comment.user.type != 'Bot' &&
+       (contains(github.event.issue.labels.*.name, 'pregunta') ||
+        contains(github.event.issue.labels.*.name, 'question')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

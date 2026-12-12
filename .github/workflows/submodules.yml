@@ -1,5 +1,17 @@
 name: Actualizar submódulos
 
+# Mueve los punteros de los submódulos a la punta de su rama configurada y
+# commitea en main. Es el workflow automático más invasivo del repo: escribe
+# solo, sin PR y sin que nadie lo pida.
+#
+# Límites de la activación automática:
+#   - sólo corre en el repo original (`forja-lang/forja`): en un fork escribiría
+#     en su main cada madrugada sin que nadie lo haya pedido.
+#   - una vez por día (04:17 UTC) o a mano; nunca en push ni en PR.
+#   - `concurrency` sin cancelar: dos corridas no compiten por el mismo commit.
+#   - si no hay diffs no commitea, y si no hay submódulos el job no hace nada.
+#   - el commit lo valida el `ci.yml` que se dispara después; si sale rojo, se
+#     revierte el puntero con un commit normal (no hay auto-revert).
 on:
   schedule:
     - cron: '17 4 * * *'
@@ -14,6 +26,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.repository == 'forja-lang/forja'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

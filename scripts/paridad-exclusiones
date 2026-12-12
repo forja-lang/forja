@@ -52,3 +52,12 @@ ejemplos/sistema/210_sistema.fa                  `Tiempo (ms)` lee el reloj y `A
                                                 binario AOT va suelto (1)
 ejemplos/sistema/213_fecha_aleatorio.fa          `ahora()`/`hora_actual()` leen el reloj: difieren por 1
                                                 segundo entre corridas
+ejemplos/juegos/160_cronometro.fa          pide entrada por stdin y mide reloj: con EOF el nativo sigue el cronómetro (no corta) y la VM termina; el contenido de los ticks no es comparable
+ejemplos/avanzado/120_select_trabajadores.fa  intercalado de varios trabajadores sobre el mismo canal: el orden de los mensajes cambia entre corridas (medido: 2 de 3 corridas difieren sólo en el orden)
+ejemplos/stdlib/716_log.fa  marca de tiempo (ms desde epoch) en cada línea: el texto coincide, los ms no
+ejemplos/stdlib/717_temporizador.fa  mide milisegundos con `dormir`/`medir`: 10 vs 18 ms entre corridas
+ejemplos/stdlib/718_aleatorio.fa  valores aleatorios por definición (semilla distinta en cada arranque)
+ejemplos/stdlib/736_perfilado.fa  el resumen lo arma `std/perfilado` sobre un mapa y `escribir` de mapas en nativo es A4 (imprime el objeto sin formato): diferencia real, trackeada como A4
+ejemplos/stdlib/702_toml.fa  `activo = true` sale del mapa como el i64 1 (el registro de tags
+                                                del runtime nativo no distingue booleano: A6); la VM
+                                                imprime `verdadero` y el resto del ejemplo coincide

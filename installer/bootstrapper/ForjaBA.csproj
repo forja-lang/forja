@@ -12,7 +12,9 @@
     <AssemblyName>forja-setup-ba</AssemblyName>
     <RootNamespace>Forja.Setup</RootNamespace>
     <ApplicationIcon>..\..\forge.ico</ApplicationIcon>
-    <Version>0.11.0</Version>
+    <!-- La versión NO se escribe acá: la inyecta el release con
+         `dotnet build -p:Version=$(bash scripts/version.sh)`, que lee la fuente
+         única (`[workspace.package] version`). Sin ese argumento queda 1.0.0. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>

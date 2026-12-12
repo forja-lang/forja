@@ -175,19 +175,72 @@ Para evitar ediciones cruzadas entre sesiones/agentes:
 
 Los workflows están separados por responsabilidad:
 
-- **CI** — valida, no publica: [`ci.yml`](.github/workflows/ci.yml) (fmt,
-  clippy, tests en 3 SO, tests del workspace, cobertura ASM, build de docs,
-  métricas y auditoría de dependencias RUSTSEC), [`perf-regression.yml`](.github/workflows/perf-regression.yml) y
+- **CI** — valida, no escribe ni publica: [`ci.yml`](.github/workflows/ci.yml)
+  (fmt, clippy, tests en 3 SO, tests del workspace, cobertura ASM, docs, build
+  de Android para validar, auditoría de dependencias RUSTSEC),
+  [`perf-regression.yml`](.github/workflows/perf-regression.yml) y
   [`crate-ci.yml`](.github/workflows/crate-ci.yml) (reutilizable por los repos
   de los submódulos).
-- **CD** — entrega, sólo en `main`/`master`: [`cd.yml`](.github/workflows/cd.yml)
-  (binarios multiplataforma, AAR de Android, WASM y release firmado con
-  cosign).
+- **CD** — entrega, sólo en push a `main`/`master`:
+  [`cd.yml`](.github/workflows/cd.yml) (binarios multiplataforma, AAR de
+  Android, WASM y release firmado con cosign). No se dispara en pull requests.
 
-Las cifras de documentación no se mantienen a mano: [`ci.yml`](.github/workflows/ci.yml)
+Cada activación automática tiene sus límites escritos en la cabecera del
+workflow. Los que importan:
+
+- **`cd.yml`** no corre en PRs y el job `version` corta la cadena si el tag
+  `v<version>` ya existe (cada merge a main recompilaba las 8 plataformas para
+  reintentar publicar la misma versión). `build-wasm` y `build-aar-so`
+  dependen de `gate`: nada se publica si build+test falla. Para republicar a
+  mano: `workflow_dispatch` con `forzar: true`.
+- **`metricas.yml`** es el único workflow de CI que escribe en el repo
+  (commitea el `README.md`). En PRs sólo comprueba y avisa; no se re-dispara a
+  sí mismo (si el último commit es el suyo, no corre).
+- **`ci.yml`** y **`perf-regression.yml`** cancelan la corrida anterior cuando
+  llega un push/PR nuevo a la misma rama (en main se encola, para no dejar el
+  commit sin veredicto).
+- **`submodules.yml`** mueve punteros de submódulos y commitea en main: sólo
+  corre en `forja-lang/forja`, una vez al día o a mano, y no cancela corridas.
+  Si el commit deja CI rojo, el puntero se revierte a mano.
+- **`forja-assistant.yml`** responde issues nuevos (de humanos) y comentarios
+  en issues etiquetados `pregunta`/`question`, nunca a comentarios de un bot
+  (su propia respuesta lo re-disparaba en bucle).
+
+Las cifras de documentación no se mantienen a mano: [`metricas.yml`](.github/workflows/metricas.yml)
 recalcula las del `README.md` y las commitea cuando cambian. El sitio de
 documentación vive en su propio repo (`forja-lang.github.io`), así que este
 repositorio no lo publica.
+
+### Versión: una sola fuente
+
+La versión de Forja se declara **una vez**: `[workspace.package] version` en el
+`Cargo.toml` de la raíz. Nadie la copia a otro archivo.
+
+| Consumidor | Cómo la lee |
+|---|---|
+| Crates de este repo | `version.workspace = true` en su `Cargo.toml` (heredan) |
+| Código Rust | `env!("CARGO_PKG_VERSION")` |
+| Scripts y workflows | `bash scripts/version.sh` (`--tag` para `vX.Y.Z`) |
+| Instalador .NET | `dotnet build -p:Version=$(bash scripts/version.sh)` (lo hace `cd.yml`) |
+| Instaladores WiX | `-d Version=$(bash scripts/version.sh)` (lo hace `cd.yml`) |
+
+Un bump es `scripts/bump-version.sh 0.12.0`: escribe esa línea y regenera
+`Cargo.lock`. Toca **dos archivos**, no treinta. `scripts/bump-version.ps1` es
+sólo un envoltorio del script en bash (antes era una copia paralela y se
+desincronizaba).
+
+Con `--submodulos` el script también bumpea los crates de los submódulos
+(`library/*`, `compiler/forja-syntax|types`): escribe su `Cargo.toml` y, según
+el modo git, commitea y pushea **cada repo antes** del commit del padre (si el
+padre apunta a un commit que no está en el remoto, el CI clona y falla). Aborta
+si un submódulo está en HEAD detached o con su `Cargo.toml` sucio.
+
+`scripts/bump-version.sh --check` corre en `ci.yml` y falla si alguien vuelve a
+hardcodear la versión: un crate de este repo declarándola, un `Cargo.toml`
+exigiendo una `forja-*` que ya no resuelve (rompe el workspace), o un workflow
+con `tag_name: v0.1.2`. Sin `--submodulos`, un bump se detiene *antes de
+escribir nada* si un submódulo todavía exige la versión vieja (hoy: las cuatro
+dependencias `forja-*` de `forja-gui-rt`).
 
 ### Runners: self-hosted primero
 

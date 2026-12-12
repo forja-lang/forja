@@ -39,6 +39,12 @@ on:
       - '.github/workflows/perf-regression.yml'
   workflow_dispatch:
 
+# Límite de la activación automática: un PR nuevo cancela la medición anterior.
+# La medición es larga y su resultado sólo importa para el último commit.
+concurrency:
+  group: perf-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 

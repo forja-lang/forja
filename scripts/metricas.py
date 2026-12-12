@@ -2,7 +2,8 @@
 """Métricas automáticas de documentación.
 
 Calcula líneas de Rust, módulos de la stdlib y ejemplos, y verifica/actualiza
-las cifras del README.md. Lo corre el CI (job `metricas`) en cada push a main;
+las cifras del README.md. Lo corre `metricas.yml` (el único workflow de CI que
+commitea) en cada push a main, y comprueba en los PRs;
 a mano sólo hace falta para ver los números o arreglar el README antes.
 
 El roadmap no se genera acá: vive en el repo del sitio

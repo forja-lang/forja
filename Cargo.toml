@@ -55,6 +55,19 @@ default-members = [
 ]
 exclude = [".forja_gui_cache", "fuzz"]
 
+# ── Fuente ÚNICA de la versión de Forja ──────────────────────────────────────
+# Este `version` es el único lugar del repo donde se declara la versión. Todos
+# los crates de este repositorio lo heredan con `version.workspace = true` (ya
+# no se escribe la versión en 30 archivos), y el código la lee con
+# `env!("CARGO_PKG_VERSION")`. Los scripts y workflows que la necesitan la
+# piden con `scripts/version.sh`; nadie la copia a mano.
+#
+# Los crates de los submódulos (`library/*`, `compiler/forja-syntax`,
+# `compiler/forja-types`) viven en sus propios repos: su versión se bumpea ahí
+# (`scripts/bump-version.sh` te dice cuáles quedaron atrás).
+[workspace.package]
+version = "0.11.0"
+
 # Fork local de `masonry_winit` (elegir present mode con FORJA_PRESENT_MODE y
 # medir frames con FORJA_GUI_PERF=1). Aplica al compilar el runtime GUI
 # (`forja-rt --features gui`) o `destino: nativo`; las apps ya compiladas no cambian.

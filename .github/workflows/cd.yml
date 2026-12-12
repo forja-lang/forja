@@ -4,25 +4,27 @@ name: CD / Release
 # release. La validación (fmt, clippy, tests, cobertura, docs) vive en
 # `ci.yml`, `perf-regression.yml` y `crate-ci.yml`; acá sólo se corre una
 # puerta mínima de build+test antes de publicar.
+#
+# Límites de la activación automática:
+#   - NO se dispara en pull requests: un PR no publica nada y su validación es
+#     `ci.yml`. Antes el workflow entero (8 plataformas) corría en cada PR.
+#   - sólo push a main/master y sólo si cambió algo que se distribuye (paths).
+#   - el job `version` corta la cadena si el tag de la versión ya existe: cada
+#     merge a main recompilaba las 8 plataformas para reintentar publicar un
+#     tag ya publicado. Se saltea con `workflow_dispatch` + `forzar: true`
+#     (también es la salida si el tag existe pero el release se borró).
+#   - `build-wasm` y `build-aar-so` dependen de `gate`: nada se publica si la
+#     puerta de build+test falló.
+#   - `concurrency` serializa por rama: dos pushes seguidos a main no firman el
+#     mismo tag a la vez.
 on:
   workflow_dispatch:
+    inputs:
+      forzar:
+        description: "Republicar aunque el tag ya exista"
+        type: boolean
+        default: false
   push:
-    branches: [ main, master ]
-    paths:
-      - 'src/**'
-      - 'compiler/**'
-      - 'library/**'
-      - 'crates/**'
-      - 'build.rs'
-      - 'patches/**'
-      - 'scripts/build-aar.sh'
-      - 'scripts/toolchain-android.sh'
-      - 'Cargo.lock'
-      - 'Cargo.toml'
-      - 'installer.wxs'
-      - 'installer/**'
-      - '.github/workflows/cd.yml'
-  pull_request:
     branches: [ main, master ]
     paths:
       - 'src/**'
@@ -72,11 +74,39 @@ jobs:
           RUNNER_WINDOWS: ${{ vars.RUNNER_WINDOWS }}
         run: python3 scripts/elegir-runner.py
 
+  # Decide si hay algo para publicar antes de gastar runners. La versión sale
+  # de la fuente única (`[workspace.package] version` vía `scripts/version.sh`):
+  # si `v<version>` ya está en el remoto, la versión ya se publicó y toda la
+  # cadena se saltea.
+  version:
+    name: Versión a publicar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publicada: ${{ steps.v.outputs.publicada }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          VERSION=$(bash scripts/version.sh)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q .; then
+            echo "publicada=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$VERSION ya está publicado: se saltea la entrega (usá workflow_dispatch con forzar para republicar)."
+          else
+            echo "publicada=false" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION sin publicar: se entrega."
+          fi
+
   # Puerta de release: build+test mínimos antes de entregar. La matriz
   # completa (3 SO + workspace + crates) la corre `ci.yml`.
   gate:
     name: Puerta de release (build + test)
-    needs: elige-runner
+    needs: [version, elige-runner]
+    if: needs.version.outputs.publicada == 'false' || inputs.forzar
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
       - uses: actions/checkout@v4
@@ -93,74 +123,9 @@ jobs:
       - name: Run tests
         run: cargo test --locked --verbose
 
-  build-android:
-    name: Compilar Android
-    needs: [gate, elige-runner]
-    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
-    strategy:
-      matrix:
-        target:
-          - aarch64-linux-android
-          - x86_64-linux-android
-          - armv7-linux-androideabi
-          - i686-linux-android
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Rust Cache
-        uses: swatinem/rust-cache@v2
-        with:
-          # Una caché por target: sin esto las 4 entradas de la matriz compiten
-          # por la misma clave y se invalidan entre sí.
-          key: android-${{ matrix.target }}
-          cache-on-failure: true
-      - name: Install Rust targets
-        run: rustup target add ${{ matrix.target }}
-      - name: Setup Android NDK
-        id: setup-ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: r27
-          add-to-path: false
-      - name: Compilar para ${{ matrix.target }}
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: |
-          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          # Agregar NDK al PATH para que cc-rs (libsqlite3-sys) encuentre el compilador C
-          export PATH="$NDK_BIN:$PATH"
-          case "${{ matrix.target }}" in
-            aarch64-linux-android)
-              LINKER="$NDK_BIN/aarch64-linux-android23-clang"
-              CC_TARGET="aarch64-linux-android23-clang"
-              ;;
-            x86_64-linux-android)
-              LINKER="$NDK_BIN/x86_64-linux-android23-clang"
-              CC_TARGET="x86_64-linux-android23-clang"
-              ;;
-            armv7-linux-androideabi)
-              LINKER="$NDK_BIN/armv7a-linux-androideabi23-clang"
-              CC_TARGET="armv7a-linux-androideabi23-clang"
-              ;;
-            i686-linux-android)
-              LINKER="$NDK_BIN/i686-linux-android23-clang"
-              CC_TARGET="i686-linux-android23-clang"
-              ;;
-          esac
-          echo "Using linker: $LINKER"
-          export "CARGO_TARGET_$(echo ${{ matrix.target }} | tr '[:lower:]-' '[:upper:]_')_LINKER=$LINKER"
-          # cc-rs necesita CC_<target> en minúsculas con guiones bajos (los guiones
-          # no son identificadores válidos de shell) para compilar C nativo
-          # (libsqlite3-sys bundled). El NDK expone <triple>23-clang.
-          export "CC_$(echo ${{ matrix.target }} | tr '-' '_')=$CC_TARGET"
-          export "TARGET_CC=$CC_TARGET"
-          cargo build --target ${{ matrix.target }} --release --verbose
-      - name: Upload artifact (${{ matrix.target }})
-        uses: actions/upload-artifact@v4
-        with:
-          name: forja-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/forja
+  # El build de Android para validación vive en `ci.yml` (job `android-check`),
+  # que usa `scripts/build-android.sh`. Acá sólo se entrega: `.so` + AAR
+  # (`build-aar-so` / `build-aar`) y el WASM del playground.
 
   # matriz de compilación multiplataforma (x86_64 y aarch64).
   # Cada entrada produce un archivo comprimido autocontenido (binarios + stdlib)
@@ -171,7 +136,8 @@ jobs:
   # para no arriesgar el release con un label de runner aún inestable.
   build:
     name: "Compilar (${{ matrix.name }})"
-    needs: [gate, elige-runner]
+    needs: [gate, version, elige-runner]
+    if: needs.version.outputs.publicada == 'false' || inputs.forzar
     runs-on: ${{ fromJSON(matrix.name == 'linux-x64' && needs.elige-runner.outputs.linux || matrix.name == 'windows-x64' && needs.elige-runner.outputs.windows || format('"{0}"', matrix.os)) }}
     continue-on-error: ${{ matrix.experimental == true }}
     strategy:
@@ -260,8 +226,8 @@ jobs:
           }
           dotnet tool install --global wix --version 5.0.2
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
-          dotnet build installer/bootstrapper/ForjaBA.csproj -c Release
-          $version = (Select-String -Path compiler/forja/Cargo.toml -Pattern '^version').Line.Split('"')[1]
+          dotnet build installer/bootstrapper/ForjaBA.csproj -c Release -p:Version=$(bash scripts/version.sh)
+          $version = (bash scripts/version.sh)
           # Un solo MSI per-user (sin pedir permisos) + bundle con la UI.
           # El runtime de VC++ no se embeber: la UI avisa y ofrece instalarlo.
           wix build -arch x64 -d Version=$version -d PathSystem=yes -d PathRoot=HKLM `
@@ -272,7 +238,7 @@ jobs:
         if: matrix.unix
         shell: bash
         run: |
-          VERSION=$(awk -F'"' '/^version = /{print $2; exit}' compiler/forja/Cargo.toml)
+          VERSION=$(bash scripts/version.sh)
           PKG="forja-${VERSION}-${{ matrix.name }}"
           BIN="target/${{ matrix.target }}/release"
           mkdir -p "pack/$PKG"
@@ -290,7 +256,7 @@ jobs:
         if: '!matrix.unix'
         shell: pwsh
         run: |
-          $version = (Select-String -Path compiler/forja/Cargo.toml -Pattern '^version').Line.Split('"')[1]
+          $version = (bash scripts/version.sh)
           $pkg = "forja-$version-${{ matrix.name }}"
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force -Path "pack/$pkg" | Out-Null
@@ -319,8 +285,8 @@ jobs:
   # aparte que solo descarga los .so ya compilados.
   build-aar-so:
     name: Android .so (${{ matrix.abi }})
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: [gate, elige-runner]
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    needs: [gate, version, elige-runner]
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     strategy:
       fail-fast: false
@@ -366,8 +332,8 @@ jobs:
 
   build-aar:
     name: Empaquetar Android AAR
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: [build-aar-so, elige-runner]
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    needs: [build-aar-so, version, elige-runner]
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
       - uses: actions/checkout@v4
@@ -389,8 +355,10 @@ jobs:
 
   build-wasm:
     name: Compilar WASM
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: elige-runner
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    # `gate` incluido: antes el WASM se publicaba aunque la puerta de build+test
+    # hubiera fallado.
+    needs: [gate, version, elige-runner]
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
       - uses: actions/checkout@v4
@@ -448,8 +416,8 @@ jobs:
 
   release:
     name: Crear versión
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: [build, build-wasm, build-aar, elige-runner]
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    needs: [version, build, build-wasm, build-aar, elige-runner]
     permissions:
       contents: write
       attestations: write
@@ -464,7 +432,7 @@ jobs:
         with:
           path: artifacts
       - name: Get version
-        run: echo "VERSION=$(awk -F'"' '/^version = /{print $2; exit}' compiler/forja/Cargo.toml)" >> $GITHUB_ENV
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
       - name: Recolectar assets del release
         shell: bash
         run: |
