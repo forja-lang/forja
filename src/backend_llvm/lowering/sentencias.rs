@@ -377,7 +377,7 @@ impl Lowering {
                             m, ki, x_slot, tag
                         ));
                     }
-                } else {
+                } else if cont.t() == T::Arreglo {
                     let a = self.como(&cont, T::Arreglo);
                     let i = self.como(&iv, T::Int);
                     let rec = Expresion::Identificador {
@@ -391,6 +391,19 @@ impl Lowering {
                     self.linea(&format!(
                         "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
                         a, i, x_slot, tag
+                    ));
+                } else {
+                    // Contenedor sin tipo estático (`registro[k] = v` con
+                    // `registro` salido de una casilla): lo decide el tag en
+                    // runtime. Antes bajaba siempre a `forja_arreglo_fijar` y un
+                    // mapa como contenedor corrompía la memoria.
+                    let c = self.como_slot(&cont);
+                    let p = self.r();
+                    self.linea(&format!("{} = inttoptr i64 {} to ptr", p, c));
+                    let i = self.como_slot(&iv);
+                    self.linea(&format!(
+                        "call void @forja_contenedor_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        p, i, x_slot, tag
                     ));
                 }
             }
@@ -576,7 +589,13 @@ impl Lowering {
                         // `asegura` se verifica antes de salir, con `resultado`
                         // ya en la casilla (igual que la VM).
                         self.cerrar_retorno(ret, r.clone())?;
-                        self.linea(&format!("ret {} {}", ret.llvm().to_llvm_ir(), r));
+                        if matches!(ret, T::Nulo) {
+                            // `retornar nulo` en una función sin retorno: `r` es
+                            // el 0 del centinela y no vale como valor.
+                            self.linea("ret void");
+                        } else {
+                            self.linea(&format!("ret {} {}", ret.llvm().to_llvm_ir(), r));
+                        }
                     }
                 }
                 self.termina = true;

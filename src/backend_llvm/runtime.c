@@ -1075,6 +1075,16 @@ static void forja_imprimir_valor(int64_t valor, int64_t tag) {
     }
 }
 
+/* `c[k] = v` sin saber si `c` es mapa o arreglo (receptor sin tipo estático):
+ * lo decide el tag del contenedor. */
+void forja_contenedor_fijar(void *c, int64_t clave, int64_t valor, int64_t tag) {
+    if (forja_tag_de(c) == FORJA_T_MAPA) {
+        forja_mapa_fijar_dinamico(c, clave, valor, tag);
+    } else {
+        forja_arreglo_fijar(c, clave, valor, tag);
+    }
+}
+
 int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave) {
     if (forja_tag_de((void *)(intptr_t)clave) == FORJA_T_TEXTO)
         return forja_mapa_obtener_texto(pm, (const char *)(intptr_t)clave);

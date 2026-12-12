@@ -2042,6 +2042,33 @@ fn a6_parametro_sin_tipo_conserva_booleano_y_decimal() {
 }
 
 #[test]
+fn a6_mapa_en_campo_de_receptor_sin_tipo_igual_que_la_vm() {
+    // `c._datos[k] = v` con `c` sin tipo estático: la lectura distinguía Mapa de
+    // Arreglo, pero la escritura bajaba siempre a `forja_arreglo_fijar` y un
+    // mapa como contenedor corrompía la memoria (714_limitador, SIGSEGV).
+    let fuente = "clase Caja {\n\
+                      _datos\n\
+                      constructor() {\n\
+                          este._datos = {}\n\
+                      }\n\
+                  }\n\
+                  funcion fijar(c, k: Texto, v) {\n\
+                      c._datos[k] = v\n\
+                  }\n\
+                  variable c = nuevo Caja()\n\
+                  fijar(c, \"a\", 1)\n\
+                  fijar(c, \"b\", \"texto\")\n\
+                  fijar(c, \"c\", 2.5)\n\
+                  c._datos[\"d\"] = verdadero\n\
+                  escribir(c._datos)\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_mapa_campo") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
 fn a6_arreglo_marcado_texto_con_enteros_no_revienta() {
     // `std/aleatorio.mezclar` arma el resultado con `empujar` sobre `res = []` y
     // la inferencia marcaba el arreglo «de textos»: con el tag TEXTO sobre un
