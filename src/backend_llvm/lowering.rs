@@ -422,7 +422,22 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_sha1", "ptr (ptr)"),
     ("forja_json_stringificar", "ptr (i64, i64)"),
     ("forja_csv_parsear", "ptr (ptr)"),
+    ("forja_csv_parsear_con_cabeceras", "ptr (ptr)"),
+    ("forja_csv_generar", "ptr (ptr)"),
+    ("forja_csv_generar_con_cabeceras", "ptr (ptr, ptr)"),
     ("forja_constant_time_equal", "i64 (ptr, ptr)"),
+    // `std/crypto`: HMAC-SHA256/PBKDF2, contraseñas y ChaCha20-Poly1305.
+    ("forja_pbkdf2", "ptr (ptr, ptr, i64, i64)"),
+    ("forja_hash_password", "ptr (ptr)"),
+    ("forja_verify_password", "i64 (ptr, ptr)"),
+    (
+        "forja_chacha20_poly1305_encrypt",
+        "ptr (ptr, ptr, ptr, ptr)",
+    ),
+    (
+        "forja_chacha20_poly1305_decrypt",
+        "ptr (ptr, ptr, ptr, ptr)",
+    ),
     ("forja_atomico_entero_nuevo", "i64 (i64)"),
     ("forja_atomico_cargar", "i64 (i64)"),
     ("forja_atomico_almacenar", "void (i64, i64)"),
@@ -2278,10 +2293,12 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         // retorno se infería Entero y la casilla se leía como `%ForjaArreglo`
         // por `inttoptr` (segfault en `fusionar`, ejemplo `732`).
         "_mapa_pares" | "_mapa_claves" | "_mapa_valores" => T::Arreglo,
-        // `_json_stringificar` devuelve `[codigo, texto]` y `_csv_parsear` un
-        // arreglo de filas: sin esto la variable se declaraba `Entero` y la
+        // `_json_stringificar` devuelve `[codigo, texto]` y los `_csv_parsear*`
+        // un arreglo de filas: sin esto la variable se declaraba `Entero` y la
         // casilla se desreferenciaba como número.
-        "_json_stringificar" | "_csv_parsear" => T::Arreglo,
+        "_json_stringificar" | "_csv_parsear" | "_csv_parsear_con_cabeceras" => T::Arreglo,
+        // `_csv_generar*` devuelve el CSV como texto.
+        "_csv_generar" | "_csv_generar_con_cabeceras" => T::Texto,
         "dividir" => T::Arreglo,
         "recortar" => T::Texto,
         // `unir_elementos(arr, sep)` arma un Texto: sin esto el retorno de
@@ -2302,6 +2319,14 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         // slot `Entero` (con `forja_a_entero` de por medio el XML daba 0).
         "_toml_parsear" | "_xhb_parsear" => T::Mapa,
         "_toml_generar" | "_xhb_serializar" => T::Texto,
+        // `std/crypto`: PBKDF2 y el hash de contraseña devuelven hex y el AEAD
+        // `cifrado || tag`; sin esto el slot de `variable hash = …` se declaraba
+        // `Entero` y la casilla se leía como número (`hash` imprimía 0).
+        "_pbkdf2"
+        | "_hash_password"
+        | "_chacha20_poly1305_encrypt"
+        | "_chacha20_poly1305_decrypt" => T::Texto,
+        "_verify_password" => T::Bool,
         _ => return None,
     })
 }

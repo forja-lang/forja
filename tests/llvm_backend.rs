@@ -1617,7 +1617,7 @@ escribir(a_texto(t1 - t0 >= 200))
     }
 }
 
-// ── `_json_stringificar` (`std/json`) y `_csv_parsear` (`std/csv`) ──────────
+// ── `_json_stringificar` (`std/json`) y `std/csv` ──────────────────────────
 
 /// Salida de la VM canónica con el mismo formato que [`ejecutar_nativo`] (una
 /// línea por `escribir`, con su `\n` final).
@@ -1696,10 +1696,9 @@ escribir(longitud(_csv_parsear("")))
     assert_igual_que_la_vm(fuente);
 }
 
-/// Fragmento de `ejemplos/stdlib/701_csv.fa`: la sección de `csv.parsear`. El
-/// ejemplo completo no compila nativo todavía porque `std/csv` también usa
-/// `_csv_parsear_con_cabeceras` y `_csv_generar*`, que no tienen equivalente en
-/// `runtime.c`.
+/// Fragmento de `ejemplos/stdlib/701_csv.fa`: la sección de `csv.parsear`.
+/// El ejemplo entero, con cabeceras y generación, va en
+/// [`csv_ejemplo_701_igual_que_la_vm`].
 #[test]
 fn csv_parsear_como_el_ejemplo_701() {
     let fuente = r#"
@@ -1712,6 +1711,61 @@ mientras (i < longitud(crudo)) {
 }
 "#;
     assert_igual_que_la_vm(fuente);
+}
+
+#[test]
+fn csv_cabeceras_y_generar_emiten_el_ir_de_las_nativas() {
+    let ir = ir(r#"
+variable filas = _csv_parsear_con_cabeceras("a,b\n1,2\n")
+escribir(_csv_generar(filas))
+escribir(_csv_generar_con_cabeceras(["a"], [["1"]]))
+"#);
+    assert!(
+        ir.contains("call ptr @forja_csv_parsear_con_cabeceras"),
+        "{ir}"
+    );
+    assert!(ir.contains("call ptr @forja_csv_generar("), "{ir}");
+    assert!(
+        ir.contains("call ptr @forja_csv_generar_con_cabeceras("),
+        "{ir}"
+    );
+}
+
+#[test]
+fn csv_con_cabeceras_y_generar_igual_que_la_vm() {
+    // Comillas dobles, comas, salto de línea dentro de un campo y acentos. El
+    // nativo copia la VM al pie de la letra: no interpreta comillas (son texto
+    // literal), así que `"ana,perez"` son dos campos y la fila partida en dos
+    // líneas da dos filas. `_csv_generar*` tampoco entrecomilla al escribir.
+    let fuente = r#"
+variable crudo = "\"nombre\",ciudad\n\"ana,perez\",\"Buenos\nAires\"\njosé,Córdoba\r\n"
+variable filas = _csv_parsear_con_cabeceras(crudo)
+escribir("filas: " + a_texto(longitud(filas)))
+variable i = 0
+mientras (i < longitud(filas)) {
+    variable pares = filas[i]
+    variable linea = ""
+    variable j = 0
+    mientras (j < longitud(pares)) {
+        linea = linea + pares[j][0] + "=" + pares[j][1] + " | "
+        j = j + 1
+    }
+    escribir(linea)
+    i = i + 1
+}
+escribir(_csv_generar([["a", "b c"], ["d", "e"], []]))
+escribir(_csv_generar_con_cabeceras(["id", "nombre"], [["1", "Ana"], ["2", "José"]]))
+escribir(_csv_generar_con_cabeceras("x,y", []))
+escribir(_csv_generar([]))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// Criterio de aceptación de `std/csv`: el ejemplo 701 entero compila nativo
+/// (con `FORJA_AOT_NATIVO_OBLIGATORIO=1`) y su salida es la de la VM.
+#[test]
+fn csv_ejemplo_701_igual_que_la_vm() {
+    assert_ejemplo_igual_que_la_vm("ejemplos/stdlib/701_csv.fa");
 }
 
 /// Mapa que `std/sesion` serializa en `_guardar_en_redis` (lo que usa
@@ -2543,5 +2597,125 @@ escribir("no revienta")
 "#;
     if let Some(salida) = ejecutar_nativo(fuente) {
         assert_eq!(salida, "no revienta\n");
+    }
+}
+
+// ── `std/crypto`: PBKDF2, contraseñas y ChaCha20-Poly1305 ──────────────────
+
+/// Cifrado de "mensaje secreto" con clave y nonce de texto, AAD "contexto": la
+/// clave del RFC 8439 §2.8.2 lleva bytes NUL y no viaja en un `Texto`, así que
+/// el valor sale de una referencia Python de ChaCha20-Poly1305. El AOT y la VM
+/// tienen que dar este mismo hex.
+const CRYPTO_CIFRADO: &str = "543b9ed7f6dbf903aa2eb3d009b29cd06ed9e4c83d900beaaabe04e6f18e96";
+
+#[test]
+fn crypto_emite_el_ir_de_las_nativas() {
+    let ir = ir(r#"
+variable k = _pbkdf2("password", "salt", 1, 32)
+escribir(k)
+escribir(_hash_password("x"))
+escribir(a_texto(_verify_password("x", k)))
+variable c = _chacha20_poly1305_encrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", "hola", "")
+escribir(c)
+escribir(_chacha20_poly1305_decrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", c, ""))
+"#);
+    for nativa in [
+        "call ptr @forja_pbkdf2(",
+        "call ptr @forja_hash_password(",
+        "call i64 @forja_verify_password(",
+        "call ptr @forja_chacha20_poly1305_encrypt(",
+        "call ptr @forja_chacha20_poly1305_decrypt(",
+    ] {
+        assert!(ir.contains(nativa), "falta {nativa}:\n{ir}");
+    }
+}
+
+#[test]
+fn crypto_pbkdf2_y_aead_como_el_rfc() {
+    // `_hash_password` no se puede clavar a un valor (la sal es aleatoria), así
+    // que se comparan largo, formato y verificación.
+    let fuente = r#"
+escribir(_pbkdf2("password", "salt", 1, 32))
+escribir(_pbkdf2("password", "salt", 2, 32))
+escribir(_pbkdf2("string", "salt", 4096, 32))
+escribir(_pbkdf2("passwordPASSWORDpassword", "saltSALTsaltSALTsaltSALTsaltSALTsalt", 4096, 40))
+escribir("contraseña: " + _pbkdf2("contraseña", "sal-de-ejemplo", 1000, 32))
+escribir(_chacha20_poly1305_encrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", "mensaje secreto", "contexto"))
+escribir("vuelta: " + _chacha20_poly1305_decrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", "543b9ed7f6dbf903aa2eb3d009b29cd06ed9e4c83d900beaaabe04e6f18e96", "contexto"))
+escribir("ad distinto: " + _chacha20_poly1305_encrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", "mensaje secreto", ""))
+variable hash = _hash_password("secreto-123")
+escribir("formato " + a_texto(subcadena(hash, 0, 22) == "$pbkdf2-sha256$600000$"))
+escribir("largo " + a_texto(longitud(hash) == 119))
+escribir("verifica " + a_texto(_verify_password("secreto-123", hash)))
+escribir("rechaza " + a_texto(_verify_password("otra", hash)))
+escribir("roto " + a_texto(_verify_password("secreto-123", "$pbkdf2-sha256$1$00$00")))
+escribir("sin formato " + a_texto(_verify_password("secreto-123", "no-es-un-hash")))
+"#;
+    let esperado = format!(
+        "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b\n\
+         ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43\n\
+         6941a3bc2fd7bdbda8ae7b42a8fdf649ac9956626809be1b28bfd71adb697211\n\
+         348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9\n\
+         contraseña: 0b90cad787625e0355138ded6a3dbc55065408813f248d6c6a0c240d783c8874\n\
+         {CRYPTO_CIFRADO}\n\
+         vuelta: mensaje secreto\n\
+         ad distinto: {}\n\
+         formato verdadero\n\
+         largo verdadero\n\
+         verifica verdadero\n\
+         rechaza falso\n\
+         roto falso\n\
+         sin formato falso\n",
+        // Sin datos asociados el cifrado es el mismo y cambia el tag.
+        "543b9ed7f6dbf903aa2eb3d009b29cd577daa234155d0c7adf33be660ccd16"
+    );
+    assert_eq!(salida_vm(fuente), esperado, "la VM no sigue el RFC");
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, esperado, "nativo vs RFC");
+    }
+}
+
+#[test]
+fn crypto_un_tag_alterado_aborta_como_la_vm() {
+    // La VM devuelve `ErrFast::TipoInv` (el programa se corta) cuando el tag no
+    // cierra; el nativo tiene que cortarse igual y no devolver texto.
+    let fuente = r#"
+variable cifrado = _chacha20_poly1305_encrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", "mensaje secreto", "contexto")
+variable roto = subcadena(cifrado, 0, longitud(cifrado) - 2) + "00"
+escribir("antes")
+escribir(_chacha20_poly1305_decrypt("clave-de-32-bytes-para-ejemplo!!", "nonce-12byte", roto, "contexto"))
+"#;
+    let Some((codigo, salida)) = ejecutar_nativo_con_codigo(fuente) else {
+        return;
+    };
+    assert_ne!(codigo, 0, "un tag inválido no puede seguir: {salida}");
+    // El `\r\n` de stderr en Windows no lo normaliza `ejecutar_nativo_con_codigo`.
+    assert_eq!(
+        salida.replace("\r\n", "\n"),
+        "antes\nforja: ChaCha20-Poly1305: tag inválido — datos alterados\n"
+    );
+}
+
+/// Criterio de aceptación de `std/crypto`: el ejemplo 730 entero compila nativo
+/// (la misma ruta que `forja aot`, sin fallback a bytecode: si falta una nativa,
+/// `compilar_a_llvm_desde` falla y el test revienta) y su salida es la de la VM.
+#[test]
+fn crypto_ejemplo_730_igual_que_la_vm() {
+    let fuente = std::fs::read_to_string(raiz_repo().join("ejemplos/stdlib/730_crypto.fa"))
+        .expect("leer ejemplo");
+    // PBKDF2 con sal fija: el hex tiene que ser el del RFC/referencia.
+    let vm = salida_vm_desde(&fuente);
+    assert!(
+        vm.contains(
+            "PBKDF2 (hex): 0b90cad787625e0355138ded6a3dbc55065408813f248d6c6a0c240d783c8874"
+        ),
+        "el ejemplo cambió:\n{vm}"
+    );
+    assert!(
+        vm.contains(&format!("AEAD cifrado (hex): {CRYPTO_CIFRADO}")),
+        "{vm}"
+    );
+    if let Some(nativo) = salida_nativa_desde(&fuente, "730_crypto") {
+        assert_eq!(nativo, vm, "nativo vs VM");
     }
 }

@@ -3457,6 +3457,515 @@ char *forja_sha1(const char *s) {
     return r;
 }
 
+/* ── cripto: HMAC-SHA256, PBKDF2, contraseñas y ChaCha20-Poly1305 ─────── */
+/* `std/crypto` sigue a `compiler/forja-native/src/crypto.rs` al pie de la
+ * letra: todo sale en hex minúscula, el hash de contraseña usa el formato
+ * `$pbkdf2-sha256$iteraciones$sal$hash` y las comparaciones son en tiempo
+ * constante. */
+
+static char *forja_hex_codificar_bytes(const unsigned char *b, size_t n) {
+    static const char *const HEX = "0123456789abcdef";
+    char *r = forja_texto_alloc((int64_t)(n * 2) + 1);
+    for (size_t i = 0; i < n; i++) {
+        r[i * 2] = HEX[b[i] >> 4];
+        r[i * 2 + 1] = HEX[b[i] & 15];
+    }
+    r[n * 2] = '\0';
+    return r;
+}
+
+/* Comparación de bytes en tiempo constante (`constant_time_equal` de la VM). */
+static int forja_bytes_iguales(const unsigned char *a, const unsigned char *b, size_t n) {
+    unsigned char dif = 0;
+    for (size_t i = 0; i < n; i++) dif |= (unsigned char)(a[i] ^ b[i]);
+    return dif == 0;
+}
+
+/* SHA-256 de bytes arbitrarios: `forja_sha256` sólo acepta un texto con
+ * terminador, y HMAC necesita hashear bloques binarios. */
+static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned char salida[32]) {
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    size_t bloques = n / 64;
+    for (size_t i = 0; i < bloques; i++) forja_sha256_bloque(h, datos + i * 64);
+    unsigned char resto[128];
+    size_t sobra = n - bloques * 64;
+    if (sobra) memcpy(resto, datos + bloques * 64, sobra);
+    resto[sobra] = 0x80;
+    size_t total = sobra + 1 + 8 <= 64 ? 64 : 128;
+    memset(resto + sobra + 1, 0, total - sobra - 1);
+    uint64_t bits = (uint64_t)n * 8;
+    for (int i = 0; i < 8; i++) resto[total - 1 - (size_t)i] = (unsigned char)(bits >> (8 * i));
+    forja_sha256_bloque(h, resto);
+    if (total == 128) forja_sha256_bloque(h, resto + 64);
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 4; j++) salida[i * 4 + j] = (unsigned char)(h[i] >> (24 - 8 * j));
+    }
+}
+
+/* HMAC-SHA256 (RFC 2104), como `hmac_sha256` de `forja-native/src/hash.rs`. */
+static void forja_hmac_sha256(const unsigned char *clave, size_t nclave,
+                              const unsigned char *datos, size_t ndatos,
+                              unsigned char salida[32]) {
+    unsigned char k[64];
+    memset(k, 0, sizeof k);
+    /* Una clave de más de 64 bytes se reduce a su SHA-256. */
+    if (nclave > 64) {
+        forja_sha256_bytes(clave, nclave, k);
+    } else if (nclave) {
+        memcpy(k, clave, nclave);
+    }
+    unsigned char *interno = (unsigned char *)malloc(64 + ndatos);
+    if (!interno) forja_error("crypto: sin memoria");
+    for (int i = 0; i < 64; i++) interno[i] = (unsigned char)(k[i] ^ 0x36);
+    if (ndatos) memcpy(interno + 64, datos, ndatos);
+    unsigned char externo[96];
+    for (int i = 0; i < 64; i++) externo[i] = (unsigned char)(k[i] ^ 0x5c);
+    forja_sha256_bytes(interno, 64 + ndatos, externo + 64);
+    free(interno);
+    forja_sha256_bytes(externo, sizeof externo, salida);
+}
+
+/* PBKDF2-HMAC-SHA256 (RFC 2898). Con `iteraciones` 0 se hace un solo HMAC,
+ * igual que el `1..iterations` de la VM. */
+static void forja_pbkdf2_bytes(const unsigned char *password, size_t npassword,
+                               const unsigned char *sal, size_t nsal, uint32_t iteraciones,
+                               unsigned char *dk, size_t largo_dk) {
+    unsigned char *entrada = (unsigned char *)malloc(nsal + 4);
+    if (!entrada) forja_error("crypto: sin memoria");
+    size_t hecho = 0;
+    uint32_t indice = 1;
+    while (hecho < largo_dk) {
+        if (nsal) memcpy(entrada, sal, nsal);
+        for (int i = 0; i < 4; i++) entrada[nsal + i] = (unsigned char)(indice >> (24 - 8 * i));
+        unsigned char u[32], t[32];
+        forja_hmac_sha256(password, npassword, entrada, nsal + 4, u);
+        memcpy(t, u, sizeof t);
+        for (uint32_t i = 1; i < iteraciones; i++) {
+            unsigned char siguiente[32];
+            forja_hmac_sha256(password, npassword, u, sizeof u, siguiente);
+            memcpy(u, siguiente, sizeof u);
+            for (size_t j = 0; j < sizeof t; j++) t[j] ^= u[j];
+        }
+        size_t copiar = largo_dk - hecho < sizeof t ? largo_dk - hecho : sizeof t;
+        memcpy(dk + hecho, t, copiar);
+        hecho += copiar;
+        indice++;
+    }
+    free(entrada);
+}
+
+/* `_pbkdf2(password, sal, iteraciones, largo_dk)`: la clave derivada en hex. */
+char *forja_pbkdf2(const char *password, const char *sal, int64_t iteraciones, int64_t largo_dk) {
+    /* shortcut: la VM hace `largo_dk as usize`, que con un negativo revienta
+     * al reservar; acá se devuelve "". La stdlib exige >= 1, así que no llega. */
+    if (largo_dk < 0) largo_dk = 0;
+    unsigned char *dk = (unsigned char *)malloc(largo_dk ? (size_t)largo_dk : 1);
+    if (!dk) forja_error("crypto: sin memoria");
+    forja_pbkdf2_bytes((const unsigned char *)(password ? password : ""),
+                       password ? strlen(password) : 0, (const unsigned char *)(sal ? sal : ""),
+                       sal ? strlen(sal) : 0, (uint32_t)iteraciones, dk, (size_t)largo_dk);
+    char *r = forja_hex_codificar_bytes(dk, (size_t)largo_dk);
+    free(dk);
+    return r;
+}
+
+/* `_hash_password(password)`: sal de 16 bytes del CSPRNG, 600.000 iteraciones y
+ * 32 bytes de hash, en `$pbkdf2-sha256$iteraciones$sal$hash`. */
+#define FORJA_PBKDF2_ITERACIONES 600000u
+
+char *forja_hash_password(const char *password) {
+    unsigned char sal[16], hash[32];
+    if (!forja_aleatorio_seguro(sal, sizeof sal)) {
+        forja_error("crypto: el CSPRNG del sistema no responde");
+    }
+    forja_pbkdf2_bytes((const unsigned char *)(password ? password : ""),
+                       password ? strlen(password) : 0, sal, sizeof sal,
+                       FORJA_PBKDF2_ITERACIONES, hash, sizeof hash);
+    char *sal_hex = forja_hex_codificar_bytes(sal, sizeof sal);
+    char *hash_hex = forja_hex_codificar_bytes(hash, sizeof hash);
+    char *r = forja_texto_alloc(128);
+    snprintf(r, 128, "$pbkdf2-sha256$%u$%s$%s", FORJA_PBKDF2_ITERACIONES, sal_hex, hash_hex);
+    return r;
+}
+
+/* Trozo `[ini, fin)` de un texto como bytes hex (NULL si no es hex par). */
+static unsigned char *forja_hex_a_bytes(const char *ini, const char *fin, size_t *n) {
+    *n = 0;
+    size_t largo = (size_t)(fin - ini);
+    if (largo % 2 != 0) return NULL;
+    unsigned char *r = (unsigned char *)malloc(largo / 2 + 1);
+    if (!r) forja_error("crypto: sin memoria");
+    for (size_t i = 0; i < largo / 2; i++) {
+        int alto = forja_hex_valor((unsigned char)ini[i * 2]);
+        int bajo = forja_hex_valor((unsigned char)ini[i * 2 + 1]);
+        if (alto < 0 || bajo < 0) {
+            free(r);
+            return NULL;
+        }
+        r[i] = (unsigned char)((alto << 4) | bajo);
+    }
+    *n = largo / 2;
+    return r;
+}
+
+/* `_verify_password(password, hash)`: `split('$')` de la VM (5 partes, la
+ * segunda `pbkdf2-sha256`) y comparación en tiempo constante. */
+int64_t forja_verify_password(const char *password, const char *hash_str) {
+    const char *p = hash_str ? hash_str : "";
+    const char *sep[4];
+    int nsep = 0;
+    for (const char *c = p; *c; c++) {
+        if (*c != '$') continue;
+        if (nsep == 4) return 0;
+        sep[nsep++] = c;
+    }
+    if (nsep != 4) return 0;
+    static const char *const ALGORITMO = "pbkdf2-sha256";
+    if ((size_t)(sep[1] - sep[0] - 1) != strlen(ALGORITMO)) return 0;
+    if (memcmp(sep[0] + 1, ALGORITMO, strlen(ALGORITMO)) != 0) return 0;
+    /* `parts[2].parse().unwrap_or(0)`: sólo dígitos decimales. */
+    uint64_t iteraciones = 0;
+    int digitos = 0;
+    for (const char *c = sep[1] + 1; c < sep[2]; c++) {
+        if (*c < '0' || *c > '9') {
+            digitos = 0;
+            break;
+        }
+        iteraciones = iteraciones * 10 + (uint64_t)(*c - '0');
+        if (iteraciones > 0xFFFFFFFFu) {
+            digitos = 0;
+            break;
+        }
+        digitos = 1;
+    }
+    uint32_t vueltas = digitos ? (uint32_t)iteraciones : 0;
+    size_t nsal = 0, nesperado = 0;
+    unsigned char *sal = forja_hex_a_bytes(sep[2] + 1, sep[3], &nsal);
+    if (!sal) return 0;
+    unsigned char *esperado = forja_hex_a_bytes(sep[3] + 1, p + strlen(p), &nesperado);
+    if (!esperado) {
+        free(sal);
+        return 0;
+    }
+    /* Hash vacío/truncado (`$pbkdf2-sha256$600000$<sal>$`): derivar 0 bytes y
+     * comparar dos vacíos daba `true`, así que cualquier contraseña verificaba.
+     * Un hash vacío nunca es válido. */
+    if (nesperado == 0) {
+        free(sal);
+        free(esperado);
+        return 0;
+    }
+    unsigned char *calculado = (unsigned char *)malloc(nesperado ? nesperado : 1);
+    if (!calculado) forja_error("crypto: sin memoria");
+    forja_pbkdf2_bytes((const unsigned char *)(password ? password : ""),
+                       password ? strlen(password) : 0, sal, nsal, vueltas, calculado, nesperado);
+    int ok = forja_bytes_iguales(calculado, esperado, nesperado);
+    free(calculado);
+    free(esperado);
+    free(sal);
+    return ok;
+}
+
+/* ── ChaCha20 y Poly1305 (RFC 8439) ──────────────────────────────────── */
+
+static uint32_t forja_le32(const unsigned char *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+#define FORJA_CHACHA_QR(a, b, c, d)                                                              \
+    do {                                                                                         \
+        a += b;                                                                                  \
+        d = forja_rotl32(d ^ a, 16);                                                             \
+        c += d;                                                                                  \
+        b = forja_rotl32(b ^ c, 12);                                                             \
+        a += b;                                                                                  \
+        d = forja_rotl32(d ^ a, 8);                                                              \
+        c += d;                                                                                  \
+        b = forja_rotl32(b ^ c, 7);                                                              \
+    } while (0)
+
+/* Bloque de keystream: 20 rondas (10 dobles) sobre el estado del RFC 8439 y
+ * suma del estado inicial, en little endian. */
+static void forja_chacha20_bloque(const unsigned char *clave, const uint32_t nonce[3], uint32_t contador,
+                                  unsigned char salida[64]) {
+    uint32_t s[16], x[16];
+    s[0] = 0x61707865u;
+    s[1] = 0x3320646eu;
+    s[2] = 0x79622d32u;
+    s[3] = 0x6b206574u;
+    for (int i = 0; i < 8; i++) s[4 + i] = forja_le32(clave + i * 4);
+    s[12] = contador;
+    s[13] = nonce[0];
+    s[14] = nonce[1];
+    s[15] = nonce[2];
+    memcpy(x, s, sizeof x);
+    for (int r = 0; r < 10; r++) {
+        FORJA_CHACHA_QR(x[0], x[4], x[8], x[12]);
+        FORJA_CHACHA_QR(x[1], x[5], x[9], x[13]);
+        FORJA_CHACHA_QR(x[2], x[6], x[10], x[14]);
+        FORJA_CHACHA_QR(x[3], x[7], x[11], x[15]);
+        FORJA_CHACHA_QR(x[0], x[5], x[10], x[15]);
+        FORJA_CHACHA_QR(x[1], x[6], x[11], x[12]);
+        FORJA_CHACHA_QR(x[2], x[7], x[8], x[13]);
+        FORJA_CHACHA_QR(x[3], x[4], x[9], x[14]);
+    }
+    for (int i = 0; i < 16; i++) {
+        uint32_t v = x[i] + s[i];
+        salida[i * 4] = (unsigned char)v;
+        salida[i * 4 + 1] = (unsigned char)(v >> 8);
+        salida[i * 4 + 2] = (unsigned char)(v >> 16);
+        salida[i * 4 + 3] = (unsigned char)(v >> 24);
+    }
+}
+
+/* XOR con el keystream desde `contador` (`salida` puede ser más chica que 64
+ * bytes por bloque; `datos` y `salida` no se solapan). */
+static void forja_chacha20_xor(const unsigned char *clave, const uint32_t nonce[3],
+                               uint32_t contador, const unsigned char *datos, size_t n,
+                               unsigned char *salida) {
+    unsigned char bloque[64];
+    for (size_t off = 0; off < n; off += 64) {
+        forja_chacha20_bloque(clave, nonce, contador, bloque);
+        size_t fin = off + 64 < n ? off + 64 : n;
+        for (size_t i = off; i < fin; i++) salida[i] = (unsigned char)(datos[i] ^ bloque[i - off]);
+        contador++;
+    }
+}
+
+/* Poly1305 con 5 limbos de 26 bits, igual que `poly1305_mac` de la VM. */
+static void forja_poly1305_carry(uint64_t h[5]) {
+    const uint64_t M = (1u << 26) - 1;
+    uint64_t c;
+    c = h[0] >> 26;
+    h[0] &= M;
+    h[1] += c;
+    c = h[1] >> 26;
+    h[1] &= M;
+    h[2] += c;
+    c = h[2] >> 26;
+    h[2] &= M;
+    h[3] += c;
+    c = h[3] >> 26;
+    h[3] &= M;
+    h[4] += c;
+    c = h[4] >> 26;
+    h[4] &= M;
+    /* 2^130 ≡ 5: el acarreo del limbo alto vuelve al bajo y hay que
+     * re-propagar (suma hasta ~20, cabe en un segundo pase). */
+    h[0] += c * 5;
+    c = h[0] >> 26;
+    h[0] &= M;
+    h[1] += c;
+    c = h[1] >> 26;
+    h[1] &= M;
+    h[2] += c;
+    c = h[2] >> 26;
+    h[2] &= M;
+    h[3] += c;
+    c = h[3] >> 26;
+    h[3] &= M;
+    h[4] += c;
+    /* Si `h[4] == M` y el acarreo es 1, `h[4] + c` vale 2^26: enmascarar sin
+     * reinyectar perdía 2^130 ≡ 5 (mod p). Un pase más lo devuelve. */
+    c = h[4] >> 26;
+    h[4] &= M;
+    h[0] += c * 5;
+    c = h[0] >> 26;
+    h[0] &= M;
+    h[1] += c;
+    c = h[1] >> 26;
+    h[1] &= M;
+    h[2] += c;
+    c = h[2] >> 26;
+    h[2] &= M;
+    h[3] += c;
+    c = h[3] >> 26;
+    h[3] &= M;
+    h[4] += c;
+}
+
+/* Bloque de 1 a 16 bytes como 5 limbos de 26 bits, con el bit alto en 8*len
+ * (RFC 8439 §2.5). */
+static void forja_poly1305_limbos(const unsigned char *b, size_t len, uint64_t h[5]) {
+    unsigned char buf[16];
+    memset(buf, 0, sizeof buf);
+    size_t n = len < 16 ? len : 16;
+    if (n) memcpy(buf, b, n);
+    unsigned __int128 val = 0;
+    for (int i = 15; i >= 0; i--) val = (val << 8) | buf[i];
+    h[0] = (uint64_t)val & 0x3ffffffu;
+    h[1] = (uint64_t)(val >> 26) & 0x3ffffffu;
+    h[2] = (uint64_t)(val >> 52) & 0x3ffffffu;
+    h[3] = (uint64_t)(val >> 78) & 0x3ffffffu;
+    h[4] = (uint64_t)(val >> 104);
+    if (n) {
+        size_t pos = n * 8, limbo = pos / 26, bit = pos % 26;
+        if (limbo < 5) h[limbo] |= (uint64_t)1 << bit;
+    }
+}
+
+/* h = h * r mod (2^130 − 5) en limbos de 26 bits (25 productos, 52 bits cada
+ * uno: entran en 64). */
+static void forja_poly1305_mul(uint64_t h[5], const uint64_t r[5], uint64_t res[5]) {
+    uint64_t p[10];
+    memset(p, 0, sizeof p);
+    for (int i = 0; i < 5; i++) {
+        for (int j = 0; j < 5; j++) p[i + j] += h[i] * r[j];
+    }
+    for (int i = 0; i < 5; i++) res[i] = p[i] + p[i + 5] * 5;
+    forja_poly1305_carry(res);
+}
+
+/* r con el clamping del RFC 8439 §2.5: r[3], r[7], r[11] y r[15] se quedan con
+ * el nibble bajo y r[4], r[8] y r[12] con los 6 bits altos. */
+static void forja_poly1305_r(const unsigned char clave[32], uint64_t r[5]) {
+    unsigned char buf[16];
+    static const unsigned char MASCARA[16] = {0xff, 0xff, 0xff, 0x0f, 0xfc, 0xff, 0xff, 0x0f,
+                                              0xfc, 0xff, 0xff, 0x0f, 0xfc, 0xff, 0xff, 0x0f};
+    for (int i = 0; i < 16; i++) buf[i] = (unsigned char)(clave[i] & MASCARA[i]);
+    unsigned __int128 val = 0;
+    for (int i = 15; i >= 0; i--) val = (val << 8) | buf[i];
+    r[0] = (uint64_t)val & 0x3ffffffu;
+    r[1] = (uint64_t)(val >> 26) & 0x3ffffffu;
+    r[2] = (uint64_t)(val >> 52) & 0x3ffffffu;
+    r[3] = (uint64_t)(val >> 78) & 0x3ffffffu;
+    r[4] = (uint64_t)(val >> 104);
+}
+
+static void forja_poly1305_mac(const unsigned char clave[32], const unsigned char *datos, size_t n,
+                               unsigned char tag[16]) {
+    uint64_t r[5], h[5] = {0, 0, 0, 0, 0};
+    forja_poly1305_r(clave, r);
+    for (size_t off = 0; off < n; off += 16) {
+        uint64_t bloque[5];
+        forja_poly1305_limbos(datos + off, n - off < 16 ? n - off : 16, bloque);
+        for (int i = 0; i < 5; i++) h[i] += bloque[i];
+        forja_poly1305_carry(h);
+        uint64_t res[5];
+        forja_poly1305_mul(h, r, res);
+        memcpy(h, res, sizeof h);
+    }
+    forja_poly1305_carry(h);
+    /* Reducción final: si h >= 2^130 − 5, restarlo. */
+    if (h[4] == 0x3ffffffu && h[3] == 0x3ffffffu && h[2] == 0x3ffffffu && h[1] == 0x3ffffffu &&
+        h[0] >= 0x3fffffbu) {
+        h[0] -= 0x3fffffbu;
+        h[1] = h[2] = h[3] = h[4] = 0;
+    }
+    unsigned __int128 val = (unsigned __int128)h[0] | ((unsigned __int128)h[1] << 26) |
+                            ((unsigned __int128)h[2] << 52) | ((unsigned __int128)h[3] << 78) |
+                            ((unsigned __int128)h[4] << 104);
+    unsigned __int128 s = 0;
+    for (int i = 15; i >= 0; i--) s = (s << 8) | clave[16 + i];
+    val += s;
+    for (int i = 0; i < 16; i++) tag[i] = (unsigned char)(val >> (8 * i));
+}
+
+/* Etiqueta del AEAD: A || relleno(A) || C || relleno(C) || len(A) || len(C),
+ * con los dos largos en 64 bits little endian (RFC 8439 §2.8). */
+static void forja_aead_tag(const unsigned char *clave, const uint32_t nonce[3],
+                           const unsigned char *ad, size_t nad, const unsigned char *cifrado,
+                           size_t ncifrado, unsigned char tag[16]) {
+    unsigned char bloque[64];
+    forja_chacha20_bloque(clave, nonce, 0, bloque);
+    size_t relleno_ad = (16 - nad % 16) % 16;
+    size_t relleno_c = (16 - ncifrado % 16) % 16;
+    size_t total = nad + relleno_ad + ncifrado + relleno_c + 16;
+    unsigned char *entrada = (unsigned char *)calloc(total, 1);
+    if (!entrada) forja_error("crypto: sin memoria");
+    unsigned char *p = entrada;
+    if (nad) {
+        memcpy(p, ad, nad);
+        p += nad;
+    }
+    p += relleno_ad;
+    if (ncifrado) {
+        memcpy(p, cifrado, ncifrado);
+        p += ncifrado;
+    }
+    p += relleno_c;
+    for (int i = 0; i < 8; i++) {
+        p[i] = (unsigned char)((uint64_t)nad >> (8 * i));
+        p[8 + i] = (unsigned char)((uint64_t)ncifrado >> (8 * i));
+    }
+    forja_poly1305_mac(bloque, entrada, total, tag);
+    free(entrada);
+}
+
+/* Valida clave (32 bytes) y nonce (12) como el nativo, y arma las 3 palabras
+ * de nonce del estado de ChaCha20. */
+static void forja_aead_params(const char *clave, const char *nonce,
+                              const unsigned char **clave_bytes, uint32_t palabras[3]) {
+    size_t nclave = clave ? strlen(clave) : 0;
+    size_t nnonce = nonce ? strlen(nonce) : 0;
+    if (nclave != 32) forja_error("ChaCha20: clave debe ser 32 bytes");
+    if (nnonce != 12) forja_error("ChaCha20: nonce debe ser 12 bytes");
+    *clave_bytes = (const unsigned char *)clave;
+    for (int i = 0; i < 3; i++) palabras[i] = forja_le32((const unsigned char *)nonce + i * 4);
+}
+
+/* `_chacha20_poly1305_encrypt(clave, nonce, datos, ad)`: cifrado || tag en hex. */
+char *forja_chacha20_poly1305_encrypt(const char *clave, const char *nonce, const char *datos,
+                                      const char *ad) {
+    const unsigned char *clave_bytes;
+    uint32_t palabras[3];
+    forja_aead_params(clave, nonce, &clave_bytes, palabras);
+    size_t ndatos = datos ? strlen(datos) : 0;
+    size_t nad = ad ? strlen(ad) : 0;
+    unsigned char *salida = (unsigned char *)malloc(ndatos + 16);
+    if (!salida) forja_error("crypto: sin memoria");
+    /* El contador 0 es para la clave de Poly1305; los datos van desde el 1. */
+    forja_chacha20_xor(clave_bytes, palabras, 1, (const unsigned char *)(datos ? datos : ""),
+                       ndatos, salida);
+    forja_aead_tag(clave_bytes, palabras, (const unsigned char *)(ad ? ad : ""), nad, salida,
+                   ndatos, salida + ndatos);
+    char *r = forja_hex_codificar_bytes(salida, ndatos + 16);
+    free(salida);
+    return r;
+}
+
+/* `_chacha20_poly1305_decrypt(clave, nonce, cifrado_hex, ad)`: el texto en
+ * claro, o el programa aborta (la VM devuelve `ErrFast::TipoInv`). */
+char *forja_chacha20_poly1305_decrypt(const char *clave, const char *nonce,
+                                      const char *cifrado_hex, const char *ad) {
+    const unsigned char *clave_bytes;
+    uint32_t palabras[3];
+    forja_aead_params(clave, nonce, &clave_bytes, palabras);
+    size_t nhex = cifrado_hex ? strlen(cifrado_hex) : 0;
+    if (nhex % 2 != 0) forja_error("hex inválido: se esperaba una cantidad par de dígitos");
+    size_t n = nhex / 2;
+    unsigned char *datos = (unsigned char *)malloc(n ? n : 1);
+    if (!datos) forja_error("crypto: sin memoria");
+    for (size_t i = 0; i < n; i++) {
+        int alto = forja_hex_valor((unsigned char)cifrado_hex[i * 2]);
+        int bajo = forja_hex_valor((unsigned char)cifrado_hex[i * 2 + 1]);
+        if (alto < 0 || bajo < 0) forja_error("hex inválido: se esperaba [0-9a-f]");
+        datos[i] = (unsigned char)((alto << 4) | bajo);
+    }
+    if (n < 16) forja_error("ChaCha20-Poly1305: datos muy cortos");
+    size_t ncifrado = n - 16;
+    size_t nad = ad ? strlen(ad) : 0;
+    unsigned char tag[16];
+    forja_aead_tag(clave_bytes, palabras, (const unsigned char *)(ad ? ad : ""), nad, datos,
+                   ncifrado, tag);
+    if (!forja_bytes_iguales(tag, datos + ncifrado, 16)) {
+        forja_error("ChaCha20-Poly1305: tag inválido — datos alterados");
+    }
+    unsigned char *claro = (unsigned char *)malloc(ncifrado ? ncifrado : 1);
+    if (!claro) forja_error("crypto: sin memoria");
+    forja_chacha20_xor(clave_bytes, palabras, 1, datos, ncifrado, claro);
+    /* shortcut: los bytes van crudos; la VM hace `from_utf8_lossy`, que sólo
+     * difiere con un descifrado que no sea UTF-8 válido. */
+    char *r = forja_texto_alloc((int64_t)ncifrado + 1);
+    if (ncifrado) memcpy(r, claro, ncifrado);
+    r[ncifrado] = '\0';
+    free(claro);
+    free(datos);
+    return r;
+}
+
 /* ── atómicos (`std/atomicos`) ────────────────────────────────────────── */
 /* Las casillas son memoria de la arena; las operaciones usan los builtins
  * atómicos de C con orden relajado, como el `Ordering::Relaxed` de la VM. */
@@ -3728,44 +4237,132 @@ void *forja_json_stringificar(int64_t valor, int64_t tipo) {
 }
 
 /* ── csv (`std/csv`) ──────────────────────────────────────────────────── */
-/* `_csv_parsear(texto)`: una fila por línea, un campo por coma. Copia el nativo:
- * `lines()` de Rust (sin la fila vacía del `\n` final y con el `\r` recortado) y
- * cada campo con `trim()`. Los mapas de `_csv_parsear_con_cabeceras` todavía no
- * tienen equivalente nativo.
+/* `_csv_parsear`, `_csv_parsear_con_cabeceras`, `_csv_generar` y
+ * `_csv_generar_con_cabeceras` copian `native_registry/csv.rs`: una fila por
+ * línea de `lines()` de Rust (sin la fila vacía del `\n` final y con el `\r`
+ * recortado) y un campo por coma, con `trim()`. Las comillas dobles no son
+ * especiales: `"a,b"` son dos campos, igual que en la VM.
  *
  * shortcut: el recorte es de espacios ASCII, no el `trim()` Unicode de la VM;
  * subir a UTF-8 completo si aparece un CSV con espacios no ASCII. */
 #define FORJA_ESPACIO(c)                                                                            \
     ((c) == ' ' || (c) == '\t' || (c) == '\r' || (c) == '\n' || (c) == '\v' || (c) == '\f')
 
+/* Fin de la línea que empieza en `p`: hasta el `\n` (`nl`, o `NULL`) y sin el
+ * `\r` previo que deja un archivo con CRLF. */
+static const char *forja_csv_fin_linea(const char *p, const char *nl) {
+    const char *fin = nl ? nl : p + strlen(p);
+    return (fin > p && fin[-1] == '\r') ? fin - 1 : fin;
+}
+
+/* Campos de `[ini, fin)` en un arreglo de textos, recortados con `trim()`. */
+static ForjaArreglo *forja_csv_campos(const char *ini, const char *fin) {
+    ForjaArreglo *campos = (ForjaArreglo *)forja_arreglo_nuevo(0, 1);
+    for (;;) {
+        const char *coma = (const char *)memchr(ini, ',', (size_t)(fin - ini));
+        const char *fin_campo = coma ? coma : fin;
+        const char *c = ini;
+        while (c < fin_campo && FORJA_ESPACIO((unsigned char)*c)) c++;
+        const char *d = fin_campo;
+        while (d > c && FORJA_ESPACIO((unsigned char)d[-1])) d--;
+        char *campo = forja_texto_alloc((int64_t)(d - c) + 1);
+        memcpy(campo, c, (size_t)(d - c));
+        campo[d - c] = '\0';
+        forja_empujar(campos, (int64_t)(intptr_t)campo);
+        if (!coma) return campos;
+        ini = coma + 1;
+    }
+}
+
 void *forja_csv_parsear(const char *texto) {
     const char *p = texto ? texto : "";
     ForjaArreglo *filas = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
     while (*p) {
         const char *nl = strchr(p, '\n');
-        const char *fin_fila = nl ? nl : p + strlen(p);
-        if (fin_fila > p && fin_fila[-1] == '\r') fin_fila--;
-        ForjaArreglo *campos = (ForjaArreglo *)forja_arreglo_nuevo(0, 1);
-        const char *ini = p;
-        for (;;) {
-            const char *coma = (const char *)memchr(ini, ',', (size_t)(fin_fila - ini));
-            const char *fin_campo = coma ? coma : fin_fila;
-            const char *c = ini;
-            while (c < fin_campo && FORJA_ESPACIO((unsigned char)*c)) c++;
-            const char *d = fin_campo;
-            while (d > c && FORJA_ESPACIO((unsigned char)d[-1])) d--;
-            char *campo = forja_texto_alloc((int64_t)(d - c) + 1);
-            memcpy(campo, c, (size_t)(d - c));
-            campo[d - c] = '\0';
-            forja_empujar(campos, (int64_t)(intptr_t)campo);
-            if (!coma) break;
-            ini = coma + 1;
-        }
+        ForjaArreglo *campos = forja_csv_campos(p, forja_csv_fin_linea(p, nl));
         forja_empujar(filas, (int64_t)(intptr_t)campos);
         if (!nl) break;
         p = nl + 1;
     }
     return filas;
+}
+
+/* Una fila por línea de datos; cada fila es un arreglo de pares
+ * `[cabecera, valor]`, que es lo que espera `csv.parsear_con_cabeceras` para
+ * armar el mapa. Con menos de dos líneas (sólo la cabecera) no hay filas. */
+void *forja_csv_parsear_con_cabeceras(const char *texto) {
+    const char *p = texto ? texto : "";
+    ForjaArreglo *filas = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+    if (!*p) return filas;
+    const char *nl = strchr(p, '\n');
+    ForjaArreglo *cabeceras = forja_csv_campos(p, forja_csv_fin_linea(p, nl));
+    if (!nl) return filas;
+    p = nl + 1;
+    while (*p) {
+        nl = strchr(p, '\n');
+        ForjaArreglo *valores = forja_csv_campos(p, forja_csv_fin_linea(p, nl));
+        ForjaArreglo *pares = (ForjaArreglo *)forja_arreglo_nuevo(0, 0);
+        for (int64_t i = 0; i < cabeceras->len; i++) {
+            ForjaArreglo *par = (ForjaArreglo *)forja_arreglo_nuevo(2, 1);
+            par->datos[0] = cabeceras->datos[i];
+            par->datos[1] = (i < valores->len) ? valores->datos[i]
+                                               : (int64_t)(intptr_t)forja_dup("");
+            forja_empujar(pares, (int64_t)(intptr_t)par);
+        }
+        forja_empujar(filas, (int64_t)(intptr_t)pares);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return filas;
+}
+
+/* Filas → `campo,campo\n` por renglón. Los campos van crudos: la VM tampoco
+ * entrecomilla, así que una coma o un salto dentro de un campo se pierde al
+ * volver a parsear. */
+static void forja_csv_escribir_filas(ForjaTextoBuf *b, const void *filas) {
+    const ForjaArreglo *fs = (const ForjaArreglo *)filas;
+    for (int64_t i = 0; fs && i < fs->len; i++) {
+        const ForjaArreglo *campos = (const ForjaArreglo *)(intptr_t)fs->datos[i];
+        for (int64_t j = 0; campos && j < campos->len; j++) {
+            if (j) forja_buf_agregar(b, ",", 1);
+            const char *campo = (const char *)(intptr_t)campos->datos[j];
+            forja_buf_texto(b, campo ? campo : "");
+        }
+        forja_buf_agregar(b, "\n", 1);
+    }
+}
+
+void *forja_csv_generar(void *filas) {
+    ForjaTextoBuf b = {NULL, 0, 0};
+    forja_buf_agregar(&b, "", 0);
+    forja_csv_escribir_filas(&b, filas);
+    char *r = forja_dup(b.datos ? b.datos : "");
+    free(b.datos);
+    return r;
+}
+
+/* `cabeceras` es un arreglo de textos (lo que declara `std/csv`), pero el
+ * nativo también acepta un texto ya unido ("a,b"): se decide por el tag. */
+void *forja_csv_generar_con_cabeceras(void *cabeceras, void *filas) {
+    ForjaTextoBuf b = {NULL, 0, 0};
+    forja_buf_agregar(&b, "", 0);
+    if (forja_tag_de(cabeceras) == FORJA_T_ARREGLO) {
+        const ForjaArreglo *cs = (const ForjaArreglo *)cabeceras;
+        for (int64_t i = 0; i < cs->len; i++) {
+            if (i) forja_buf_agregar(&b, ",", 1);
+            const char *cab = (const char *)(intptr_t)cs->datos[i];
+            forja_buf_texto(&b, cab ? cab : "");
+        }
+    } else {
+        /* `nulo` es alcanzable (la stdlib puede pasar un valor sin tipo): sin
+         * el chequeo, `strlen(NULL)` revienta. */
+        forja_buf_texto(&b, cabeceras ? (const char *)cabeceras : "");
+    }
+    forja_buf_agregar(&b, "\n", 1);
+    forja_csv_escribir_filas(&b, filas);
+    char *r = forja_dup(b.datos ? b.datos : "");
+    free(b.datos);
+    return r;
 }
 
 /* ── temporizador (`std/temporizador`) ────────────────────────────────── */

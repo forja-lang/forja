@@ -208,7 +208,7 @@ fn limb_mul(h: &[u64; 5], r: &[u64; 5]) -> [u64; 5] {
 }
 fn clamp_r_limbs(r_bytes: &[u8; 16]) -> [u64; 5] {
     let r_val = u128::from_le_bytes(*r_bytes);
-    const CLAMP: u128 = 0x0ffffffc0ffffffc0ffffffc0ffffffcu128;
+    const CLAMP: u128 = 0x0ffffffc0ffffffc0ffffffc0fffffffu128;
     let clamped = r_val & CLAMP;
     let mut h = [0u64; 5];
     h[0] = (clamped as u64) & ((1 << 26) - 1);

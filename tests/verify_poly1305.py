@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 def poly1305_mac(key, data):
-    r = int.from_bytes(key[:16], 'little') & 0x0ffffffc0ffffffc0ffffffc0ffffffc
+    r = int.from_bytes(key[:16], 'little') & 0x0ffffffc0ffffffc0ffffffc0fffffff
     s = int.from_bytes(key[16:32], 'little')
     h = 0
     for i in range(0, len(data), 16):

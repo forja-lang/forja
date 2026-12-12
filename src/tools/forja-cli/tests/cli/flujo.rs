@@ -526,6 +526,62 @@ fn cli_aot_nativo_compila_y_ejecuta() {
     let _ = std::fs::remove_dir_all(directorio_raiz);
 }
 
+/// `forja aot` del ejemplo de `std/crypto` con `FORJA_AOT_NATIVO_OBLIGATORIO=1`
+/// (sin fallback a bytecode) da la misma salida que `forja ejecutar`. Se corre
+/// desde la raíz del repo para que se resuelva `library/`.
+#[test]
+fn cli_aot_crypto_como_la_vm() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let ejemplo = repo.join("ejemplos/stdlib/730_crypto.fa");
+    if !ejemplo.is_file()
+        || std::process::Command::new("clang")
+            .arg("--version")
+            .output()
+            .is_err()
+    {
+        return;
+    }
+    let directorio_raiz = directorio_raiz_prueba("aot_crypto");
+    let exe = directorio_raiz.join("crypto.exe");
+    let forja = env!("CARGO_BIN_EXE_forja");
+    let aot = Command::new(forja)
+        .arg("aot")
+        .arg(&ejemplo)
+        .arg(&exe)
+        .current_dir(&repo)
+        .env("FORJA_AOT_NATIVO_OBLIGATORIO", "1")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert!(aot.status.success(), "{}", salida(&aot));
+    let corrida = Command::new(&exe).output().unwrap();
+    assert!(corrida.status.success());
+    let vm = Command::new(forja)
+        .arg("ejecutar")
+        .arg(&ejemplo)
+        .current_dir(&repo)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    // `\r\n` de stdout en Windows: mismo texto, distinto salto de línea.
+    let nativo = String::from_utf8_lossy(&corrida.stdout).replace("\r\n", "\n");
+    let interprete = String::from_utf8_lossy(&vm.stdout).replace("\r\n", "\n");
+    assert_eq!(nativo, interprete, "aot vs VM");
+    assert!(
+        nativo.contains(
+            "PBKDF2 (hex): 0b90cad787625e0355138ded6a3dbc55065408813f248d6c6a0c240d783c8874"
+        ),
+        "{nativo}"
+    );
+    assert!(
+        nativo.contains(
+            "AEAD cifrado (hex): 543b9ed7f6dbf903aa2eb3d009b29cd06ed9e4c83d900beaaabe04e6f18e96"
+        ),
+        "{nativo}"
+    );
+    let _ = std::fs::remove_dir_all(directorio_raiz);
+}
+
 #[test]
 fn cli_repl_importa_modulos_y_divide_decimal() {
     let directorio_raiz = directorio_raiz_prueba("repl_import");
