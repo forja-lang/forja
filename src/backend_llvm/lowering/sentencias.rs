@@ -11,6 +11,7 @@ impl Lowering {
         parametros: &[Parametro],
         tipos: &[T],
         ret: T,
+        ret_dudoso: bool,
         precondiciones: &[crate::ast::Contrato],
         postcondiciones: &[crate::ast::Contrato],
         cuerpo: &[Declaracion],
@@ -55,12 +56,14 @@ impl Lowering {
 
         for (i, p) in parametros.iter().enumerate() {
             let t = tipos.get(i).cloned().unwrap_or(T::Int);
+            let dudoso = self.param_dudoso(None, nombre, i, p, cuerpo);
             let slot = self.alloca(&t, &p.nombre);
             self.guardar(&slot, valor_param(&t, i), &t);
-            self.vars.insert(p.nombre.clone(), Var { slot, t });
+            self.vars.insert(p.nombre.clone(), Var { slot, t, dudoso });
         }
 
         self.ret_dinamico = false;
+        self.ret_dudoso = ret_dudoso;
         self.marcar_params_texto(nombre, parametros);
         self.verificar_contratos(precondiciones, "precondición")?;
         self.abrir_contratos(postcondiciones, &ret)?;
@@ -147,6 +150,8 @@ impl Lowering {
         self.tipos_pre = tipos_pre;
         // `-> T`: el `retornar` devuelve los bits tal cual (sin convertir).
         self.ret_dinamico = matches!(m.tipo_retorno, Some(Tipo::Parametro(_)));
+        // Sin anotación el retorno es el comodín `Entero`.
+        self.ret_dudoso = m.tipo_retorno.is_none() && ret == T::Int;
 
         let slot_este = self.alloca(&T::Clase(clase.to_string()), "este");
         self.guardar(
@@ -159,6 +164,7 @@ impl Lowering {
             Var {
                 slot: slot_este,
                 t: T::Clase(clase.to_string()),
+                dudoso: false,
             },
         );
         self.vars.insert(
@@ -166,14 +172,16 @@ impl Lowering {
             Var {
                 slot: format!("%este.{}", self.lc),
                 t: T::Clase(clase.to_string()),
+                dudoso: false,
             },
         );
         let _ = campos;
         for (i, p) in m.parametros.iter().enumerate() {
             let t = tipos.get(i).cloned().unwrap_or(T::Int);
+            let dudoso = self.param_dudoso(Some(clase), &clave, i, p, &m.cuerpo);
             let slot = self.alloca(&t, &p.nombre);
             self.guardar(&slot, valor_param(&t, i), &t);
-            self.vars.insert(p.nombre.clone(), Var { slot, t });
+            self.vars.insert(p.nombre.clone(), Var { slot, t, dudoso });
         }
 
         self.marcar_params_texto(&m.nombre, &m.parametros);
@@ -306,19 +314,26 @@ impl Lowering {
                 let inicial = v.unwrap_or(V::Nulo);
                 self.propagar_firma_closure(&inicial, &slot);
                 self.guardar(&slot, inicial, &t);
-                self.vars.insert(nombre.clone(), Var { slot, t });
+                self.vars.insert(
+                    nombre.clone(),
+                    Var {
+                        slot,
+                        t,
+                        dudoso: false,
+                    },
+                );
             }
             Declaracion::Asignacion { nombre, valor, .. } => {
                 if self.incierto(valor) {
                     self.inciertos.insert(nombre.clone());
                 }
                 let v = self.expr(valor)?;
-                let (slot, t) = match self.vars.get(nombre) {
-                    Some(var) => (var.slot.clone(), var.t.clone()),
+                let (slot, t, dudoso) = match self.vars.get(nombre) {
+                    Some(var) => (var.slot.clone(), var.t.clone(), var.dudoso),
                     None => return Err(format!("asignación a `{nombre}` no declarada")),
                 };
                 self.propagar_firma_closure(&v, &slot);
-                self.guardar(&slot, v, &t);
+                self.guardar_var(&slot, v, &t, dudoso);
             }
             Declaracion::AsignacionMiembro {
                 objeto,
@@ -342,8 +357,8 @@ impl Lowering {
                 let cont = self.identificador(nombre)?;
                 let iv = self.expr(indice)?;
                 let v = self.expr(valor)?;
-                let x_slot = self.como_slot(&v);
-                let es_texto = if v.t() == T::Texto { "1" } else { "0" };
+                let tag = super::expresiones::tag_de_casilla(&v);
+                let x_slot = self.como_casilla(&v, v.t() == T::Dec);
 
                 if cont.t() == T::Mapa {
                     let m = self.como(&cont, T::Mapa);
@@ -351,7 +366,7 @@ impl Lowering {
                         let ks = self.como(&iv, T::Texto);
                         self.linea(&format!(
                             "call void @forja_mapa_fijar_texto(ptr {}, ptr {}, i64 {}, i64 {})",
-                            m, ks, x_slot, es_texto
+                            m, ks, x_slot, tag
                         ));
                     } else {
                         // Clave que no es Texto estático: puede serlo en runtime
@@ -359,7 +374,7 @@ impl Lowering {
                         let ki = self.como_slot(&iv);
                         self.linea(&format!(
                             "call void @forja_mapa_fijar_dinamico(ptr {}, i64 {}, i64 {}, i64 {})",
-                            m, ki, x_slot, es_texto
+                            m, ki, x_slot, tag
                         ));
                     }
                 } else {
@@ -372,9 +387,10 @@ impl Lowering {
                     };
                     self.marcar_arreglo_texto(&rec, &a, valor);
                     self.marcar_arreglo_arreglo(&rec, valor);
+                    let tag = super::expresiones::tag_casilla(&v, self.arreglo_de_dec(&rec));
                     self.linea(&format!(
-                        "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {})",
-                        a, i, x_slot
+                        "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        a, i, x_slot, tag
                     ));
                 }
             }
@@ -548,9 +564,12 @@ impl Lowering {
                     (Some(e), ret) => {
                         let v = self.expr(e)?;
                         // `-> T`: la casilla devuelve lo que haya (puntero o
-                        // número), sin convertir al tipo del slot.
+                        // número), sin convertir al tipo del slot. En un retorno sin
+                        // anotación `nulo` va con centinela (el 0 es el entero 0).
                         let r = if self.ret_dinamico {
                             self.como_slot(&v)
+                        } else if self.ret_dudoso && matches!(v, V::Nulo) {
+                            self.como_dudoso(&v)
                         } else {
                             self.como(&v, ret.clone())
                         };
@@ -614,7 +633,14 @@ impl Lowering {
                     for nombre in variables {
                         let slot = self.alloca(&T::Canal, nombre);
                         self.guardar(&slot, V::Canal(v.r().to_string()), &T::Canal);
-                        self.vars.insert(nombre.clone(), Var { slot, t: T::Canal });
+                        self.vars.insert(
+                            nombre.clone(),
+                            Var {
+                                slot,
+                                t: T::Canal,
+                                dudoso: false,
+                            },
+                        );
                     }
                 } else if v.t() == T::Arreglo {
                     // `variable x, y = f()`: las casillas del arreglo, con el tipo del
@@ -641,6 +667,7 @@ impl Lowering {
                             Var {
                                 slot,
                                 t: t_elemento.clone(),
+                                dudoso: false,
                             },
                         );
                     }
@@ -701,6 +728,7 @@ impl Lowering {
                 Var {
                     slot,
                     t: ret.clone(),
+                    dudoso: false,
                 },
             );
         }

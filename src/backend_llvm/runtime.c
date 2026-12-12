@@ -149,7 +149,18 @@ void *forja_alloc(int64_t bytes) {
  * como la VM, cada objeto de heap se registra con su tag (y los literales de
  * texto se registran al arrancar, ver `forja_registrar_texto`). Lo no
  * registrado es un escalar. */
-enum { FORJA_T_TEXTO = 1, FORJA_T_ARREGLO = 2, FORJA_T_MAPA = 3, FORJA_T_CANAL = 4 };
+enum {
+    FORJA_T_TEXTO = 1,
+    FORJA_T_ARREGLO = 2,
+    FORJA_T_MAPA = 3,
+    FORJA_T_CANAL = 4,
+    FORJA_T_NULO = 5
+};
+
+/* Centinela de `nulo` en una casilla sin tipo (`INT64_MIN`): el 0 no sirve
+ * porque es el entero 0 y el puntero nulo de un texto a la vez. No es un
+ * puntero: se reconoce por igualdad, sin consultar el registro. */
+#define FORJA_NULO INT64_MIN
 
 /* Magia en la cabecera de un canal: un texto Forja (UTF-8) nunca empieza por
  * 0xFF, asi que no puede colisionar. */
@@ -254,6 +265,7 @@ static int forja_es_canal(const void *p) {
 }
 
 static int64_t forja_tag_de(const void *p) {
+    if ((int64_t)(intptr_t)p == FORJA_NULO) return FORJA_T_NULO;
     int64_t tag = forja_tag_registrado(p);
     if (tag) return tag;
     if (forja_es_canal(p)) return FORJA_T_CANAL;
@@ -508,6 +520,16 @@ void forja_imprimir_nulo(void) { fputs("nulo", stdout); }
 void forja_nueva_linea(void) { fputc('\n', stdout); }
 
 /* ── arreglos ─────────────────────────────────────────────────────────── */
+/* Tag del valor de una casilla de contenedor (mapa y arreglo): el i64 no dice
+ * si lleva un texto, un nulo, un booleano o un decimal. */
+enum {
+    FORJA_VALOR_ESCALAR = 0,
+    FORJA_VALOR_TEXTO = 1,
+    FORJA_VALOR_NULO = 2,
+    FORJA_VALOR_BOOL = 3,
+    FORJA_VALOR_DEC = 4
+};
+
 /* Los arreglos de Forja son heterogéneos: cada casilla guarda un i64 (los
  * textos viajan como puntero convertido con ptrtoint). */
 typedef struct {
@@ -519,6 +541,8 @@ typedef struct {
      * `forja_arreglo_validar` para distinguir un arreglo de otra cosa que
      * apunte a la arena (un texto, un objeto). */
     int64_t magia;
+    /* Qué es `datos[i]` (ver `FORJA_VALOR_*`). 0 = decidir por el valor. */
+    int64_t *tags;
 } ForjaArreglo;
 
 #define FORJA_ARREGLO_MAGIA 0x466F726A61417272LL /* "ForjaArr" */
@@ -530,6 +554,8 @@ void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
     a->tipo = tipo;
     a->magia = FORJA_ARREGLO_MAGIA;
     a->datos = (int64_t *)forja_alloc(a->cap * (int64_t)sizeof(int64_t));
+    a->tags = (int64_t *)forja_alloc(a->cap * (int64_t)sizeof(int64_t));
+    memset(a->tags, 0, (size_t)(a->cap * (int64_t)sizeof(int64_t)));
     forja_registrar(a, FORJA_T_ARREGLO);
     return a;
 }
@@ -545,8 +571,14 @@ void *forja_arreglo_concat(void *pa, void *pb) {
     /* El 1 dicen que las casillas son textos (punteros) aunque estén vacíos. */
     int64_t tipo = a->len ? a->tipo : b->tipo;
     ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(a->len + b->len, tipo);
-    for (int64_t i = 0; i < a->len; i++) r->datos[i] = a->datos[i];
-    for (int64_t i = 0; i < b->len; i++) r->datos[a->len + i] = b->datos[i];
+    for (int64_t i = 0; i < a->len; i++) {
+        r->datos[i] = a->datos[i];
+        r->tags[i] = a->tags ? a->tags[i] : 0;
+    }
+    for (int64_t i = 0; i < b->len; i++) {
+        r->datos[a->len + i] = b->datos[i];
+        r->tags[a->len + i] = b->tags ? b->tags[i] : 0;
+    }
     return r;
 }
 
@@ -580,10 +612,15 @@ static void forja_arreglo_crecer(ForjaArreglo *a, int64_t necesarios) {
     int64_t *d = (int64_t *)forja_alloc(cap * (int64_t)sizeof(int64_t));
     if (a->datos) memcpy(d, a->datos, (size_t)(a->len * (int64_t)sizeof(int64_t)));
     a->datos = d;
+    int64_t *t = (int64_t *)forja_alloc(cap * (int64_t)sizeof(int64_t));
+    if (a->tags) memcpy(t, a->tags, (size_t)(a->len * (int64_t)sizeof(int64_t)));
+    memset(t + a->len, 0, (size_t)((cap - a->len) * (int64_t)sizeof(int64_t)));
+    a->tags = t;
     a->cap = cap;
 }
 
 void forja_empujar(void *pv, int64_t v);
+void forja_empujar_tag(void *pv, int64_t v, int64_t tag);
 
 /* ── operaciones por valor (como la VM) ────────────────────────────────── */
 /* La VM indexa, mide e imprime cualquier valor según su tipo del momento; acá
@@ -597,18 +634,23 @@ int64_t forja_arreglo_obtener(void *pv, int64_t i) {
     return a->datos[i];
 }
 
-void forja_arreglo_fijar(void *pv, int64_t i, int64_t v) {
+void forja_arreglo_fijar(void *pv, int64_t i, int64_t v, int64_t tag) {
     ForjaArreglo *a = (ForjaArreglo *)pv;
     if (!a || i < 0) return;
     /* `arr[i] = v` más allá del final crece y deja huecos `nulo`, como la VM. */
     if (i >= a->len) {
         forja_arreglo_crecer(a, i + 1);
-        for (int64_t k = a->len; k < i; k++) a->datos[k] = 0;
+        for (int64_t k = a->len; k < i; k++) {
+            a->datos[k] = 0;
+            a->tags[k] = FORJA_VALOR_NULO;
+        }
         a->len = i + 1;
         a->datos[i] = v;
+        a->tags[i] = tag;
         return;
     }
     a->datos[i] = v;
+    a->tags[i] = tag;
 }
 
 /* `forja_mapa_obtener_dinamico` se define más abajo: la clave de un mapa llega
@@ -646,10 +688,15 @@ int64_t forja_longitud_dinamica(void *v) {
 void forja_imprimir_arreglo(void *pv);
 void forja_imprimir_mapa(void *pm);
 char *forja_arreglo_a_texto(void *pv);
+static void forja_imprimir_valor(int64_t valor, int64_t tag);
+static char *forja_valor_a_texto(int64_t valor, int64_t tag);
 
 /* `escribir(v)` cuando el tipo del slot es una suposición. */
 void forja_imprimir_dinamico(void *v) {
     switch (forja_tag_de(v)) {
+        case FORJA_T_NULO:
+            forja_imprimir_nulo();
+            return;
         case FORJA_T_CANAL:
             forja_imprimir_texto("[<CanalEmisor>,<CanalReceptor>]");
             return;
@@ -742,6 +789,8 @@ char *forja_mapa_a_texto(void *pm);
 
 char *forja_a_texto_dinamico(void *v) {
     switch (forja_tag_de(v)) {
+        case FORJA_T_NULO:
+            return forja_dup("nulo");
         case FORJA_T_CANAL:
             return forja_dup("[<CanalEmisor>,<CanalReceptor>]");
         case FORJA_T_ARREGLO:
@@ -766,7 +815,7 @@ void forja_imprimir_arreglo(void *pv) {
     if (a) {
         for (int64_t i = 0; i < a->len; i++) {
             if (i) fputc(',', stdout);
-            forja_imprimir_dinamico((void *)(intptr_t)a->datos[i]);
+            forja_imprimir_valor(a->datos[i], a->tags ? a->tags[i] : 0);
         }
     }
     fputc(']', stdout);
@@ -781,7 +830,7 @@ char *forja_arreglo_a_texto(void *pv) {
     char **partes = (char **)forja_alloc((a->len > 0 ? a->len : 1) * (int64_t)sizeof(char *));
     int64_t n = 3; /* corchetes y NUL, más una coma de más */
     for (int64_t i = 0; i < a->len; i++) {
-        partes[i] = forja_a_texto_dinamico((void *)(intptr_t)a->datos[i]);
+        partes[i] = forja_valor_a_texto(a->datos[i], a->tags ? a->tags[i] : 0);
         n += (int64_t)strlen(partes[i]) + 1;
     }
     char *r = forja_texto_alloc(n);
@@ -801,20 +850,21 @@ char *forja_arreglo_a_texto(void *pv) {
 /* Reserva capacidad para `n` elementos (no cambia la longitud). */
 void forja_reservar(void *pv, int64_t n) {
     ForjaArreglo *a = (ForjaArreglo *)pv;
-    if (!a || n <= a->cap) return;
-    int64_t cap = a->cap ? a->cap : 4;
-    while (cap < n) cap *= 2;
-    int64_t *d = (int64_t *)forja_alloc(cap * (int64_t)sizeof(int64_t));
-    if (a->datos) memcpy(d, a->datos, (size_t)(a->len * (int64_t)sizeof(int64_t)));
-    a->datos = d;
-    a->cap = cap;
+    if (!a) return;
+    forja_arreglo_crecer(a, n);
 }
 
-void forja_empujar(void *pv, int64_t v) {
+/* Las casillas internas del runtime (pares, campos, filas) no llevan tag: se
+ * deciden por el valor, como antes de los tags por casilla. */
+void forja_empujar(void *pv, int64_t v) { forja_empujar_tag(pv, v, 0); }
+
+void forja_empujar_tag(void *pv, int64_t v, int64_t tag) {
     ForjaArreglo *a = (ForjaArreglo *)pv;
     if (!a) return;
     forja_arreglo_crecer(a, a->len + 1);
-    a->datos[a->len++] = v;
+    a->datos[a->len] = v;
+    a->tags[a->len] = tag;
+    a->len++;
 }
 
 /* ── mapas ────────────────────────────────────────────────────────────── */
@@ -827,8 +877,8 @@ typedef struct {
     const char *clave_texto;
     int64_t valor;
     int64_t usado;
-    /* 1 si `valor` es un puntero a Texto (la casilla es un i64 sin tipo). */
-    int64_t valor_texto;
+    /* Qué es `valor` (ver `FORJA_VALOR_*`). */
+    int64_t valor_tag;
 } ForjaPar;
 
 typedef struct {
@@ -893,7 +943,7 @@ static void forja_mapa_crecer(ForjaMapa *m) {
     }
 }
 
-void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t es_texto) {
+void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
     if ((m->len + 1) * 2 > m->cap) forja_mapa_crecer(m);
@@ -905,7 +955,7 @@ void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t es_tex
         m->len++;
     }
     p->valor = valor;
-    p->valor_texto = es_texto;
+    p->valor_tag = tag;
 }
 
 int64_t forja_mapa_obtener_i64(void *pm, int64_t clave) {
@@ -915,7 +965,7 @@ int64_t forja_mapa_obtener_i64(void *pm, int64_t clave) {
     return p->usado ? p->valor : 0;
 }
 
-void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t es_texto) {
+void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
     if ((m->len + 1) * 2 > m->cap) forja_mapa_crecer(m);
@@ -927,7 +977,7 @@ void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t 
         m->len++;
     }
     p->valor = valor;
-    p->valor_texto = es_texto;
+    p->valor_tag = tag;
 }
 
 int64_t forja_mapa_obtener_texto(void *pm, const char *clave) {
@@ -941,11 +991,66 @@ int64_t forja_mapa_obtener_texto(void *pm, const char *clave) {
  * valor del momento. `m[partes[i][0]] = v` llega como los bits de un Texto en
  * un slot Entero; guardarlo con `fijar_i64` dejaba la clave como número y la
  * entrada se perdía (`fusionar` de std/colecciones, ejemplo `732`). */
-void forja_mapa_fijar_dinamico(void *pm, int64_t clave, int64_t valor, int64_t es_texto) {
+void forja_mapa_fijar_dinamico(void *pm, int64_t clave, int64_t valor, int64_t tag) {
     if (forja_tag_de((void *)(intptr_t)clave) == FORJA_T_TEXTO)
-        forja_mapa_fijar_texto(pm, (const char *)(intptr_t)clave, valor, es_texto);
+        forja_mapa_fijar_texto(pm, (const char *)(intptr_t)clave, valor, tag);
     else
-        forja_mapa_fijar_i64(pm, clave, valor, es_texto);
+        forja_mapa_fijar_i64(pm, clave, valor, tag);
+}
+
+/* ¿`v` es de verdad un texto? El tag de una casilla puede decir TEXTO por una
+ * inferencia estática (arreglo marcado «de textos» que guarda enteros): se cree
+ * al registro, que es quien sabe qué punteros son textos. */
+static int forja_valor_es_texto(int64_t v) {
+    return v && forja_tag_de((void *)(intptr_t)v) == FORJA_T_TEXTO;
+}
+
+/* Texto de un valor de casilla segun su tag (es lo que imprime la VM). */
+static char *forja_valor_a_texto(int64_t valor, int64_t tag) {
+    switch (tag) {
+        case FORJA_VALOR_TEXTO:
+            if (forja_valor_es_texto(valor)) return forja_dup((const char *)(intptr_t)valor);
+            return forja_a_texto_dinamico((void *)(intptr_t)valor);
+        case FORJA_VALOR_NULO:
+            return forja_dup("nulo");
+        case FORJA_VALOR_BOOL:
+            return forja_booleano_a_texto(valor);
+        case FORJA_VALOR_DEC: {
+            double d;
+            memcpy(&d, &valor, sizeof d);
+            return forja_decimal_a_texto(d);
+        }
+        default:
+            return forja_a_texto_dinamico((void *)(intptr_t)valor);
+    }
+}
+
+/* Imprime una casilla de mapa segun su tag (la VM imprime `verdadero`, `1.5`
+ * y `nulo`; los bits de un double no valen como i64 para `forja_tag_de`). */
+static void forja_imprimir_valor(int64_t valor, int64_t tag) {
+    switch (tag) {
+        case FORJA_VALOR_TEXTO:
+            if (!forja_valor_es_texto(valor)) {
+                forja_imprimir_dinamico((void *)(intptr_t)valor);
+                return;
+            }
+            fputs((const char *)(intptr_t)valor, stdout);
+            return;
+        case FORJA_VALOR_NULO:
+            fputs("nulo", stdout);
+            return;
+        case FORJA_VALOR_BOOL:
+            fputs(valor ? "verdadero" : "falso", stdout);
+            return;
+        case FORJA_VALOR_DEC: {
+            double d;
+            memcpy(&d, &valor, sizeof d);
+            fputs(forja_decimal_a_texto(d), stdout);
+            return;
+        }
+        default:
+            forja_imprimir_dinamico((void *)(intptr_t)valor);
+    }
 }
 
 int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave) {
@@ -960,16 +1065,14 @@ char *forja_mapa_valor_a_texto_i64(void *pm, int64_t clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
     ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL) : NULL;
     if (!p || !p->usado) return forja_dup("nulo");
-    if (p->valor_texto) return forja_dup((const char *)(size_t)p->valor);
-    return forja_a_texto_dinamico((void *)(intptr_t)p->valor);
+    return forja_valor_a_texto(p->valor, p->valor_tag);
 }
 
 char *forja_mapa_valor_a_texto_texto(void *pm, const char *clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
     ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_texto(clave), -1, clave) : NULL;
     if (!p || !p->usado) return forja_dup("nulo");
-    if (p->valor_texto) return forja_dup((const char *)(size_t)p->valor);
-    return forja_a_texto_dinamico((void *)(intptr_t)p->valor);
+    return forja_valor_a_texto(p->valor, p->valor_tag);
 }
 
 /* ── canales e hilos ──────────────────────────────────────────────────── */
@@ -1801,7 +1904,7 @@ void forja_imprimir_mapa(void *pm) {
                 printf("%lld", (long long)p->clave);
             }
             fputs("\":", stdout);
-            forja_imprimir_dinamico((void *)(intptr_t)p->valor);
+            forja_imprimir_valor(p->valor, p->valor_tag);
         }
     }
     fputc('}', stdout);
@@ -1819,7 +1922,7 @@ char *forja_mapa_a_texto(void *pm) {
     int64_t usados = 0;
     for (int64_t i = 0; i < orden_n; i++) {
         ForjaPar *p = orden[i];
-        valores[usados] = forja_a_texto_dinamico((void *)(intptr_t)p->valor);
+        valores[usados] = forja_valor_a_texto(p->valor, p->valor_tag);
         n += (int64_t)strlen(valores[usados]) + 4; /* "clave":valor y una coma */
         n += p->clave_texto ? (int64_t)strlen(p->clave_texto) : 24;
         usados++;
@@ -2257,7 +2360,7 @@ void *forja_binario_desempaquetar(const char *formato, const char *datos) {
                          : ch == 'h' ? (int16_t)v
                          : ch == 'i' ? (int32_t)v
                                      : (int64_t)v;
-            forja_arreglo_fijar(arr, casilla++, val);
+            forja_arreglo_fijar(arr, casilla++, val, 0);
             byte_pos += ancho;
         }
         i += salto;
@@ -2588,6 +2691,8 @@ char *forja_tipo_de(void *v) {
             return forja_dup("arreglo");
         case FORJA_T_MAPA:
             return forja_dup("mapa");
+        case FORJA_T_NULO:
+            return forja_dup("nulo");
         case FORJA_T_CANAL:
             /* La VM modela el canal como `[emisor, receptor]`: `tipo()` dice
              * "objeto". */
@@ -4244,6 +4349,36 @@ static void forja_buf_json_texto(ForjaTextoBuf *b, const char *s) {
     forja_buf_agregar(b, "\"", 1);
 }
 
+static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor);
+
+/* Una casilla de mapa con su tag. `FORJA_JSON_TAG` (escalar/objeto) sigue por
+ * `forja_json_valor`. */
+static void forja_json_celda(ForjaTextoBuf *b, int64_t valor, int64_t tag) {
+    switch (tag) {
+        case FORJA_VALOR_TEXTO:
+            if (forja_valor_es_texto(valor)) {
+                forja_buf_json_texto(b, (const char *)(intptr_t)valor);
+                return;
+            }
+            forja_json_valor(b, FORJA_JSON_TAG, valor);
+            return;
+        case FORJA_VALOR_NULO:
+            forja_buf_texto(b, "null");
+            return;
+        case FORJA_VALOR_BOOL:
+            forja_buf_texto(b, valor ? "true" : "false");
+            return;
+        case FORJA_VALOR_DEC: {
+            double d;
+            memcpy(&d, &valor, sizeof d);
+            forja_buf_texto(b, forja_decimal_a_texto(d));
+            return;
+        }
+        default:
+            forja_json_valor(b, FORJA_JSON_TAG, valor);
+    }
+}
+
 static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
     if (tipo == FORJA_JSON_BOOL) {
         forja_buf_texto(b, valor ? "true" : "false");
@@ -4267,7 +4402,7 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
             forja_buf_agregar(b, "[", 1);
             for (int64_t i = 0; a && i < a->len; i++) {
                 if (i) forja_buf_agregar(b, ",", 1);
-                forja_json_valor(b, FORJA_JSON_TAG, a->datos[i]);
+                forja_json_celda(b, a->datos[i], a->tags ? a->tags[i] : 0);
             }
             forja_buf_agregar(b, "]", 1);
             return;
@@ -4291,7 +4426,7 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
                     forja_buf_json_texto(b, clave);
                 }
                 forja_buf_agregar(b, ":", 1);
-                forja_json_valor(b, FORJA_JSON_TAG, par->valor);
+                forja_json_celda(b, par->valor, par->valor_tag);
             }
             forja_buf_agregar(b, "}", 1);
             return;
@@ -4562,11 +4697,13 @@ int64_t forja_compartido_sumar(int64_t handle, int64_t delta) {
  * `compiler/forja-native/src/native_registry/toml.rs`; las claves del mapa
  * viajan a la arena para que el registro de tags las reconozca como textos.
  *
- * shortcut: un booleano o un decimal anidado viaja como i64 (el registro de
- * tags sólo distingue texto/arreglo/mapa): el booleano queda 1/0 —igual que en
- * la casilla de un mapa literal— y el decimal se trunca. La impresión exacta
- * llega con el modelo de valores con tag (A6). El recorte es de espacios ASCII,
- * no el `trim()` Unicode de la VM. */
+ * El booleano se guarda con su tag (`FORJA_VALOR_BOOL`) para que `escribir` lo
+ * imprima como `verdadero` y `_toml_generar` como `true`.
+ *
+ * shortcut: un decimal o un booleano **dentro de un arreglo** viaja como i64 sin
+ * tag (las casillas de un arreglo no lo llevan): el decimal se trunca y el
+ * booleano queda 1/0. El recorte es de espacios ASCII, no el `trim()` Unicode
+ * de la VM. */
 
 static void forja_toml_recortar(const char **ini, const char **fin) {
     while (*ini < *fin && FORJA_ESPACIO((unsigned char)**ini)) (*ini)++;
@@ -4599,7 +4736,7 @@ static ForjaMapa *forja_toml_tabla(ForjaMapa *raiz, char *const *partes, int64_t
             p = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
         } else if (forja_tag_de((void *)(intptr_t)p->valor) != FORJA_T_MAPA) {
             p->valor = (int64_t)(intptr_t)forja_mapa_nuevo();
-            p->valor_texto = 0;
+            p->valor_tag = FORJA_VALOR_ESCALAR;
         }
         actual = (ForjaMapa *)(intptr_t)p->valor;
     }
@@ -4649,9 +4786,9 @@ static void forja_toml_trozos(const char *s, const char *fin, ForjaTomlTrozos *t
 }
 
 /* Valor a partir de `[s, fin)`: devuelve la casilla (i64) y si es un Texto. */
-static int64_t forja_toml_valor(const char *s, const char *fin, int64_t *es_texto) {
+static int64_t forja_toml_valor(const char *s, const char *fin, int64_t *tag) {
     if (s >= fin) forja_error("toml_invalido: valor vacío");
-    *es_texto = 1;
+    *tag = FORJA_VALOR_TEXTO;
     if (*s == '"' || *s == '\'') {
         char comilla = *s;
         if (fin - s < 2 || fin[-1] != comilla) forja_error("toml_invalido: texto sin comilla de cierre");
@@ -4700,17 +4837,17 @@ static int64_t forja_toml_valor(const char *s, const char *fin, int64_t *es_text
             forja_empujar(a, forja_toml_valor(ti, tf, &texto));
         }
         free(trozos.datos);
-        *es_texto = 0;
+        *tag = FORJA_VALOR_ESCALAR;
         return (int64_t)(intptr_t)a;
     }
     {
         int64_t n = (int64_t)(fin - s);
         if (n == 4 && memcmp(s, "true", 4) == 0) {
-            *es_texto = 0;
+            *tag = FORJA_VALOR_BOOL;
             return 1;
         }
         if (n == 5 && memcmp(s, "false", 5) == 0) {
-            *es_texto = 0;
+            *tag = FORJA_VALOR_BOOL;
             return 0;
         }
         /* Los `_` de agrupación (`1_000`) se quitan antes de parsear. */
@@ -4724,14 +4861,14 @@ static int64_t forja_toml_valor(const char *s, const char *fin, int64_t *es_text
         long long entero = strtoll(limpio, &resto, 10);
         if (resto != limpio && resto && *resto == '\0') {
             free(limpio);
-            *es_texto = 0;
+            *tag = FORJA_VALOR_ESCALAR;
             return (int64_t)entero;
         }
         resto = NULL;
         double decimal = strtod(limpio, &resto);
         if (resto != limpio && resto && *resto == '\0') {
             free(limpio);
-            *es_texto = 0;
+            *tag = FORJA_VALOR_ESCALAR;
             /* La casilla de un mapa es un i64: el decimal se trunca (ver el
              * `shortcut` de arriba). */
             return (int64_t)decimal;
@@ -4802,10 +4939,10 @@ void *forja_toml_parsear(const char *texto) {
         if (ci == cf) forja_toml_error(linea, "clave vacía");
         const char *vi = igual + 1, *vf = fin;
         forja_toml_recortar(&vi, &vf);
-        int64_t es_texto = 0;
-        int64_t valor = forja_toml_valor(vi, vf, &es_texto);
+        int64_t tag = FORJA_VALOR_ESCALAR;
+        int64_t valor = forja_toml_valor(vi, vf, &tag);
         forja_mapa_fijar_texto(forja_toml_tabla(raiz, tabla, n_tabla),
-                               forja_texto_rango(ci, cf), valor, es_texto);
+                               forja_texto_rango(ci, cf), valor, tag);
         if (!nl) break;
         p = nl + 1;
     }
@@ -4818,6 +4955,7 @@ void *forja_toml_parsear(const char *texto) {
 typedef struct {
     const char *clave;
     int64_t valor;
+    int64_t tag;
 } ForjaTomlPar;
 
 static int forja_toml_comparar(const void *a, const void *b) {
@@ -4827,8 +4965,13 @@ static int forja_toml_comparar(const void *a, const void *b) {
 }
 
 /* Valor TOML: los textos entre comillas (escapando `\` y `"`), los arreglos
- * entre corchetes y los escalares con su número. */
-static void forja_toml_texto_valor(ForjaTextoBuf *b, int64_t casilla) {
+ * entre corchetes, los booleanos como `true`/`false` y los escalares con su
+ * número. */
+static void forja_toml_texto_valor(ForjaTextoBuf *b, int64_t casilla, int64_t tag) {
+    if (tag == FORJA_VALOR_BOOL) {
+        forja_buf_texto(b, casilla ? "true" : "false");
+        return;
+    }
     void *p = (void *)(intptr_t)casilla;
     switch (forja_tag_de(p)) {
         case FORJA_T_TEXTO: {
@@ -4845,7 +4988,7 @@ static void forja_toml_texto_valor(ForjaTextoBuf *b, int64_t casilla) {
             forja_buf_agregar(b, "[", 1);
             for (int64_t i = 0; a && i < a->len; i++) {
                 if (i) forja_buf_agregar(b, ", ", 2);
-                forja_toml_texto_valor(b, a->datos[i]);
+                forja_toml_texto_valor(b, a->datos[i], FORJA_VALOR_ESCALAR);
             }
             forja_buf_agregar(b, "]", 1);
             return;
@@ -4876,7 +5019,7 @@ static void forja_toml_escribir_tabla(ForjaMapa *m, const char *prefijo, ForjaTe
             snprintf(clave, sizeof clave, "%lld", (long long)p->clave);
             nombre = clave;
         }
-        ForjaTomlPar par = {forja_dup(nombre), p->valor};
+        ForjaTomlPar par = {forja_dup(nombre), p->valor, p->valor_tag};
         if (forja_tag_de((void *)(intptr_t)p->valor) == FORJA_T_MAPA) {
             tablas[n_tab++] = par;
         } else {
@@ -4888,7 +5031,7 @@ static void forja_toml_escribir_tabla(ForjaMapa *m, const char *prefijo, ForjaTe
     for (int64_t i = 0; i < n_esc; i++) {
         forja_buf_texto(b, escalares[i].clave);
         forja_buf_agregar(b, " = ", 3);
-        forja_toml_texto_valor(b, escalares[i].valor);
+        forja_toml_texto_valor(b, escalares[i].valor, escalares[i].tag);
         forja_buf_agregar(b, "\n", 1);
     }
     for (int64_t i = 0; i < n_tab; i++) {
