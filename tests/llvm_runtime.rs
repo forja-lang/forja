@@ -356,6 +356,36 @@ fn crypto_pbkdf2_y_password_como_la_vm() {
     );
 }
 
+/* HMAC-SHA256 del RFC 4231 caso 6: la clave (0xaa × 131) no entra en el bloque
+ * de 64 bytes, así que se reduce a su SHA-256 antes. Sin esto, esa rama de
+ * `forja_hmac_sha256` no la ejercitaba ningún vector. */
+const DRIVER_HMAC_RFC4231_6: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    unsigned char clave[131];
+    memset(clave, 0xaa, sizeof clave);
+    const char *datos = "Test Using Larger Than Block-Size Key - Hash Key First";
+    unsigned char salida[32];
+    forja_hmac_sha256(clave, sizeof clave, (const unsigned char *)datos, strlen(datos), salida);
+    printf("%s\n", forja_hex_codificar_bytes(salida, sizeof salida));
+    return 0;
+}
+"#;
+
+#[test]
+fn crypto_hmac_con_clave_de_mas_de_64_bytes() {
+    let Some(salida) = compilar_incluyendo_runtime(DRIVER_HMAC_RFC4231_6) else {
+        return;
+    };
+    assert_eq!(
+        salida.replace("\r\n", "\n").trim_end(),
+        "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+    );
+}
+
 /* Compila un driver que hace `#include` del `runtime.c` real (una sola unidad de
  * traducción), no de una copia: así puede llamar a las funciones internas
  * (`static`) con bytes binarios, que un `Texto` no puede llevar porque termina
