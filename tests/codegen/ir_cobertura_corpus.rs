@@ -19,7 +19,22 @@
 /// fallaban (contenido dañado por un `forja fmt` viejo, `convertir(x, Tipo)`,
 /// `ref_mut`, matrices 2D, operadores de bits en la stdlib, el `…` de
 /// `900_storybook`…) están corregidos.
-const NO_COMPILAN: &[&str] = &["paralelo.fa"];
+/// Ejemplos que la ruta IR no puede emitir (la AST sí):
+///
+/// * `206_gui_contador.fa`: el callback escribe una global declarada en `main`,
+///   y el chequeo de tipos del IR no ve las globales de `main` desde otra
+///   función.
+/// * `305_feedback.fa`, `306_navegacion.fa`: usan `si` como elemento de los
+///   argumentos de una llamada (layout condicional), que el subconjunto IR
+///   rechaza explícitamente (`ir_emision_rechaza_fuera_del_subconjunto`).
+///
+/// Son ejemplos de GUI, que se compilan por el camino AST/CLI.
+const NO_COMPILAN: &[&str] = &[
+    "paralelo.fa",
+    "206_gui_contador.fa",
+    "305_feedback.fa",
+    "306_navegacion.fa",
+];
 
 /// Ejemplos que dependen de la stdlib de red con FFI de Unix: compilan en
 /// Linux, no en Windows/macOS.

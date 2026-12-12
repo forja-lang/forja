@@ -899,11 +899,40 @@ escribir(a_numero(partes[0]))
 59.97
 3.14159265358979323846
 0.1
-0.45600000000000000000
+0.456
 123
 456
 123
 "
+        );
+    }
+}
+
+#[test]
+fn resto_y_logicos_de_exacto_en_nativo() {
+    // `%` sobre Exacto devolvía error en la ruta LLVM (el programa caía a
+    // bytecode, donde el resto se desazucaraba con división real y daba 0).
+    // La VM trata cualquier Exacto (aunque sea 0.0) como verdadero: el
+    // lowering nativo devuelve `verdadero` para `y`/`o` sobre Exacto.
+    let fuente = r#"
+variable a: Exacto = 7.0
+variable b: Exacto = 2.0
+escribir(a % b)
+variable medio: Exacto = 7.5
+escribir(medio % b)
+variable negativo: Exacto = -7.5
+escribir(negativo % b)
+escribir(a % 4)
+escribir(4 % b)
+variable cero: Exacto = 0.0
+escribir(a y medio)
+escribir(cero o medio)
+escribir(cero y medio)
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(
+            salida,
+            "1.0\n1.5\n-1.5\n3.0\n0.0\nverdadero\nverdadero\nverdadero\n"
         );
     }
 }
@@ -1491,10 +1520,505 @@ funcion main() {
 main()
 "#;
     if let Some(salida) = ejecutar_nativo(fuente) {
-        assert_eq!(salida.replace("
+        assert_eq!(
+            salida.replace(
+                "
 ", "
-"), "Año: 2026
+"
+            ),
+            "Año: 2026
 Hola, ñandú
-");
+"
+        );
     }
+}
+
+#[test]
+fn division_exacta_en_nativo_como_la_vm() {
+    // La división nativa dejaba escala 20 fija y truncaba: `10.0 / 4.0` daba
+    // `2.50000000000000000000` en vez de `2.5`. Ahora redondea mitad afuera y
+    // recorta ceros hasta la escala del mayor, como la VM.
+    let fuente = r#"
+variable diez: Exacto = 10.0
+variable cuatro: Exacto = 4.0
+escribir(diez / cuatro)
+variable dos: Exacto = 2.0
+variable tres: Exacto = 3.0
+escribir(dos / tres)
+variable cero: Exacto = 0.0
+escribir(diez % cero)
+escribir((diez % cero) == 0.0)
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, "2.5\n0.66666666666666666667\nnulo\nfalso\n");
+    }
+}
+
+#[test]
+fn longitud_y_cortes_de_texto_por_caracter() {
+    // Los helpers nativos contaban bytes: `longitud("ñandú")` daba 6 en vez de
+    // 5 y los índices de `s[i]` partían la letra. La VM cuenta caracteres.
+    let fuente = r#"
+variable a = "ñandú"
+escribir(longitud(a))
+variable b = "😀"
+escribir(longitud(b))
+escribir(a[1])
+escribir(subcadena(a, 1, 3))
+escribir(indice_de(a, "ú"))
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, "5\n1\na\nand\n4\n");
+    }
+}
+
+#[test]
+fn cuando_corre_una_vez_si_la_condicion_es_verdadera() {
+    // `cuando` no estaba soportado en la ruta nativa (error). La VM lo ejecuta
+    // una sola vez, en la declaración, y las mutaciones del bloque se ven
+    // después; con la condición falsa no hace nada.
+    let fuente = r#"
+variable x = 5
+cuando (x > 0) {
+    escribir("positivo")
+    x = 7
+}
+escribir(x)
+cuando (x < 0) {
+    escribir("no debe salir")
+}
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, "positivo\n7\n");
+    }
+}
+
+#[test]
+fn esperar_con_decimal_duerme_segundos() {
+    // La VM: entero = milisegundos, decimal = segundos. El lowering truncaba el
+    // decimal a milisegundos, así que `esperar(0.3)` no esperaba nada.
+    let fuente = r#"
+variable t0 = _sistema_tiempo_ms()
+esperar(0.3)
+variable t1 = _sistema_tiempo_ms()
+escribir(a_texto(t1 - t0 >= 200))
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, "verdadero\n");
+    }
+}
+
+// ── `_json_stringificar` (`std/json`) y `_csv_parsear` (`std/csv`) ──────────
+
+/// Salida de la VM canónica con el mismo formato que [`ejecutar_nativo`] (una
+/// línea por `escribir`, con su `\n` final).
+fn salida_vm(fuente: &str) -> String {
+    let lineas = forja::ejecutar_vm(fuente).expect("VM");
+    let mut salida = lineas.join("\n");
+    if !salida.is_empty() {
+        salida.push('\n');
+    }
+    salida
+}
+
+/// `forja aot` y `forja ejecutar` tienen que imprimir exactamente lo mismo.
+fn assert_igual_que_la_vm(fuente: &str) {
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, salida_vm(fuente), "nativo vs VM");
+    }
+}
+
+#[test]
+fn json_stringificar_emite_el_ir_de_la_nativa() {
+    let ir = ir(r#"
+variable res = _json_stringificar({"a": 1})
+escribir(res[1])
+"#);
+    assert!(ir.contains("call ptr @forja_json_stringificar"), "{ir}");
+}
+
+#[test]
+fn json_stringificar_igual_que_la_vm() {
+    // Mismos casos que `json_stringificar_valor` de `forja-native`: enteros,
+    // textos (con escape), booleanos, nulo, decimales, arreglos y mapas.
+    let fuente = r#"
+escribir(_json_stringificar(42)[1])
+escribir(_json_stringificar("Hola \"mundo\"\n\tfin")[1])
+escribir(_json_stringificar(verdadero)[1])
+escribir(_json_stringificar(falso)[1])
+escribir(_json_stringificar(nulo)[1])
+escribir(_json_stringificar(1.5)[1])
+escribir(_json_stringificar(["dos", "tres"])[1])
+escribir(_json_stringificar([1, 2, 3])[1])
+escribir(_json_stringificar({"solo": "texto"})[1])
+escribir(_json_stringificar({"n": 7})[1])
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+#[test]
+fn csv_parsear_emite_el_ir_de_la_nativa() {
+    let ir = ir(r#"
+variable filas = _csv_parsear("a,b\nc,d\n")
+escribir(longitud(filas))
+"#);
+    assert!(ir.contains("call ptr @forja_csv_parsear"), "{ir}");
+}
+
+#[test]
+fn csv_parsear_igual_que_la_vm() {
+    // `lines()` de Rust: sin la fila vacía del `\n` final, con el `\r`
+    // recortado, y cada campo con `trim()`. Un texto vacío no da filas.
+    let fuente = r#"
+variable filas = _csv_parsear("nombre,edad\nana,30\nluis,25\n")
+escribir(longitud(filas))
+variable i = 0
+mientras (i < longitud(filas)) {
+    escribir(unir_elementos(filas[i], " | "))
+    i = i + 1
+}
+variable crudas = _csv_parsear("a , b\r\n\nc")
+escribir(longitud(crudas))
+escribir(unir_elementos(crudas[0], "-"))
+escribir(longitud(crudas[1]))
+escribir(unir_elementos(crudas[2], "-"))
+escribir(longitud(_csv_parsear("")))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// Fragmento de `ejemplos/stdlib/701_csv.fa`: la sección de `csv.parsear`. El
+/// ejemplo completo no compila nativo todavía porque `std/csv` también usa
+/// `_csv_parsear_con_cabeceras` y `_csv_generar*`, que no tienen equivalente en
+/// `runtime.c`.
+#[test]
+fn csv_parsear_como_el_ejemplo_701() {
+    let fuente = r#"
+variable crudo = _csv_parsear("nombre,edad\nana,30\nluis,25\n")
+escribir("Filas: " + longitud(crudo))
+variable i = 0
+mientras (i < longitud(crudo)) {
+    escribir("  " + unir_elementos(crudo[i], " | "))
+    i = i + 1
+}
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// Mapa que `std/sesion` serializa en `_guardar_en_redis` (lo que usa
+/// `ejemplos/stdlib/737_sesion.fa`). El orden de claves de un mapa no está
+/// definido (la VM usa un `HashMap`), así que se comparan las claves presentes.
+#[test]
+fn json_stringificar_el_mapa_de_sesion() {
+    let fuente = r#"
+variable texto = _json_stringificar({
+    "id": "abc",
+    "datos": "x",
+    "creada_ms": 10,
+    "expira_ms": 20
+})[1]
+variable todo = verdadero
+todo = todo && contiene(texto, "\"id\":\"abc\"")
+todo = todo && contiene(texto, "\"datos\":\"x\"")
+todo = todo && contiene(texto, "\"creada_ms\":10")
+todo = todo && contiene(texto, "\"expira_ms\":20")
+todo = todo && longitud(texto) > 40
+si (todo) {
+    escribir("ok")
+} sino {
+    escribir(texto)
+}
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+// ── `std/toml`, `std/xhb` y `std/compartido` ───────────────────────────────
+
+const TOPE_BINARIO: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Raíz del repo: donde viven `library/` (la stdlib) y `ejemplos/`.
+fn raiz_repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Compila un fuente **con los `importar` resueltos** por la misma ruta que
+/// `forja aot` (`compilar_a_llvm_desde` + clang + `runtime.c`) y devuelve el
+/// ejecutable. `None` si no hay clang. No hay fallback a bytecode: si falta una
+/// primitiva nativa, `compilar_a_llvm_desde` devuelve `Err` y el test falla, así
+/// que un verde prueba que el programa bajó a nativo de verdad.
+fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
+    if !hay_clang() {
+        return None;
+    }
+    let marca = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let directorio = std::env::temp_dir().join(format!(
+        "forja_llvm_{nombre}_{}_{marca}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directorio).expect("dir temporal");
+    let ll = directorio.join("main.ll");
+    let rt = directorio.join("forja_rt.c");
+    let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
+    let ir = forja::compilar_a_llvm_desde(fuente, &raiz_repo())
+        .unwrap_or_else(|e| panic!("LLVM ({nombre}): {e:?}"));
+    std::fs::write(&ll, ir).expect("escribir .ll");
+    std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
+    let compilacion = Command::new("clang")
+        .args(["-O1", "-w"])
+        .arg("-o")
+        .arg(&exe)
+        .arg(&ll)
+        .arg(&rt)
+        .output()
+        .expect("clang");
+    assert!(
+        compilacion.status.success(),
+        "clang falló:\n{}",
+        String::from_utf8_lossy(&compilacion.stderr)
+    );
+    Some(exe)
+}
+
+/// Corre un ejecutable con tope de tiempo y devuelve `(código, salida)`. La
+/// salida va a un archivo (un pipe lleno colgaría al hijo) y se normaliza el
+/// `\r\n` que agrega stdout en Windows, como [`ejecutar_nativo_con_codigo`].
+fn correr_con_tope(exe: &std::path::Path) -> (i32, String) {
+    let registro = exe.with_extension("salida");
+    let archivo = std::fs::File::create(&registro).expect("log de salida");
+    let mut hijo = Command::new(exe)
+        .stdout(std::process::Stdio::from(
+            archivo.try_clone().expect("clonar log"),
+        ))
+        .stderr(std::process::Stdio::from(archivo))
+        .spawn()
+        .expect("ejecutar");
+    let limite = std::time::Instant::now() + TOPE_BINARIO;
+    let codigo = loop {
+        match hijo.try_wait().expect("estado del hijo") {
+            Some(estado) => break estado.code().unwrap_or(-1),
+            None if std::time::Instant::now() >= limite => {
+                let _ = hijo.kill();
+                panic!("el binario no terminó en {TOPE_BINARIO:?}");
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
+    let crudo = std::fs::read(&registro).expect("leer log de salida");
+    (
+        codigo,
+        String::from_utf8_lossy(&crudo).replace("\r\n", "\n"),
+    )
+}
+
+/// `forja aot` de un fuente: compila, corre (con tope) y limpia el temporal.
+fn salida_nativa_desde(fuente: &str, nombre: &str) -> Option<String> {
+    let exe = compilar_nativo_desde(fuente, nombre)?;
+    let (codigo, salida) = correr_con_tope(&exe);
+    if let Some(directorio) = exe.parent() {
+        let _ = std::fs::remove_dir_all(directorio);
+    }
+    assert_eq!(codigo, 0, "el binario salió con {codigo}: {salida}");
+    Some(salida)
+}
+
+/// `forja ejecutar` (la VM) con el mismo formato que [`salida_nativa_desde`].
+fn salida_vm_desde(fuente: &str) -> String {
+    let lineas = forja::ejecutar_desde(fuente, &raiz_repo()).expect("VM");
+    let mut salida = lineas.join("\n");
+    if !salida.is_empty() {
+        salida.push('\n');
+    }
+    salida
+}
+
+/// `forja aot` vs `forja ejecutar` de un ejemplo entero (imports incluidos).
+fn assert_ejemplo_igual_que_la_vm(ruta: &str) {
+    let fuente = std::fs::read_to_string(raiz_repo().join(ruta)).expect("leer ejemplo");
+    let Some(nativo) = salida_nativa_desde(&fuente, "ejemplo") else {
+        return;
+    };
+    assert_eq!(nativo, salida_vm_desde(&fuente), "{ruta}: nativo vs VM");
+}
+
+/// Fragmento del ejemplo XHB: parseo + serialización (ida y vuelta).
+const XHB_FUENTE: &str = r#"
+variable xml = "<?xml version=\"1.0\"?>\n<homebank v=\"1.3\" d=\"050204\">\n<properties title=\"Casa\" curr=\"1\"/>\n<cur key=\"1\" iso=\"ARS\" name=\"Peso\" symb=\"$\"/>\n<account key=\"1\" pos=\"1\" curr=\"1\" name=\"Caja\"/>\n<pay key=\"2\" name=\"Ana\"/>\n<cat key=\"3\" flags=\"1\" name=\"Comida\"/>\n<tag key=\"4\" name=\"hogar\"/>\n<ope date=\"737000\" amount=\"-12.5\" account=\"1\" wording=\"Compra\"/>\n</homebank>\n"
+variable doc = _xhb_parsear(xml)
+escribir("version = " + doc["versiones"]["file"])
+escribir("fecha   = " + doc["versiones"]["date"])
+escribir("titulo  = " + doc["properties"]["title"])
+escribir("moneda  = " + doc["currencies"][0]["name"])
+escribir("cuenta  = " + doc["accounts"][0]["name"])
+escribir("pago    = " + doc["payees"][0]["name"])
+escribir("cat     = " + doc["categories"][0]["name"])
+escribir("tag     = " + doc["tags"][0]["name"])
+escribir("concepto= " + doc["operations"][0]["wording"])
+escribir("monto   = " + doc["operations"][0]["amount"])
+variable vuelta = _xhb_serializar(doc)
+escribir(vuelta)
+escribir("ida y vuelta = " + a_texto(vuelta == xml))
+"#;
+
+#[test]
+fn mapa_de_una_nativa_se_indexa_por_el_registro_de_tags() {
+    // El payload de un `Ok` es un slot sin tipo: `datos["clave"]` (y un índice
+    // anidado) se resuelve en el runtime por el registro de tags, como la VM.
+    // Antes el slot se leía como `%ForjaArreglo` y un mapa reventaba al
+    // desreferenciar; `tipo` y `longitud` también salen del registro.
+    let fuente = r#"
+funcion dame() {
+    retornar Ok({"nombre": "forja", "arr": ["x", "y"], "sub": {"k": "v"}})
+}
+coincidir (dame()) {
+    caso Ok(datos) -> {
+        escribir("nombre = " + datos["nombre"])
+        escribir("arr0   = " + datos["arr"][0])
+        escribir("sub    = " + datos["sub"]["k"])
+        escribir("long   = " + a_texto(longitud(datos)))
+        escribir("tipo   = " + tipo(datos))
+    }
+    caso Error(e) -> escribir("error")
+}
+"#;
+    if let Some(nativo) = salida_nativa_desde(fuente, "mapa_tag") {
+        assert_eq!(nativo, salida_vm_desde(fuente));
+    }
+}
+
+#[test]
+fn toml_emite_el_ir_de_las_nativas() {
+    let ir = ir(r#"
+variable tabla = _toml_parsear("a = 1")
+escribir(_toml_generar(tabla))
+"#);
+    assert!(ir.contains("call ptr @forja_toml_parsear"), "{ir}");
+    assert!(ir.contains("call ptr @forja_toml_generar"), "{ir}");
+}
+
+#[test]
+fn toml_parsear_y_generar_igual_que_la_vm() {
+    // Tablas anidadas (`[autor]`), arreglos y el orden alfabético de claves que
+    // usa `_toml_generar`.
+    let fuente = r#"
+variable tabla = _toml_parsear("nombre = \"forja\"\nversion = 3\ntags = [\"a\", \"b\"]\n[autor]\nnombre = \"ana\"\n")
+escribir("nombre  = " + tabla["nombre"])
+escribir("version = " + tabla["version"])
+escribir("tag[1]  = " + tabla["tags"][1])
+escribir("autor   = " + tabla["autor"]["nombre"])
+escribir(_toml_generar({"nombre": "forja", "version": 4, "autor": {"nombre": "ana"}}))
+"#;
+    if let Some(nativo) = salida_nativa_desde(fuente, "toml") {
+        assert_eq!(nativo, salida_vm_desde(fuente));
+    }
+}
+
+#[test]
+fn toml_ejemplo_702_igual_que_la_vm_salvo_el_booleano_anidado() {
+    // `activo = true` sale del mapa como el i64 1 —igual que la casilla de un
+    // mapa literal— porque el registro de tags del runtime no distingue
+    // booleano (A6, ver el `shortcut` de `forja_toml_parsear`): la VM imprime
+    // `verdadero` y el nativo `1`. El resto del ejemplo (roundtrip incluido)
+    // coincide.
+    let fuente = std::fs::read_to_string(raiz_repo().join("ejemplos/stdlib/702_toml.fa"))
+        .expect("leer ejemplo");
+    let Some(nativo) = salida_nativa_desde(&fuente, "702") else {
+        return;
+    };
+    let vm = salida_vm_desde(&fuente);
+    let obtenidas: Vec<&str> = nativo.lines().collect();
+    let esperadas: Vec<&str> = vm.lines().collect();
+    assert_eq!(
+        obtenidas.len(),
+        esperadas.len(),
+        "nativo:\n{nativo}\nVM:\n{vm}"
+    );
+    for (obtenida, esperada) in obtenidas.iter().zip(esperadas.iter()) {
+        if *esperada == "activo  = verdadero" {
+            assert_eq!(*obtenida, "activo  = 1", "nativo:\n{nativo}\nVM:\n{vm}");
+        } else {
+            assert_eq!(obtenida, esperada, "nativo:\n{nativo}\nVM:\n{vm}");
+        }
+    }
+}
+
+#[test]
+fn xhb_emite_el_ir_de_las_nativas() {
+    let ir = ir(r#"
+variable doc = _xhb_parsear("<homebank/>")
+escribir(_xhb_serializar(doc))
+"#);
+    assert!(ir.contains("call ptr @forja_xhb_parsear"), "{ir}");
+    assert!(ir.contains("call ptr @forja_xhb_serializar"), "{ir}");
+}
+
+#[test]
+fn xhb_ejemplo_igual_que_la_vm() {
+    // `ejemplos/otros/ejemplo_xhb.fa`: parseo y serialización de un XML en el
+    // propio fuente, byte por byte.
+    assert_ejemplo_igual_que_la_vm("ejemplos/otros/ejemplo_xhb.fa");
+}
+
+#[test]
+fn xhb_parsear_y_serializar_igual_que_la_vm() {
+    // Lo que hace `ejemplos/otros/ejemplo_xhb_dinamico.fa` sin el archivo en
+    // disco (ese ejemplo no compila nativo: llama `obtener("ARCHIVO_XHB")`, que
+    // es el `obtener(arreglo, indice)` de la VM, con un solo argumento, y la
+    // ruta nativa todavía no implementa ese builtin).
+    if let Some(nativo) = salida_nativa_desde(XHB_FUENTE, "xhb") {
+        assert_eq!(nativo, salida_vm_desde(XHB_FUENTE));
+    }
+}
+
+#[test]
+fn xhb_a_json_igual_que_la_vm() {
+    // Lo que hace `ejemplos/otros/ejemplo_xhb_a_json.fa`. El JSON no se compara
+    // carácter a carácter: el orden de las claves de un mapa es el de su tabla
+    // hash (aleatorio por proceso en la VM), así que se fija el largo del texto
+    // y que estén todas las claves y valores.
+    let fuente = r#"
+variable xml = "<?xml version=\"1.0\"?>\n<homebank v=\"1.3\" d=\"050204\">\n<properties title=\"Casa\" curr=\"1\"/>\n<cur key=\"1\" iso=\"ARS\" name=\"Peso\" symb=\"$\"/>\n<account key=\"1\" pos=\"1\" curr=\"1\" name=\"Caja\"/>\n<pay key=\"2\" name=\"Ana\"/>\n<ope date=\"737000\" amount=\"-12.5\" account=\"1\" wording=\"Compra\"/>\n</homebank>\n"
+variable doc = _xhb_parsear(xml)
+variable texto = _json_stringificar(doc)[1]
+escribir("largo = " + longitud(texto))
+variable todo = verdadero
+todo = todo && contiene(texto, "\"versiones\"")
+todo = todo && contiene(texto, "\"file\":\"1.3\"")
+todo = todo && contiene(texto, "\"properties\"")
+todo = todo && contiene(texto, "\"title\":\"Casa\"")
+todo = todo && contiene(texto, "\"currencies\"")
+todo = todo && contiene(texto, "\"iso\":\"ARS\"")
+todo = todo && contiene(texto, "\"accounts\"")
+todo = todo && contiene(texto, "\"name\":\"Caja\"")
+todo = todo && contiene(texto, "\"operations\"")
+todo = todo && contiene(texto, "\"wording\":\"Compra\"")
+todo = todo && contiene(texto, "\"amount\":\"-12.5\"")
+si (todo) { escribir("json ok") } sino { escribir("json inesperado") }
+"#;
+    if let Some(nativo) = salida_nativa_desde(fuente, "xhb_json") {
+        assert_eq!(nativo, salida_vm_desde(fuente));
+    }
+}
+
+#[test]
+fn compartido_emite_el_ir_de_las_nativas() {
+    let ir = ir(r#"
+variable celda = _compartido_nuevo(0)
+_compartido_sumar(celda, 2)
+_compartido_fijar(celda, 5)
+escribir(a_texto(_compartido_obtener(celda)))
+"#);
+    assert!(ir.contains("call i64 @forja_compartido_nuevo"), "{ir}");
+    assert!(ir.contains("call i64 @forja_compartido_sumar"), "{ir}");
+    assert!(ir.contains("call i64 @forja_compartido_fijar"), "{ir}");
+    assert!(ir.contains("call i64 @forja_compartido_obtener"), "{ir}");
+}
+
+#[test]
+fn compartido_ejemplo_713_igual_que_la_vm() {
+    // Cuatro hilos suman sobre la misma celda y el resultado es 4000 (el mutex
+    // del runtime, no una copia por VM).
+    assert_ejemplo_igual_que_la_vm("ejemplos/stdlib/713_compartido.fa");
 }

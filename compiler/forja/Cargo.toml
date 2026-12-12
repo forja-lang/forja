@@ -1,7 +1,7 @@
 [package]
 build = "../../build.rs"
 name = "forja"
-version = "0.11.0"
+version.workspace = true
 edition = "2021"
 description = "Forja (fa) - Lenguaje de programación educativo en español"
 authors = ["forja-lang"]
@@ -322,3 +322,11 @@ path = "../../tests/uops_comprehensive_tests.rs"
 [[test]]
 name = "backends_ir"
 path = "../../tests/backends_ir.rs"
+
+[[test]]
+name = "sandbox_nativos"
+path = "../../tests/sandbox_nativos.rs"
+
+[[test]]
+name = "hilos_capturas"
+path = "../../tests/hilos_capturas.rs"

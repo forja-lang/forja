@@ -71,6 +71,8 @@ fn registro_remoto_publica_descarga_y_extraer() {
         "FORJA_AUTHOR_KEY",
         "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
     );
+    // Las claves públicas confiables (TOFU) tampoco van a la carpeta del usuario.
+    std::env::set_var("FORJA_KEYS_DIR", raiz.join("claves-confiables"));
 
     let datos = forja::registro::empaquetar(&proyecto, "demo", "1.0.0").unwrap();
 
@@ -140,6 +142,7 @@ fn registro_remoto_publica_descarga_y_extraer() {
     std::env::remove_var("FORJA_REGISTRY_URL");
     std::env::remove_var("FORJA_REGISTRY_TOKEN");
     std::env::remove_var("FORJA_AUTHOR_KEY");
+    std::env::remove_var("FORJA_KEYS_DIR");
     let _ = std::fs::remove_dir_all(&raiz);
 }
 

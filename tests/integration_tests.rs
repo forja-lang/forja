@@ -222,6 +222,24 @@ fn test_texto_longitud() {
     assert_eq!(salida, vec!["4"]);
 }
 
+/// `longitud` contaba bytes; el resto de las operaciones de texto cuenta
+/// caracteres (subcadena, caracter_en, indice_de, invertir).
+#[test]
+fn test_texto_longitud_cuenta_caracteres() {
+    let salida =
+        ejecutar("variable t = \"ñandú\"\nescribir(longitud(t))\nescribir(t.longitud())").unwrap();
+    assert_eq!(salida, vec!["5", "5"]);
+}
+
+#[test]
+fn test_texto_longitud_y_subcadena_usan_caracteres() {
+    let salida = ejecutar(
+        "variable t = \"ñandú\"\nescribir(subcadena(t, longitud(t) - 2, 2))\nescribir(caracter_en(t, longitud(t) - 1))",
+    )
+    .unwrap();
+    assert_eq!(salida, vec!["dú", "ú"]);
+}
+
 #[test]
 fn test_texto_to_mayusculas() {
     let salida = ejecutar("escribir(\"hola\".a_mayusculas())").unwrap();
@@ -386,6 +404,31 @@ fn test_mapa_obtener_edad() {
     assert_eq!(salida, vec!["20"]);
 }
 
+/// `m["k"](args)`: el parser descartaba el callee y fabricaba una llamada a
+/// una función inexistente (`anon`).
+#[test]
+fn test_llamada_a_valor_guardado_en_mapa() {
+    let salida = ejecutar(
+        "variable m = {\"doble\": func(x) { retornar x * 2 }}\n\
+         escribir(m[\"doble\"](21))",
+    )
+    .unwrap();
+    assert_eq!(salida, vec!["42"]);
+}
+
+/// La sentencia `m["k"](args)` se descartaba en silencio: los paréntesis
+/// quedaban sin consumir.
+#[test]
+fn test_llamada_a_valor_en_mapa_como_sentencia() {
+    let salida = ejecutar(
+        "variable m = {\"decir\": func(s) { escribir(s) }}\n\
+         m[\"decir\"](\"hola\")\n\
+         escribir(\"fin\")",
+    )
+    .unwrap();
+    assert_eq!(salida, vec!["hola", "fin"]);
+}
+
 // ============================================================
 // Formatter Integration Tests
 // ============================================================
@@ -426,6 +469,14 @@ fn assert_format_roundtrip(fuente: &str) {
 #[test]
 fn test_fmt_simple_var_and_arith() {
     assert_format_roundtrip("variable x = 5\nconstante y = x * 2 + 10\nescribir(y)\n");
+}
+
+/// `m["k"](args)` tiene que sobrevivir al formateo (round-trip).
+#[test]
+fn test_fmt_llamada_a_valor_guardado() {
+    assert_format_roundtrip(
+        "variable m = {\"k\": func(x) { retornar x }}\nescribir(m[\"k\"](1))\n",
+    );
 }
 
 #[test]
@@ -504,6 +555,24 @@ escribir(mac_valida)
     let raiz_directorio = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let salida = forja::ejecutar_con_opciones_desde(codigo, raiz_directorio, true, None).unwrap();
     assert_eq!(salida, vec!["verdadero", "verdadero", "verdadero"]);
+}
+
+#[test]
+fn test_doh_resolver_devuelve_error_en_vez_de_abortar() {
+    // `_net_doh_query` devuelve error a propósito (no hay cliente DoH);
+    // `doh_resolver` tiene que convertirlo en Error, no dejar que aborte.
+    let codigo = r#"
+importar std/red
+
+variable r = doh_resolver("example.com", "https://cloudflare-dns.com/dns-query")
+coincidir (r) {
+    caso Ok(ips) -> escribir("ok")
+    caso Error(mensaje) -> escribir(mensaje)
+}
+"#;
+    let raiz_directorio = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let salida = forja::ejecutar_con_opciones_desde(codigo, raiz_directorio, true, None).unwrap();
+    assert_eq!(salida, vec!["DoH no implementado"]);
 }
 
 #[test]

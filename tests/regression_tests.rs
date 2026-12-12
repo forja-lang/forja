@@ -187,3 +187,41 @@ l.probar()
     let salida = forja::ejecutar_desde(fuente, raiz).expect("el programa debe ejecutar");
     assert_eq!(salida.join("\n"), "7");
 }
+
+/// `tiempo` es una soft keyword (rama de timeout en `seleccionar`). Como el
+/// parser la acepta como identificador, `es_inicio_expresion` tiene que
+/// aceptarla también: antes `retornar tiempo` se partía en `retornar` + una
+/// sentencia suelta y la función devolvía nulo (y el formateador lo escribía
+/// así, corrompiendo los ejemplos).
+#[test]
+fn retornar_una_soft_keyword_usada_como_variable() {
+    let fuente = r#"
+funcion f() {
+    variable tiempo = 41
+    retornar tiempo + 1
+}
+escribir(f())
+"#;
+    let raiz = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let salida = forja::ejecutar_desde(fuente, raiz).expect("el programa debe ejecutar");
+    assert_eq!(salida.join("\n"), "42");
+}
+
+/// Mismo caso dentro de un método: `retornar unir` / `retornar enviar` son
+/// soft keywords y también tienen que valer como valor de retorno.
+#[test]
+fn metodos_retornan_soft_keywords() {
+    let fuente = r#"
+clase Caja {
+    funcion dame() {
+        variable unir = 5
+        retornar unir
+    }
+}
+variable c = nuevo Caja()
+escribir(c.dame())
+"#;
+    let raiz = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let salida = forja::ejecutar_desde(fuente, raiz).expect("el programa debe ejecutar");
+    assert_eq!(salida.join("\n"), "5");
+}

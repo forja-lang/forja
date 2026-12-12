@@ -22,6 +22,8 @@ fn ejecutar(bytecode: Vec<Opcode>) -> Vec<String> {
 /// Programas dentro del subconjunto IR.
 const SOPORTADOS: &[(&str, &str)] = &[
     ("hola", "escribir(42)"),
+    // `escribir_linea` no es nativa: el IR la emite como `escribir` (Imprimir).
+    ("escribir_linea", "escribir_linea(\"linea\")"),
     ("aritmetica", "variable a = 10\nvariable b = 3\nescribir(a + b)"),
     (
         "modulo",

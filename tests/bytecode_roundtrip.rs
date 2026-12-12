@@ -99,6 +99,9 @@ variable a = 1.5
 variable b = 2.25
 variable c = a * b + a / 2.0
 escribir(a_texto(c))
+variable x: Exacto = 7.5
+variable y: Exacto = 2.0
+escribir(x % y)
 "#,
         &raiz(),
     );
