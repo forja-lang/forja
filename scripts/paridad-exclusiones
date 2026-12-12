@@ -18,9 +18,6 @@ ejemplos/ffi/185_ffi_matematicas.fa             la VM trunca la serie (`log(10) 
 ejemplos/async_await/canales.fa                 la VM no termina (cuelga); la ruta nativa sí
 ejemplos/gui/900_storybook.fa               ejemplo GUI: la VM imprime el log de estado (`⚡ [GUI State]`),
                                                 el AOT nativo no tiene runtime GUI
-ejemplos/algoritmos/211_colecciones.fa          `encontrar()` devuelve `nulo` sobre una casilla Entero: falta el
-                                                encajado de escalares (handoff7 §3), el nulo se pierde como 0
-                                                (`...español.nulo`); el nativo da el texto bien envuelto
 ejemplos/juegos/153_ahorcado.fa                 elige la palabra con `tiempo_actual()`: distinta por definición
                                                 (coincidió una vez por casualidad)
 ejemplos/async_await/basico.fa                  `retornar` suelto (sin valor) devuelve `nulo` en la VM y 0 en el
@@ -34,10 +31,6 @@ ejemplos/concurrencia/129_hilo_retorno.fa       orden de los mensajes de los hil
 ejemplos/concurrencia/130_hilo_productor_consumidor.fa  idem 129: intercalado de productores y consumidores
 ejemplos/patrones/173_observador.fa             idem 129: las notificaciones de los observadores salen en otro
                                                 orden y con otro intercalado
-ejemplos/gui/201_login_gui.fa                   `leer()` en EOF: la VM imprime `nulo` y el nativo `0`
-                                                (encajado de escalares, plan §9)
-ejemplos/avanzado/109_generico_opcion.fa         un campo sin tipo (`valor`) guarda un texto y el nativo lo convierte
-                                                a entero (encajado de escalares, plan §9 bloqueado)
 ejemplos/juegos/159_generador_contraseñas.fa     la contraseña se arma con `tiempo_actual()`: distinta por
                                                 definición (como 153_ahorcado)
 ejemplos/concurrencia/128_hilo_multiple.fa       idem 129: el orden en que el main recibe los mensajes de los
@@ -56,6 +49,3 @@ ejemplos/stdlib/716_log.fa  marca de tiempo (ms desde epoch) en cada línea: el 
 ejemplos/stdlib/717_temporizador.fa  mide milisegundos con `dormir`/`medir`: 10 vs 18 ms entre corridas
 ejemplos/stdlib/718_aleatorio.fa  valores aleatorios por definición (semilla distinta en cada arranque)
 ejemplos/stdlib/736_perfilado.fa  el resumen lo arma `std/perfilado` sobre un mapa y `escribir` de mapas en nativo es A4 (imprime el objeto sin formato): diferencia real, trackeada como A4
-ejemplos/stdlib/702_toml.fa  `activo = true` sale del mapa como el i64 1 (el registro de tags
-                                                del runtime nativo no distingue booleano: A6); la VM
-                                                imprime `verdadero` y el resto del ejemplo coincide

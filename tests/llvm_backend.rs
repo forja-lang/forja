@@ -1991,12 +1991,50 @@ escribir(_toml_generar({"nombre": "forja", "version": 4, "autor": {"nombre": "an
 }
 
 #[test]
-fn toml_ejemplo_702_igual_que_la_vm_salvo_el_booleano_anidado() {
-    // `activo = true` sale del mapa como el i64 1 —igual que la casilla de un
-    // mapa literal— porque el registro de tags del runtime no distingue
-    // booleano (A6, ver el `shortcut` de `forja_toml_parsear`): la VM imprime
-    // `verdadero` y el nativo `1`. El resto del ejemplo (roundtrip incluido)
-    // coincide.
+fn a6_escalares_en_mapas_y_arreglos_igual_que_la_vm() {
+    // A6: la casilla de un mapa/arreglo guarda un tag (texto, nulo, booleano,
+    // decimal) porque el i64 no lo dice. Antes, `verdadero` salía como 1 y
+    // `1.5` como los bits del double.
+    let fuente = "variable m = {\"b\": verdadero, \"d\": 1.5, \"n\": nulo, \"t\": \"x\", \"i\": 7}\n\
+                  escribir(m)\n\
+                  escribir(a_texto(m))\n\
+                  variable a = [verdadero, 1.5, nulo, 3]\n\
+                  escribir(a)\n\
+                  escribir(a_texto(a))\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
+fn a6_arreglo_marcado_texto_con_enteros_no_revienta() {
+    // `std/aleatorio.mezclar` arma el resultado con `empujar` sobre `res = []` y
+    // la inferencia marcaba el arreglo «de textos»: con el tag TEXTO sobre un
+    // entero se hacía `strlen(4)` y el binario caía con SIGSEGV. El runtime
+    // ahora cree al registro de textos, no al tag.
+    let fuente = "importar \"std/aleatorio\"\naleatorio.semilla(1234)\nescribir(a_texto(aleatorio.mezclar([1, 2, 3, 4, 5])))\n";
+    let Some(salida) = salida_nativa_desde(fuente, "a6_texto") else {
+        return;
+    };
+    let linea = salida.trim();
+    assert!(
+        linea.starts_with('[') && linea.ends_with(']'),
+        "salida inesperada: {linea}"
+    );
+    let elementos: Vec<i64> = linea[1..linea.len() - 1]
+        .split(',')
+        .map(|p| p.trim().parse().expect("elemento entero"))
+        .collect();
+    assert_eq!(elementos.len(), 5, "{linea}");
+}
+
+#[test]
+fn toml_ejemplo_702_igual_que_la_vm() {
+    // Antes `activo = true` salía del mapa como el i64 1 (el registro de tags no
+    // distinguía booleano). Con el tag por casilla de A6 el ejemplo coincide
+    // entero, `verdadero` incluido; este test fija la paridad completa.
     let fuente = std::fs::read_to_string(raiz_repo().join("ejemplos/stdlib/702_toml.fa"))
         .expect("leer ejemplo");
     let Some(nativo) = salida_nativa_desde(&fuente, "702") else {
@@ -2011,11 +2049,7 @@ fn toml_ejemplo_702_igual_que_la_vm_salvo_el_booleano_anidado() {
         "nativo:\n{nativo}\nVM:\n{vm}"
     );
     for (obtenida, esperada) in obtenidas.iter().zip(esperadas.iter()) {
-        if *esperada == "activo  = verdadero" {
-            assert_eq!(*obtenida, "activo  = 1", "nativo:\n{nativo}\nVM:\n{vm}");
-        } else {
-            assert_eq!(obtenida, esperada, "nativo:\n{nativo}\nVM:\n{vm}");
-        }
+        assert_eq!(obtenida, esperada, "nativo:\n{nativo}\nVM:\n{vm}");
     }
 }
 
