@@ -7,12 +7,14 @@ Estructura del tap de Homebrew de Forja, la que se publica en el repositorio
 
 | Cuándo | Comando |
 |---|---|
-| Durante un bump (la release todavía no existe) | `scripts/update-homebrew.sh <version> --sin-hashes` |
 | Después de publicar el release | `scripts/update-homebrew.sh` |
 
-`scripts/bump-version.sh` ya corre el primero: la versión de la fórmula sigue
-a `compiler/forja/Cargo.toml` sin intervención manual, pero los `sha256` quedan
-como placeholder y `brew install` falla hasta que se corre el segundo.
+La versión no se copia a mano: `scripts/update-homebrew.sh` la lee de la
+fuente única del repo (`[workspace.package] version`, ver
+`scripts/version.sh`). Por eso `scripts/bump-version.sh` ya no regenera la
+fórmula: el scaffold queda en la versión del último release generado hasta
+que se vuelve a correr el script después de publicar, que es cuando además se
+pueden rellenar los `sha256` reales (con placeholders `brew install` falla).
 
 ## Publicación
 

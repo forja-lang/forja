@@ -124,12 +124,12 @@ if [ -n "$ONLY_TARGET" ]; then
     TARGETS=("$ONLY_TARGET")
 fi
 
-# Si no se pasa versión como argumento, la lee automáticamente del crate principal
-# (Cargo.toml raíz es un workspace virtual: no tiene `version`).
+# Si no se pasa versión como argumento, la lee de la fuente única
+# (`[workspace.package] version`, ver scripts/version.sh).
 if [ -z "$VERSION" ]; then
-    VERSION=$(awk -F'"' '/^version = /{print $2; exit}' "$PROJECT_DIR/compiler/forja/Cargo.toml")
+    VERSION=$(bash "$PROJECT_DIR/scripts/version.sh")
     if [ -z "$VERSION" ]; then
-        echo "❌ Error: No se pudo detectar versión desde compiler/forja/Cargo.toml"
+        echo "❌ Error: No se pudo detectar la versión con scripts/version.sh"
         echo "   Especificala manualmente: $0 <version>"
         exit 1
     fi

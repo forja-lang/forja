@@ -7,7 +7,8 @@
 #   scripts/update-homebrew.sh [version] [--sums <archivo-o-url>] [--repo owner/repo]
 #   scripts/update-homebrew.sh [version] --sin-hashes
 #
-# Si no se indica versión, se toma de compiler/forja/Cargo.toml. Si no se pasa
+# Si no se indica versión, se toma de la fuente única (`[workspace.package]
+# version`, vía scripts/version.sh). Si no se pasa
 # --sums, se descarga el SHA256SUMS de la release v<version> en GitHub.
 #
 # --sin-hashes: escribe la fórmula con la versión nueva y deja los `sha256`
@@ -45,8 +46,8 @@ done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [ -z "$VERSION" ]; then
-    # Cargo.toml raíz es un workspace virtual: la versión vive en el crate principal.
-    VERSION=$(awk -F'"' '/^version = /{print $2; exit}' "$ROOT/compiler/forja/Cargo.toml")
+    # Fuente única de la versión (no se copia en ningún archivo).
+    VERSION=$(bash "$ROOT/scripts/version.sh")
 fi
 VERSION="${VERSION#v}"
 

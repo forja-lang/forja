@@ -1,8 +1,18 @@
 name: CI
 
-# CI: sólo validación (fmt, clippy, tests, cobertura). No publica nada.
-# Complementa a `cd.yml` (entrega: binarios, Android, WASM y release) y a
-# `perf-regression.yml` (puerta de rendimiento).
+# CI: sólo validación (fmt, clippy, tests, cobertura). No escribe en el repo
+# ni publica nada. Complementa a `cd.yml` (entrega: binarios, Android, WASM y
+# release), `perf-regression.yml` (puerta de rendimiento) y `metricas.yml`
+# (único workflow de CI que commitea: las cifras del README).
+#
+# Límites de la activación automática:
+#   - push/PR sólo sobre main, master y develop; ninguna otra rama gasta runners.
+#   - un push nuevo sobre la misma rama cancela la corrida anterior
+#     (`concurrency`); en main no se cancela, para no dejar checks a medias.
+#   - los jobs pesados exigen `codigo == true` (ver job `cambios`): un PR que
+#     sólo toca documentación corre únicamente `metricas`/`detectar cambios`.
+#   - los jobs de Linux/Windows dependen de `elige-runner`: si no hay runner
+#     propio en línea caen al hospedado, nunca quedan en cola hasta el timeout.
 on:
   push:
     branches: [ main, master, develop ]
@@ -13,6 +23,12 @@ on:
 permissions:
   contents: read
   pull-requests: read
+
+concurrency:
+  # Un push/PR nuevo reemplaza la corrida anterior. En main se encola en vez de
+  # cancelar: cancelar a mitad deja el commit sin veredicto de CI.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -153,6 +169,11 @@ jobs:
       # del playground. Cuesta milisegundos y evita publicar un release roto.
       - name: cargo xtask tidy
         run: cargo run -p forja-bootstrap --bin xtask -- tidy
+      # Modelo de versión única: ningún crate de este repo vuelve a declarar su
+      # versión, ningún Cargo.toml exige una `forja-*` que ya no resuelve y
+      # ningún workflow la hardcodea. Sólo lee archivos: no escribe nada.
+      - name: "Versión única (fuente: Cargo.toml raíz)"
+        run: bash scripts/bump-version.sh --check
       - name: cargo doc (sin warnings)
         run: RUSTC_WRAPPER= cargo doc -p forja --no-deps --locked
       - name: cargo deny
@@ -169,45 +190,6 @@ jobs:
         env:
           PROPTEST_CASES: "512"
         run: cargo test --locked --test property_tests
-
-  # Las cifras publicadas (líneas de Rust, ejemplos, módulos) se derivan del
-  # código, así que nadie las mantiene a mano: este job las recalcula y
-  # commitea el README cuando cambian. En PRs sólo avisa; el push a `main`
-  # deja el README al día solo. El sitio vive en su repo
-  # (forja-lang.github.io), así que acá no se toca nada de eso.
-  metricas:
-    name: Métricas de documentación (auto)
-    needs: elige-runner
-    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - name: Recalcular cifras en la documentación
-        run: python scripts/metricas.py --write
-      - name: Sincronizar README
-        shell: bash
-        run: |
-          if git diff --quiet -- README.md; then
-            echo "✅ Cifras del README al día"
-            exit 0
-          fi
-          if [ "${{ github.event_name }}" != "push" ]; then
-            # El push a main las commitea; en un PR sólo avisamos para no
-            # reescribir la rama de nadie ni dejar checks pendientes.
-            echo "::warning title=Métricas desactualizadas::Las cifras del README se actualizan solas al mezclar."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git commit -m "chore(metricas): cifras de documentación al día"
-          git push
 
   crates:
     name: Check por crate
@@ -402,6 +384,15 @@ jobs:
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
         run: cargo test --locked --verbose
+      # El soak de GC (`tests/runtime/gc_stress.rs:gc_soak_sin_fugas`, `#[ignore]`)
+      # NO se corre acá con `--ignored`, a propósito: con un
+      # `FORJA_GC_SOAK_ITERS` chico (2) falla con «el soak no ejecutó
+      # colecciones». El test baja el umbral de presión a 5000 slots y cada
+      # iteración asigna ~5, así que la primera recolección recién llega cerca
+      # de las 1000 iteraciones (medido: 2, 100 y 500 fallan; 1000 pasa). Un
+      # paso con 1000 iteraciones ya mide la recolección, pero deja de ser el
+      # smoke barato que se buscaba, así que queda para una corrida de soak
+      # aparte (ver el doc del test).
 
   # `cargo test` desde la raíz solo selecciona el paquete raíz porque
   # el workspace tiene un paquete raíz y no define `default-members`. Los tests

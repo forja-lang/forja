@@ -40,4 +40,44 @@ ok "instaladores verifican SHA256SUMS"
 bash -n "$ROOT/scripts/install.sh" || fail "install.sh tiene errores de sintaxis"
 ok "install.sh sintaxis válida"
 
+# Separación CI/CD: el CD no se activa en PRs (no publica nada ahí y compilar
+# 8 plataformas por PR no valida nada que `ci.yml` no valide ya).
+if grep -q "^  pull_request:" "$WF"; then
+    fail "cd.yml se dispara en pull_request: la entrega sólo va en push a main/master"
+fi
+ok "cd.yml no se dispara en pull requests"
+
+# El tag ya publicado corta la cadena antes de compilar: cada merge a main
+# recompilaba todo para reintentar publicar la misma versión.
+grep -q "ls-remote --tags" "$WF" || fail "cd.yml no comprueba si el tag ya existe"
+ok "cd.yml se saltea la entrega de una versión ya publicada"
+
+# La versión sale de la fuente única, no de un one-liner que copia el valor.
+# (Un workflow que hardcodee `tag_name: vX.Y.Z` lo atrapa `bump-version.sh --check`,
+# que busca el patrón en cualquier columna.)
+grep -q 'bash scripts/version.sh' "$WF" || fail "cd.yml no lee la versión con scripts/version.sh"
+for consumidor in scripts/build-aar.sh scripts/update-homebrew.sh; do
+    grep -q "scripts/version.sh" "$ROOT/$consumidor" \
+        || fail "$consumidor no lee la versión con scripts/version.sh"
+done
+ok "la versión se lee de scripts/version.sh (fuente: Cargo.toml raíz)"
+
+# CI valida, no escribe: el único workflow que commitea es metricas.yml.
+CI="$ROOT/.github/workflows/ci.yml"
+if grep -q "contents: write" "$CI"; then
+    fail "ci.yml pide contents: write: la escritura vive en metricas.yml"
+fi
+if grep -q "git push" "$CI"; then
+    fail "ci.yml hace git push: CI sólo valida"
+fi
+[ -f "$ROOT/.github/workflows/metricas.yml" ] || fail "falta metricas.yml"
+ok "CI no escribe en el repo (las métricas viven en metricas.yml)"
+
+# El asistente no responde a bots: su propio comentario lo volvía a disparar.
+ASIST="$ROOT/.github/workflows/forja-assistant.yml"
+if ! grep -q "user.type != 'Bot'" "$ASIST"; then
+    fail "forja-assistant.yml responde a bots: bucle de comentarios"
+fi
+ok "el asistente ignora comentarios de bots"
+
 echo "✅ Workflow de release consistente"

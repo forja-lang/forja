@@ -63,6 +63,11 @@ SECURITY_TESTING.md
 ANALISIS_MEJORAS.md
 COMPATIBILITY_BREAKING_CHANGES.md
 
+# Artefactos que dejan los tests de la stdlib al correr desde la raíz del repo
+# (`scripts/probar-stdlib.sh`, `library/std/tests/*.fa`).
+forja_std_test.*
+forja_test_sqlite.db
+
 
 # ── Patrones específicos (reemplazan los wildcards peligrosos *test*/*tests*) ──
 # NO usar *test*/*tests*; ignoran archivos legítimos (p. ej. latest.fa, contest.rs).

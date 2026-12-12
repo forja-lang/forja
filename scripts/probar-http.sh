@@ -3,7 +3,9 @@
 #
 # Levanta `std/servidor_web` en un puerto libre, espera a que anuncie que está
 # escuchando y lo consulta con `std/cliente_http` (GET, parámetros de ruta,
-# 404 y POST). Falla si alguna respuesta no coincide.
+# 404 y POST). Falla si alguna respuesta no coincide. También verifica
+# keep-alive y que cada pedido lleve su `X-Request-Id` (en la respuesta y en
+# el log).
 #
 # Uso:
 #   bash scripts/probar-http.sh
@@ -155,6 +157,72 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
         exit 1
     fi
     echo "   segunda request reutilizó la conexión"
+
+    # ─── Request-id ───────────────────────────────────────────────
+    # Dos pedidos en la misma invocación de curl (una sola conexión): el id
+    # tiene que ser distinto porque es por pedido, no por conexión, y el mismo
+    # id tiene que aparecer en el log del pedido.
+    ids="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/texto" "http://127.0.0.1:$PUERTO/texto" \
+        | tr -d '\r' | awk -F': ' 'tolower($1) == "x-request-id" { print $2 }')"
+    if [ "$(echo "$ids" | grep -c .)" != "2" ]; then
+        echo "❌ request-id: faltan cabeceras X-Request-Id ($(echo "$ids" | tr '\n' ' '))"
+        exit 1
+    fi
+    id1="$(echo "$ids" | sed -n 1p)"
+    id2="$(echo "$ids" | sed -n 2p)"
+    if [ "$id1" = "$id2" ]; then
+        echo "❌ request-id: dos pedidos compartieron id ($id1)"
+        exit 1
+    fi
+    if ! grep -q " id=$id2" "$TMP/servidor.log"; then
+        echo "❌ request-id: el log del pedido no incluye id=$id2"
+        tail -n 5 "$TMP/servidor.log" | sed 's/^/   /'
+        exit 1
+    fi
+    echo "   request-id: $id1 y $id2 (uno por pedido, en cabecera y log)"
+
+    # ─── POST acentuado en keep-alive ─────────────────────────────
+    # `Content-Length` cuenta BYTES, pero los índices del parser contaban
+    # caracteres: con un cuerpo acentuado el primer pedido no se completaba
+    # (esperaba el timeout de 10 s) y el segundo llegaba cortado.
+    cuerpo_acentuado='{"n":"ñ"}'
+    t_inicio_post=$(date +%s)
+    salida_post="$(curl -s --max-time 20 -D - --data-binary "$cuerpo_acentuado" \
+        -H 'Content-Type: application/json' \
+        "http://127.0.0.1:$PUERTO/eco" "http://127.0.0.1:$PUERTO/eco" | tr -d '\r')"
+    estado_post=$?
+    t_post=$(( $(date +%s) - t_inicio_post ))
+    if [ $estado_post -ne 0 ]; then
+        echo "❌ POST acentuado en keep-alive: curl falló (exit $estado_post)"
+        echo "$salida_post" | sed 's/^/   /'
+        exit 1
+    fi
+    if [ "$t_post" -gt 5 ]; then
+        echo "❌ POST acentuado: tardó ${t_post}s; el cuerpo no se reconoció y esperó el timeout de 10 s"
+        exit 1
+    fi
+    # El segundo status puede quedar pegado al cuerpo anterior (el cuerpo no
+    # lleva salto de línea final), así que se cuentan ocurrencias, no líneas.
+    ok_post="$(echo "$salida_post" | grep -oF 'HTTP/1.1 200' | wc -l | tr -d ' ')"
+    if [ "$ok_post" != "2" ]; then
+        echo "❌ POST acentuado: se esperaban dos 200 en la misma conexión ($ok_post de 2)"
+        echo "$salida_post" | sed 's/^/   /'
+        exit 1
+    fi
+    ecos="$(echo "$salida_post" | grep -oF "eco:$cuerpo_acentuado" | wc -l | tr -d ' ')"
+    if [ "$ecos" != "2" ]; then
+        echo "❌ POST acentuado: el cuerpo no volvió entero las dos veces ($ecos de 2)"
+        echo "$salida_post" | sed 's/^/   /'
+        exit 1
+    fi
+    ids_post="$(echo "$salida_post" | awk -F': ' 'tolower($1) == "x-request-id" { print $2 }')"
+    id_post1="$(echo "$ids_post" | sed -n 1p)"
+    id_post2="$(echo "$ids_post" | sed -n 2p)"
+    if [ "$(echo "$ids_post" | grep -c .)" != "2" ] || [ "$id_post1" = "$id_post2" ]; then
+        echo "❌ POST acentuado: X-Request-Id repetido o faltante ($(echo "$ids_post" | tr '\n' ' '))"
+        exit 1
+    fi
+    echo "   POST acentuado: dos 200 en la misma conexión, ids $id_post1 y $id_post2"
 
     cabecera_conexion="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/texto" | tr -d '\r' | grep -i '^connection:' | head -n 1 || true)"
     if ! echo "$cabecera_conexion" | grep -qi 'keep-alive'; then
