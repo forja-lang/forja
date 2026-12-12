@@ -431,9 +431,10 @@ impl ConstructorDesdeAst {
             }
 
             Expresion::LlamadaFuncion { nombre, argumentos } => {
-                // `imprimir` es el alias de `escribir` que usan varios
-                // ejemplos del curso (el backend AST lo trata igual).
-                if nombre == "imprimir" {
+                // `imprimir` y `escribir_linea` son alias de `escribir` que usan
+                // varios ejemplos del curso (el backend AST los trata igual:
+                // `Imprimir` ya cierra la línea, así que no hace falta el "\n").
+                if matches!(nombre.as_str(), "imprimir" | "escribir_linea") {
                     let escribir = constructor_ir.simbolos.internar("escribir");
                     for arg in argumentos {
                         let v = self.expresion_a_ir(constructor_ir, arg);
@@ -459,17 +460,6 @@ impl ConstructorDesdeAst {
                     }
                     let linea = constructor_ir.emitir_lectura_linea();
                     return constructor_ir.emitir_parseo_entero(linea);
-                }
-                // `escribir_linea(args)` = `escribir(args)` + "\n",
-                // igual que el backend AST (no está registrada en la VM).
-                if nombre == "escribir_linea" {
-                    let escribir = constructor_ir.simbolos.internar("escribir");
-                    for arg in argumentos {
-                        let v = self.expresion_a_ir(constructor_ir, arg);
-                        constructor_ir.emitir_llamada(escribir, vec![v]);
-                    }
-                    let salto = constructor_ir.emitir_const_texto("\n");
-                    return constructor_ir.emitir_llamada(escribir, vec![salto]);
                 }
                 // `Ninguno()` / `Nada()` con paréntesis llegan como
                 // llamada; son la variante vacía de `Opcion`.
@@ -673,6 +663,19 @@ impl ConstructorDesdeAst {
                     .collect();
                 let met = constructor_ir.simbolos.internar(metodo);
                 constructor_ir.emitir_llamada_metodo(obj, met, args)
+            }
+
+            // `m["k"](args)`: llamada indirecta al valor guardado.
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                let callee = self.expresion_a_ir(constructor_ir, destinatario);
+                let args: Vec<IdValor> = argumentos
+                    .iter()
+                    .map(|a| self.expresion_a_ir(constructor_ir, a))
+                    .collect();
+                constructor_ir.emitir_llamada_clausura(callee, args)
             }
 
             Expresion::AsignacionCampo {

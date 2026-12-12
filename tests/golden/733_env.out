@@ -1,0 +1,11 @@
+=== ENV ===
+FORJA_EJEMPLO = hola
+existe:         verdadero
+obtener_entero (con default): 42
+obtener_booleano (con default): falso
+FORJA_NUMERO + 1 = 8
+lista:          [uno,dos,tres]
+expandir:       Hola Forja!
+inexistente:    Ninguno
+requerir falla: Falta la variable de entorno: FORJA_QUE_NO_EXISTE_12345
+tras eliminar:  falso

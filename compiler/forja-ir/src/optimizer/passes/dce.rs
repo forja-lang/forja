@@ -61,7 +61,10 @@ impl DeadCodeEliminator {
     fn recolectar_usos(&mut self, declaraciones: &[Declaracion]) {
         for decl in declaraciones {
             match decl {
-                Declaracion::Variable { valor, .. } => {
+                Declaracion::Variable { tipo, valor, .. } => {
+                    if let Some(t) = tipo {
+                        self.tipo_usado(t);
+                    }
                     if let Some(val) = valor {
                         self.recolectar_en_expresion(val);
                     }
@@ -148,11 +151,24 @@ impl DeadCodeEliminator {
                     self.recolectar_usos(bloque);
                 }
                 Declaracion::Funcion {
+                    parametros,
+                    tipo_retorno,
                     cuerpo,
                     precondiciones,
                     postcondiciones,
                     ..
                 } => {
+                    // Una clase nombrada en la firma está en uso aunque el
+                    // programa no la instancie: puede devolverla un nativo y el
+                    // backend necesita su layout y sus métodos.
+                    for p in parametros {
+                        if let Some(t) = &p.tipo {
+                            self.tipo_usado(t);
+                        }
+                    }
+                    if let Some(t) = tipo_retorno {
+                        self.tipo_usado(t);
+                    }
                     self.recolectar_usos(cuerpo);
                     // lo que sólo se nombra en un contrato también es un
                     // uso. Sin esto, `variable limite = 10` usada únicamente en
@@ -197,6 +213,21 @@ impl DeadCodeEliminator {
 
     /// Marca los usos de las condiciones de contrato (`requiere`/`asegura`/
     /// invariantes): son expresiones como cualquier otra a efectos del DCE.
+    /// Marca como usadas las clases que aparecen en un tipo anotado.
+    fn tipo_usado(&mut self, t: &Tipo) {
+        match t {
+            Tipo::Clase(n) => {
+                self.clases_usadas.insert(n.clone());
+            }
+            Tipo::Arreglo(inner) | Tipo::Opcion(inner) => self.tipo_usado(inner),
+            Tipo::Resultado(a, b) => {
+                self.tipo_usado(a);
+                self.tipo_usado(b);
+            }
+            _ => {}
+        }
+    }
+
     fn recolectar_contratos(&mut self, contratos: &[Contrato]) {
         for c in contratos {
             self.recolectar_en_expresion(&c.condicion);

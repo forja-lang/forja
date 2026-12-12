@@ -1,0 +1,15 @@
+=== CSV ===
+Filas: 3
+  nombre | edad
+  ana | 30
+  luis | 25
+  ana tiene 30
+  luis tiene 25
+Generado:
+producto,precio
+pan,2
+leche,3
+
+id,nombre
+1,Ana
+2,Luis

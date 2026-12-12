@@ -174,20 +174,6 @@ impl ForjaFast {
                                 self.contador_especializacion[ip].saturating_add(1);
                             if self.contador_especializacion[ip] >= self.umbral_especializacion {
                                 prof_count!(aciertos_especializador);
-                                // TRACE TEMPORAL (investigación leibniz)
-                                if self.show_bytecode {
-                                    eprintln!(
-                                        "[TRACE] ejecutadas={} ip={} PATCH Add -> {} (contador={})",
-                                        self.ejecutadas,
-                                        ip,
-                                        match ta {
-                                            0 => "AddInt",
-                                            1 => "AddFloat",
-                                            _ => "Add",
-                                        },
-                                        self.contador_especializacion[ip]
-                                    );
-                                }
                                 patch_op = Some(match ta {
                                     0 => Opcode::SumarEntero,
                                     1 => Opcode::SumarDecimal,
@@ -203,32 +189,6 @@ impl ForjaFast {
                     let (b, a) = (self.desapilar_valor()?, self.desapilar_valor()?);
                     let ta = Self::tipo_etiqueta(&a);
                     let tb = Self::tipo_etiqueta(&b);
-                    // TRACE TEMPORAL (investigación leibniz)
-                    if self.show_bytecode && self.ejecutadas < 60 {
-                        eprintln!(
-                            "[TRACE] ejecutadas={} ip={} Add a={} b={} -> {}",
-                            self.ejecutadas,
-                            ip,
-                            self.mostrar_valor(&a),
-                            self.mostrar_valor(&b),
-                            self.mostrar_valor(&{
-                                if a.es_entero() && b.es_entero() {
-                                    obtener_small_entero_fast(sumar_entero(
-                                        a.a_entero(),
-                                        b.a_entero(),
-                                    )?)
-                                } else if a.es_flotante() && b.es_flotante() {
-                                    ValorFast::flotante(a.a_flotante() + b.a_flotante())
-                                } else if a.es_entero() && b.es_flotante() {
-                                    ValorFast::flotante(a.a_entero() as f64 + b.a_flotante())
-                                } else if a.es_flotante() && b.es_entero() {
-                                    ValorFast::flotante(a.a_flotante() + b.a_entero() as f64)
-                                } else {
-                                    ValorFast::nulo()
-                                }
-                            })
-                        );
-                    }
                     if self.cache_sumar_tipo == Some((ta, tb)) {
                         match ta {
                             0 => {
@@ -625,71 +585,30 @@ impl ForjaFast {
                         self.empujar_valor(ValorFast::flotante(
                             a.a_flotante() / b.a_entero() as f64,
                         ));
-                    } else if a.es_exacto() && b.es_exacto() {
-                        let ae = self.obtener_exacto(a.indice_exacto());
-                        let be = self.obtener_exacto(b.indice_exacto());
-                        if be.coeficiente == 0 {
-                            self.empujar_valor(ValorFast::nulo());
-                        } else {
-                            let extra = 20;
-                            // Homogeneizar primero: ambos operandos a la misma escala
-                            let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                                ae.coeficiente,
-                                ae.escala,
-                                be.coeficiente,
-                                be.escala,
-                            );
-                            // Luego agregar precisión extra solo al dividendo
-                            let factor = 10_i128.wrapping_pow(extra);
-                            let dividendo =
-                                a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                            let cociente =
-                                dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                            let v = self.exacto_valor(cociente, extra);
-                            self.empujar_valor(v);
-                        }
-                    } else if a.es_exacto() && b.es_entero() {
-                        let ae = self.obtener_exacto(a.indice_exacto());
-                        if b.a_entero() == 0 {
-                            self.empujar_valor(ValorFast::nulo());
-                        } else {
-                            let extra = 20;
-                            let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                                ae.coeficiente,
-                                ae.escala,
-                                b.a_entero() as i128,
-                                0,
-                            );
-                            let factor = 10_i128.wrapping_pow(extra);
-                            let dividendo =
-                                a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                            let cociente =
-                                dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                            let v = self.exacto_valor(cociente, extra);
-                            self.empujar_valor(v);
-                        }
-                    } else if a.es_entero() && b.es_exacto() {
-                        let be = self.obtener_exacto(b.indice_exacto());
-                        if be.coeficiente == 0 {
-                            self.empujar_valor(ValorFast::nulo());
-                        } else {
-                            let extra = 20;
-                            let (a_adj, b_adj, _) = homogeneizar_exacto_fast(
-                                a.a_entero() as i128,
-                                0,
-                                be.coeficiente,
-                                be.escala,
-                            );
-                            let factor = 10_i128.wrapping_pow(extra);
-                            let dividendo =
-                                a_adj.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                            let cociente =
-                                dividendo.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                            let v = self.exacto_valor(cociente, extra);
-                            self.empujar_valor(v);
-                        }
                     } else {
-                        self.empujar_valor(ValorFast::nulo());
+                        // Una sola implementación de la división Exacto (ver
+                        // `ops_exacto::dividir_exacto`). Antes había tres copias
+                        // con escala 20 fija: por eso el camino IR imprimía
+                        // `0.45600000000000000000` y `Exacto / Entero` truncaba.
+                        let val = if a.es_exacto() && b.es_exacto() {
+                            let ae = self.obtener_exacto(a.indice_exacto());
+                            let be = self.obtener_exacto(b.indice_exacto());
+                            self.dividir_exacto(
+                                ae.coeficiente,
+                                ae.escala,
+                                be.coeficiente,
+                                be.escala,
+                            )?
+                        } else if a.es_entero() && b.es_exacto() {
+                            let be = self.obtener_exacto(b.indice_exacto());
+                            self.dividir_exacto(a.a_entero() as i128, 0, be.coeficiente, be.escala)?
+                        } else if a.es_exacto() && b.es_entero() {
+                            let ae = self.obtener_exacto(a.indice_exacto());
+                            self.dividir_exacto(ae.coeficiente, ae.escala, b.a_entero() as i128, 0)?
+                        } else {
+                            ValorFast::nulo()
+                        };
+                        self.empujar_valor(val);
                     }
                     self.ip += 1;
                 }
@@ -1237,7 +1156,9 @@ impl ForjaFast {
                             let v = self.desapilar_valor()?;
                             if v.es_texto() {
                                 let s = self.obtener_texto(v.indice_texto());
-                                self.empujar_valor(obtener_small_entero_fast(s.len() as i64));
+                                self.empujar_valor(obtener_small_entero_fast(
+                                    s.chars().count() as i64
+                                ));
                             } else if v.es_arreglo() {
                                 let arr = self.obtener_arr(v.indice_arreglo());
                                 self.empujar_valor(obtener_small_entero_fast(arr.len() as i64));

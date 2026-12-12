@@ -1,0 +1,19 @@
+=== TEXTO ===
+capitalizar:      Hola mundo
+a_titulo:         Hola Mundo
+normalizar:       'hola mundo'
+repetir_texto:    ababab
+contar_ocurrencias: 2
+contar_palabras:  3
+palabras:         [uno,dos,tres]
+rellenar_izq:     007
+rellenar_der:     ab..
+centrar:          '  ab  '
+quitar_prefijo:   io
+quitar_sufijo:    main
+abreviar:         ab...
+enmascarar:       *******123
+es_numero:        verdadero
+es_solo_digitos:  verdadero
+envolver:
+[Forja es un lenguaje,educativo moderno con,sintaxis en,español.nulo]

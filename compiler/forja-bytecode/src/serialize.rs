@@ -423,6 +423,7 @@ fn opcode_to_byte(op: &Opcode) -> u8 {
         // Superinstructions Exacto
         Opcode::DeclararOperacionExacto(_, _, _) => 120,
         Opcode::SumarGuardarExacto(_) => 121,
+        Opcode::Resto => 122,
         // Design by Contract (Fase 5+6)
         Opcode::VerificarPrecondicion(_) => 130,
         Opcode::VerificarPostcondicion(_) => 131,
@@ -571,6 +572,7 @@ fn byte_to_opcode(byte: u8) -> Option<Opcode> {
         // Superinstructions Exacto
         120 => Some(Opcode::DeclararOperacionExacto(0, 0, 0)),
         121 => Some(Opcode::SumarGuardarExacto(0)),
+        122 => Some(Opcode::Resto),
         // Design by Contract (Fase 5+6) — placeholder
         130 => Some(Opcode::VerificarPrecondicion(0)),
         131 => Some(Opcode::VerificarPostcondicion(0)),

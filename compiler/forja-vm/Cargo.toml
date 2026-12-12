@@ -1,6 +1,6 @@
 [package]
 name = "forja-vm"
-version = "0.11.0"
+version.workspace = true
 edition = "2021"
 description = "VM, registro nativo y ejecución de Forja"
 authors = ["forja-lang"]
@@ -32,9 +32,6 @@ rusqlite = { version = "0.31", features = ["bundled"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
 rustls-pki-types = { version = "1", optional = true }
 webpki-roots = { version = "0.26", optional = true }
-
-[target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["minwindef", "minwinbase", "sysinfoapi"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

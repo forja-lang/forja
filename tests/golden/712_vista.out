@@ -1,0 +1,6 @@
+=== VISTA ===
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tareas</title><link rel="stylesheet" href="/publico/estilo.css"></head><body><div class="vista"><h1>Mis tareas</h1><p>Un ejemplo de HTML generado sin inyección.</p><ul><li>comprar pan</li><li>&lt;script&gt;alert(1)&lt;/script&gt;</li></ul><table><thead><tr><th>id</th><th>tarea</th></tr></thead><tbody><tr><td>1</td><td>estudiar</td></tr><tr><td>2</td><td>descansar</td></tr></tbody></table><form method="post" action="/tareas"><input type="hidden" name="csrf" value="token-123"><label for="titulo">titulo</label><input type="text" id="titulo" name="titulo" value="" placeholder="nueva tarea" required><button type="submit">Agregar</button></form></div></body></html>
+--- Piezas sueltas ---
+<a href="/a?b=1&amp;c=2">ir</a>
+<p class="aviso">Guardado correctamente</p>
+<p class="error">Falta el título</p><p class="error">Precio inválido</p>

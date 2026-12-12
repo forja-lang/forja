@@ -129,66 +129,40 @@ impl ForjaFast {
                 self.ip += 1;
             }
             Uop::DivExact => {
+                // Una sola implementación de la división Exacto: la de
+                // `ops_exacto` (redondeo mitad afuera + recorte de ceros).
+                // Antes esta copia dejaba escala 20 fija y, en el caso
+                // `Exacto / Entero`, truncaba la parte fraccionaria.
                 let b = self.desapilar_valor()?;
                 let a = self.desapilar_valor()?;
+                let a = self.normalizar_a_exacto(a);
+                let b = self.normalizar_a_exacto(b);
                 let val = if a.es_exacto() && b.es_exacto() {
                     let ae = self.obtener_exacto(a.indice_exacto());
                     let be = self.obtener_exacto(b.indice_exacto());
-                    if be.coeficiente == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let extra = 20;
-                        let factor_base = 10_i128.wrapping_pow(extra);
-                        let dividendo = ae
-                            .coeficiente
-                            .checked_mul(factor_base)
-                            .ok_or(ErrFast::OverflowArit)?;
-                        let escala = ae.escala + extra;
-                        let (div_adj, b_adj, escala_final) = if escala >= be.escala {
-                            let factor = 10_i128.wrapping_pow(escala - be.escala);
-                            let b_adj = be
-                                .coeficiente
-                                .checked_mul(factor)
-                                .ok_or(ErrFast::OverflowArit)?;
-                            (dividendo, b_adj, escala)
-                        } else {
-                            let factor = 10_i128.wrapping_pow(be.escala - escala);
-                            let div_adj =
-                                dividendo.checked_mul(factor).ok_or(ErrFast::OverflowArit)?;
-                            (div_adj, be.coeficiente, be.escala)
-                        };
-                        let cociente = div_adj.checked_div(b_adj).ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, escala_final)
-                    }
+                    self.dividir_exacto(ae.coeficiente, ae.escala, be.coeficiente, be.escala)?
                 } else if a.es_entero() && b.es_exacto() {
                     let be = self.obtener_exacto(b.indice_exacto());
-                    if be.coeficiente == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let extra = 20;
-                        let factor_base = 10_i128.wrapping_pow(extra);
-                        let dividendo = (a.a_entero() as i128)
-                            .checked_mul(factor_base)
-                            .ok_or(ErrFast::OverflowArit)?;
-                        let cociente = dividendo
-                            .checked_div(be.coeficiente)
-                            .ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, extra.wrapping_sub(be.escala))
-                    }
+                    self.dividir_exacto(a.a_entero() as i128, 0, be.coeficiente, be.escala)?
                 } else if a.es_exacto() && b.es_entero() {
                     let ae = self.obtener_exacto(a.indice_exacto());
-                    if b.a_entero() == 0 {
-                        ValorFast::nulo()
-                    } else {
-                        let cociente = ae
-                            .coeficiente
-                            .checked_div(b.a_entero() as i128)
-                            .ok_or(ErrFast::OverflowArit)?;
-                        self.exacto_valor(cociente, ae.escala)
-                    }
+                    self.dividir_exacto(ae.coeficiente, ae.escala, b.a_entero() as i128, 0)?
                 } else {
-                    ValorFast::nulo()
+                    // Igual que `Opcode::DividirExacto`: no devolver Nulo en
+                    // silencio si el operando no es numérico.
+                    return Err(ErrFast::TipoInv(
+                        "operación Exacto con un operando que no es Exacto, Entero ni Decimal"
+                            .to_string(),
+                    ));
                 };
+                self.empujar_valor(val);
+                self.ip += 1;
+            }
+            Uop::Rem => {
+                // Misma implementación que `Opcode::Resto` (ops_exacto).
+                let b = self.desapilar_valor()?;
+                let a = self.desapilar_valor()?;
+                let val = self.resto_binario(a, b)?;
                 self.empujar_valor(val);
                 self.ip += 1;
             }

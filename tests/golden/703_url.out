@@ -1,0 +1,11 @@
+=== URL ===
+esquema = https
+host    = api.ejemplo.com
+puerto  = 8080
+ruta    = /a/b
+query   = x=1
+a = 1
+b = hola mundo
+codificar('a b')        = a+b
+decodificar('a%20b')    = a b
+construir               = https://ejemplo.com:443/a?x=1

@@ -1897,6 +1897,23 @@ fn podar_inalcanzable(mut programa: ast::Programa) -> ast::Programa {
         }
     }
 
+    /// Clases nombradas por un tipo anotado (`-> Timer`, `Arreglo<Reporte>`).
+    /// Son raíces: el backend necesita su layout y sus métodos aunque el
+    /// programa no las instancie (un nativo puede devolver el objeto).
+    fn tipo(t: &ast::Tipo, clases: &mut HashSet<String>) {
+        match t {
+            ast::Tipo::Clase(n) => {
+                clases.insert(n.clone());
+            }
+            ast::Tipo::Arreglo(inner) | ast::Tipo::Opcion(inner) => tipo(inner, clases),
+            ast::Tipo::Resultado(a, b) => {
+                tipo(a, clases);
+                tipo(b, clases);
+            }
+            _ => {}
+        }
+    }
+
     let mut fns: HashSet<String> = HashSet::new();
     let mut clases: HashSet<String> = HashSet::new();
     // `main` es raíz aunque nadie la llame (el CLI la ejecuta). Sin esto la
@@ -1912,7 +1929,21 @@ fn podar_inalcanzable(mut programa: ast::Programa) -> ast::Programa {
         let mut nuevas_clases = clases.clone();
         for d in &programa.declaraciones {
             match d {
-                Declaracion::Funcion { nombre, cuerpo, .. } if fns.contains(nombre) => {
+                Declaracion::Funcion {
+                    nombre,
+                    parametros,
+                    tipo_retorno,
+                    cuerpo,
+                    ..
+                } if fns.contains(nombre) => {
+                    for p in parametros {
+                        if let Some(t) = &p.tipo {
+                            tipo(t, &mut nuevas_clases);
+                        }
+                    }
+                    if let Some(t) = tipo_retorno {
+                        tipo(t, &mut nuevas_clases);
+                    }
                     sentencias(cuerpo, &mut nuevas_fns, &mut nuevas_clases);
                 }
                 Declaracion::Clase {

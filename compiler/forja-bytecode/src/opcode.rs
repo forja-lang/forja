@@ -304,6 +304,8 @@ pub enum Opcode {
     MultiplicarExacto,
     /// Dividir dos Exacto del stack
     DividirExacto,
+    /// Resto (módulo) de dos Exacto del stack
+    Resto,
     /// Comparar igualdad dos Exacto
     IgualExacto,
     /// Comparar menor que dos Exacto

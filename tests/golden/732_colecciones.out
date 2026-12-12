@@ -1,0 +1,25 @@
+=== COLECCIONES ===
+original:    [5,3,8,1,9,2,7,4,6]
+ordenar:     [1,2,3,4,5,6,7,8,9]
+invertir:    [6,4,7,2,9,1,8,3,5]
+unico:       [1,2,3]
+segmento:    [8,1,9]
+tomar(3):    [5,3,8]
+saltar(6):   [7,4,6]
+trocear(2):  [[5,3],[8,1],[9,2],[7,4],[6]]
+rango:       [0,2,4,6,8]
+aplanar:     [1,2,3,4,5]
+nombres:     [Ana,Luis,Eva,Tom]
+mayores:     [Ana,Eva,Tom]
+ordenar_por: [Luis,Eva,Ana,Tom]
+Córdoba:     2 personas
+Córdoba:     2
+particionar: 3 mayores, 1 menores
+suma:        45
+alguno > 8:  verdadero
+todos > 0:   verdadero
+encontrar 9: 9
+fusionar b:  20
+fusionar c:  30
+claves:      [a,b]
+m1[a] / m1[b]: 1 / 2

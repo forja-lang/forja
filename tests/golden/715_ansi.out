@@ -1,0 +1,13 @@
+=== ANSI ===
+[31mtexto rojo[0m
+[32mtexto verde[0m
+[33mtexto amarillo[0m
+[34mtexto azul[0m
+[35mtexto magenta[0m
+[36mtexto cyan[0m
+[1mnegrita[0m
+[38;2;255;128;0mcolor true-color (naranja)[0m
+[48;2;0;128;255mfondo azul[0m
+]0;Título de terminalx07
+mover_cursor(1, 1) = verdadero
+limpiar_linea()    = verdadero

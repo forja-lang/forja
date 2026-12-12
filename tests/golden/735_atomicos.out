@@ -1,0 +1,13 @@
+=== ATÓMICOS ===
+inicial:        0
+sumar(5):       0
+sumar(3):       5
+valor:          8
+intercambiar(9):8
+valor:          9
+cas(9, 100):    verdadero
+valor:          100
+cas(9, 200):    falso
+valor:          100
+booleano:       verdadero
+tras almacenar: falso

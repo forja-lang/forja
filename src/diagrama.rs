@@ -615,6 +615,13 @@ impl DiagramGenerator {
                 let args: Vec<String> = argumentos.iter().map(|a| self.ec(a)).collect();
                 format!("{}.{}({})", self.ec(objeto), metodo, args.join(", "))
             }
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                let args: Vec<String> = argumentos.iter().map(|a| self.ec(a)).collect();
+                format!("{}({})", self.ec(destinatario), args.join(", "))
+            }
         }
     }
 

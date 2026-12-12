@@ -252,6 +252,15 @@ impl GeneradorBytecode {
                     Self::extraer_ids_expr(arg, usadas);
                 }
             }
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                Self::extraer_ids_expr(destinatario, usadas);
+                for arg in argumentos {
+                    Self::extraer_ids_expr(arg, usadas);
+                }
+            }
             Expresion::AccesoMiembro { objeto, .. } => {
                 Self::extraer_ids_expr(objeto, usadas);
             }

@@ -1,0 +1,18 @@
+=== FECHA ===
+formatear:      2024-02-29 12:34:56
+formato_corto:  29/02/2024
+formato_largo:  29 de febrero de 2024
+iso:            2024-02-29T12:34:56
+es_bisiesto(2024): verdadero
+es_bisiesto(2023): falso
+dias_del_mes(2024, 2): 29
+es_fin_de_semana: falso
+componentes:    año=2024 mes=2 dia=29
+hora:           12:34
+sumar_dias(1):  2024-03-01
+sumar_horas(2): 14:34
+diferencia_dias(ts, ts + 86400 * 7): 7
+inicio_del_dia: 00:00:00
+parsear:        1709210096
+mismo momento:  verdadero
+inválida:       No coincide

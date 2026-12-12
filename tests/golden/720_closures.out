@@ -1,0 +1,9 @@
+=== CLOSURES ===
+sumar_base(5)  = 15
+doblar(21)     = 42
+mapa           = [2,4,6,8,10,12]
+filtrar pares  = [2,4,6]
+reducir suma   = 21
+(x+1)^2 para 4 = 25
+mayores        = [Ana]
+nombres        = [Ana,Luis]

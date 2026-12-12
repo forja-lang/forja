@@ -1620,6 +1620,11 @@ fn evaluar_expresion(
         // ── Closure ───────────────────────────────────────────
         Expresion::Closure { .. } => Err("Closures no soportados en runtime GUI".to_string()),
 
+        // ── Llamada a un valor guardado (`m["k"](args)`) ──────
+        Expresion::Invocar { .. } => {
+            Err("Llamadas indirectas no soportadas en runtime GUI".to_string())
+        }
+
         // ── Grupo (expresión agrupada) ────────────────────────
         Expresion::Grupo(inner) => evaluar_expresion(inner, ambito, almacen, declaraciones),
 

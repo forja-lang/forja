@@ -1,0 +1,9 @@
+=== DATOS ===
+filas: 2
+  1: comprar pan (0)
+  2: estudiar (1)
+transacción confirmada
+total tras transacción: 3
+revirtió: verdadero
+total tras rollback: 3
+existe tareas: verdadero

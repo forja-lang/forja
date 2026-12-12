@@ -1583,6 +1583,10 @@ mod ops_aritmetica;
 // extraídas a `ops_io.rs`.
 mod ops_io;
 
+// Copia compacta del montículo que recibe un `hilo` (solo lo alcanzable desde
+// los valores capturados, en vez de clonar los cinco heaps enteros).
+mod heaps_hilo;
+
 // Ramas de llamada a métodos (`CallMethod`, `CallMethodCached`) extraídas a
 // `ops_metodos.rs`.
 mod ops_metodos;

@@ -67,22 +67,23 @@ impl ForjaFast {
                     // Clonar tabla_funciones para preservar índices de CallDirect
                     let hilo_funcion_tabla = self.tabla_funciones.entries.clone();
                     let hilo_sym_to_funcion_indice = self.indice_simbolo_funcion.clone();
-                    let hilo_objeto_monticulo = self.runtime.objeto_monticulo.clone();
-                    // Los heaps de textos/arreglos/mapas/Exacto también viajan:
-                    // los valores capturados y el nombre de un closure son
-                    // índices a esos heaps. Sin esto, dentro del hilo un
-                    // `closure(x)` devolvía nulo y los arreglos capturados no
-                    // resolvían (mismo problema que tenía `mapa_async`).
-                    let hilo_texto_monticulo = self.runtime.texto_monticulo.clone();
-                    let hilo_arreglo_monticulo = self.runtime.arreglo_monticulo.clone();
-                    let hilo_mapa_monticulo = self.runtime.mapa_monticulo.clone();
-                    let hilo_exacto_monticulo = self.runtime.exacto_monticulo.clone();
+                    // Los heaps de objetos/textos/arreglos/mapas/Exacto viajan
+                    // (los capturados y el nombre de un closure son índices a
+                    // esos heaps), pero **solo el cierre alcanzable desde los
+                    // valores capturados**: antes se clonaban enteros y cada
+                    // `hilo` costaba O(montículo). Ver `heaps_hilo.rs`.
+                    let (heaps_hilo, captured) = self.monticulo_para_hilo(&captured);
+                    let hilo_objeto_monticulo = heaps_hilo.objetos;
+                    let hilo_texto_monticulo = heaps_hilo.textos;
+                    let hilo_arreglo_monticulo = heaps_hilo.arreglos;
+                    let hilo_mapa_monticulo = heaps_hilo.mapas;
+                    let hilo_exacto_monticulo = heaps_hilo.exactos;
+                    let hilo_objeto_shapes = heaps_hilo.formas;
                     // Los descriptores de clase son los que dicen "este objeto es
                     // un Closure y su fn está en el campo N". Sin ellos,
                     // `desempaquetar_closure` devolvía None y llamar a un closure
                     // capturado por el hilo daba nulo.
                     let hilo_descriptores = self.runtime.descriptores_clase.clone();
-                    let hilo_objeto_shapes = self.runtime.formas_objeto.clone();
                     let hilo_chan_tx_monticulo = self.runtime.canal_envio_monticulo.clone();
                     // el hijo también necesita los receptores; sin esto
                     // `rx.recibir()` dentro de un `hilo` devolvía Nulo.

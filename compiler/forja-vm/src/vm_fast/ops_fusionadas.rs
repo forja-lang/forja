@@ -117,16 +117,6 @@ impl ForjaFast {
             // PushAddInt(n): PushEntero(n) + AddInt fusionado
             Opcode::EmpujarSumarEntero(n) => {
                 let a = self.desapilar_valor()?;
-                // TRACE TEMPORAL (investigación leibniz)
-                if self.show_bytecode && self.ejecutadas < 60 {
-                    eprintln!(
-                        "[TRACE] ejecutadas={} ip={} PushAddInt({}) a={}",
-                        self.ejecutadas,
-                        self.ip,
-                        n,
-                        self.mostrar_valor(&a)
-                    );
-                }
                 if a.es_entero() {
                     self.empujar_valor(obtener_small_entero_fast(sumar_entero(a.a_entero(), *n)?));
                 } else {
