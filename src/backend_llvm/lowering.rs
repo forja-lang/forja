@@ -261,6 +261,9 @@ pub struct Lowering {
     /// Parámetros declarados con un parámetro de tipo (`x: T`): la casilla es
     /// i64 y el argumento viaja con sus bits tal cual. Clave `nombre:índice`.
     params_dinamicos: std::collections::HashSet<String>,
+    /// `{funcion}:{i}` de los parámetros sin tipo ni evidencia de uso: la
+    /// casilla puede guardar `nulo` (centinela) y hay que pasarlo tal cual.
+    params_dudosos: std::collections::HashSet<String>,
     /// La función/método que se está emitiendo devuelve un parámetro de tipo
     /// (`-> T`): el `retornar` pasa los bits tal cual, sin convertir (antes un
     /// texto se convertía a número y `frente()` devolvía 0).
@@ -536,6 +539,7 @@ impl Lowering {
             postcondiciones: Vec::new(),
             anteriores: HashMap::new(),
             params_dinamicos: std::collections::HashSet::new(),
+            params_dudosos: std::collections::HashSet::new(),
             ret_dinamico: false,
             ret_dudoso: false,
             derive_mostrar: std::collections::HashSet::new(),
@@ -946,6 +950,11 @@ impl Lowering {
                     for (i, p) in parametros.iter().enumerate() {
                         if matches!(p.tipo, Some(Tipo::Parametro(_))) {
                             self.params_dinamicos.insert(format!("{nombre}:{i}"));
+                        }
+                        // Un parámetro sin tipo ni evidencia puede recibir
+                        // `nulo`: se pasa el centinela, no 0.
+                        if self.param_dudoso(None, nombre, i, p, cuerpo) {
+                            self.params_dudosos.insert(format!("{nombre}:{i}"));
                         }
                     }
                     if matches!(tipo_retorno, Some(Tipo::Parametro(_))) {

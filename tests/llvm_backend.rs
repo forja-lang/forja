@@ -2009,6 +2009,18 @@ fn a6_escalares_en_mapas_y_arreglos_igual_que_la_vm() {
 }
 
 #[test]
+fn a6_funcion_sin_anotacion_conserva_el_nulo_del_parametro() {
+    // `f(nulo)` pasaba `nulo` como 0 al parámetro sin tipo y el nativo imprimía
+    // `0` donde la VM dice `nulo`. Ahora el argumento viaja con el centinela.
+    let fuente = "funcion f(x) { retornar x }\nescribir(f(nulo))\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_nulo") else {
+        return;
+    };
+    assert_eq!(nativo.trim(), "nulo");
+    assert_eq!(nativo, salida_vm_desde(fuente));
+}
+
+#[test]
 fn a6_arreglo_marcado_texto_con_enteros_no_revienta() {
     // `std/aleatorio.mezclar` arma el resultado con `empujar` sobre `res = []` y
     // la inferencia marcaba el arreglo «de textos»: con el tag TEXTO sobre un
