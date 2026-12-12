@@ -20,11 +20,8 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
     // tests en paralelo compartian directorio y se pisaban el `main.c`.
     static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir: PathBuf = std::env::temp_dir().join(format!(
-        "forja_rt_test_{}_{}",
-        std::process::id(),
-        n
-    ));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("forja_rt_test_{}_{}", std::process::id(), n));
     std::fs::create_dir_all(&dir).expect("dir temporal");
     let rt = dir.join("forja_rt.c");
     let main = dir.join("main.c");
@@ -123,10 +120,7 @@ fn concat_de_arreglos_pega_las_casillas() {
     let Some(salida) = compilar_y_ejecutar(DRIVER_CONCAT) else {
         return;
     };
-    assert_eq!(
-        salida.replace("\r\n", "\n").trim(),
-        "3 1 3 [1,2,3]\n1"
-    );
+    assert_eq!(salida.replace("\r\n", "\n").trim(), "3 1 3 [1,2,3]\n1");
 }
 
 /* Base64 y hex: mismo contrato que la VM (cadena vacía = entrada inválida). */

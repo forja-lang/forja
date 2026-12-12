@@ -66,7 +66,6 @@ coincidir (envuelve()) {
 }
 
 #[test]
-#[ignore = "el `?` dentro de una función genérica choca con el borrow checker; el arreglo está en WIP"]
 fn question_en_funcion_generica() {
     let salida = salida(
         r#"

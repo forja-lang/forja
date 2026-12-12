@@ -4,7 +4,7 @@ intento 2: verdadero (restantes 1)
 intento 3: verdadero (restantes 0)
 intento 4: falso (restantes 0)
 intento 5: falso (restantes 0)
-espera_ms = 60000
+espera_ms en (0, 60000] = verdadero
 tras reiniciar: verdadero
 otra clave:     verdadero
 claves limpiadas = 0

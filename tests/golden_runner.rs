@@ -78,10 +78,23 @@ const CON_ERROR_ESPERADO: &[(&str, &str)] = &[(
 
 /// Ejemplos que no entran al golden aunque no tengan marcadores.
 /// (nombre del archivo, motivo)
-const EXCLUIDOS: &[(&str, &str)] = &[(
-    "189_benchmark_manual.fa",
-    "benchmark manual: imprime milisegundos (no determinista)",
-)];
+const EXCLUIDOS: &[(&str, &str)] = &[
+    (
+        "189_benchmark_manual.fa",
+        "benchmark manual: imprime milisegundos (no determinista)",
+    ),
+    (
+        "738_proceso.fa",
+        "lanza `echo`/`cat` del SO: la salida cambia por plataforma (en Windows el \
+         stdout del hijo trae \\r\\n y `cat` no existe)",
+    ),
+    (
+        "711_prueba.fa",
+        "archivo de `forja test`: sólo declara funciones @test, así que ni la VM \
+         normal ni el golden (vacío) ejercitan los `asegurar`. Su verificación va \
+         por el runner de pruebas, no por este golden",
+    ),
+];
 
 fn directorio_dorado() -> PathBuf {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))

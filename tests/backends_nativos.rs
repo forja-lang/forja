@@ -141,9 +141,12 @@ fn asm_rechaza_una_nativa_sin_equivalente_con_mensaje_claro() {
 
 #[test]
 fn llvm_rechaza_una_nativa_sin_equivalente_con_mensaje_claro() {
-    // `_env_todos` no está entre las primitivas que implementa `runtime.c`
-    // (las de `std/archivo`, `std/env` y `std/sistema` sí: ver el test de abajo).
-    let fuente = "importar \"std/env\"\nvariable t = env.todos()\nescribir(\"x\")\n";
+    // `_csv_parsear_con_cabeceras` no está entre las primitivas que implementa
+    // `runtime.c` (las de `std/archivo`, `std/env`, `std/sistema`, `std/ruta`,
+    // `std/toml`, `std/xhb` y varias más sí: ver el test de abajo). Si algún día
+    // se implementa, mover este test a otra primitiva que siga faltando.
+    let fuente =
+        "importar \"std/csv\"\nvariable t = csv.parsear_con_cabeceras(\"a,b\")\nescribir(\"x\")\n";
     let errores = forja::compilar_a_llvm_desde(fuente, raiz())
         .expect_err("la ruta LLVM no implementa las nativas de la stdlib");
 

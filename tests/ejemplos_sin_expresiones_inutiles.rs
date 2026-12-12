@@ -244,21 +244,33 @@ fn revisar_decls(decls: &[Declaracion], hallazgos: &mut Vec<String>, archivo: &s
     }
 }
 
+/// `categoria/archivo.fa` relativo al directorio `ejemplos`.
+fn clave_de_ejemplo(ruta: &std::path::Path) -> String {
+    let partes: Vec<String> = ruta
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    match partes.iter().rposition(|p| p == "ejemplos") {
+        Some(i) => partes[i + 1..].join("/"),
+        None => ruta.file_name().unwrap().to_string_lossy().to_string(),
+    }
+}
+
 #[test]
 fn ejemplos_sin_expresiones_inutiles() {
     let mut hallazgos = Vec::new();
 
     for ruta in forja_test_support::ejemplos_fa() {
-        let archivo = ruta.file_name().unwrap().to_string_lossy().to_string();
+        let clave = clave_de_ejemplo(&ruta);
         let fuente = std::fs::read_to_string(&ruta)
-            .unwrap_or_else(|e| panic!("no se pudo leer {archivo}: {e}"));
+            .unwrap_or_else(|e| panic!("no se pudo leer {clave}: {e}"));
         let tokens = Lexer::nuevo(&fuente)
             .tokenize()
-            .unwrap_or_else(|e| panic!("{archivo}: léxico: {e:?}"));
+            .unwrap_or_else(|e| panic!("{clave}: léxico: {e:?}"));
         let programa = Parser::nuevo(tokens)
             .parsear()
-            .unwrap_or_else(|e| panic!("{archivo}: parseo: {:?}", e.first()));
-        revisar_decls(&programa.declaraciones, &mut hallazgos, &archivo);
+            .unwrap_or_else(|e| panic!("{clave}: parseo: {:?}", e.first()));
+        revisar_decls(&programa.declaraciones, &mut hallazgos, &clave);
     }
 
     assert!(

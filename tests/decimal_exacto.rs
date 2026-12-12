@@ -77,7 +77,6 @@ escribir(a + b)
 }
 
 #[test]
-#[ignore = "fase 2: el camino IR no tiene ops Exactas, así que `0.1 + 0.2` se calcula en f64"]
 fn expresion_entera_en_contexto_exacto_no_pasa_por_f64() {
     // El tipo declarado se propaga a los literales de toda la expresión:
     // 0.1 + 0.2 se suma como Exacto (0.3), no como f64 (0.30000000000000004).
@@ -176,4 +175,74 @@ escribir(d * 3)
 "#,
     );
     assert_eq!(salida, vec!["0.25", "0.25", "2", "3"], "salida: {salida:?}");
+}
+
+#[test]
+fn resto_de_exactos_es_resto_real() {
+    // Repro: `%` se desazucaraba como `a - (a/b)*b` con la división real, así
+    // que `7.0 % 2.0` daba `0.00`. Ahora hay opcode de resto: trunca el
+    // cociente y el signo sigue al dividendo, como `%` de enteros.
+    let salida = salida(
+        r#"
+variable a: Exacto = 7.0
+variable b: Exacto = 2.0
+escribir(a % b)
+variable medio: Exacto = 7.5
+escribir(medio % b)
+variable negativo: Exacto = -7.5
+escribir(negativo % b)
+escribir(a % 4)
+escribir(4 % b)
+variable cero: Exacto = 0.0
+escribir(cero % b)
+"#,
+    );
+    assert_eq!(
+        salida,
+        vec!["1.0", "1.5", "-1.5", "3.0", "0.0", "0.0"],
+        "salida: {salida:?}"
+    );
+}
+
+#[test]
+fn logicos_sobre_exacto_siguen_la_verdad_de_la_vm() {
+    // La VM trata cualquier Exacto (aunque sea 0) como verdadero; queda fijado
+    // para que el opcode de resto no cambie esa regla por el camino.
+    let salida = salida(
+        r#"
+variable cero: Exacto = 0.0
+variable cinco: Exacto = 5.0
+escribir(cero y cinco)
+escribir(cero o cinco)
+escribir(cinco y cinco)
+"#,
+    );
+    assert_eq!(
+        salida,
+        vec!["verdadero", "verdadero", "verdadero"],
+        "salida: {salida:?}"
+    );
+}
+
+#[test]
+fn division_de_exactos_redondea_y_recorta_ceros() {
+    // `10.0 / 4.0` daba 20 decimales fijos y `2.0 / 3.0` truncaba: la división
+    // ahora redondea mitad afuera y recorta ceros hasta la escala del mayor.
+    let salida = salida(
+        r#"
+variable diez: Exacto = 10.0
+variable cuatro: Exacto = 4.0
+escribir(diez / cuatro)
+variable dos: Exacto = 2.0
+variable tres: Exacto = 3.0
+escribir(dos / tres)
+variable cero: Exacto = 0.0
+escribir(diez % cero)
+"#,
+    );
+    assert_eq!(
+        salida,
+        vec!["2.5", "0.66666666666666666667", "nulo"],
+        "salida: {salida:?}"
+    );
 }
