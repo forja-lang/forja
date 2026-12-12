@@ -34,12 +34,21 @@
 #include <sys/stat.h>
 
 #ifdef _WIN32
+/* `winsock2.h` va antes de `<windows.h>`: si entra después, `windows.h` ya
+ * incluyó `winsock.h` y las dos cabeceras chocan. Necesita `-lws2_32`. */
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <direct.h>
 #define getcwd _getcwd
 #else
 #include <dirent.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
 #endif
 
 /* ── memoria ──────────────────────────────────────────────────────────── */
@@ -635,6 +644,7 @@ int64_t forja_longitud_dinamica(void *v) {
 }
 
 void forja_imprimir_arreglo(void *pv);
+void forja_imprimir_mapa(void *pm);
 char *forja_arreglo_a_texto(void *pv);
 
 /* `escribir(v)` cuando el tipo del slot es una suposición. */
@@ -645,6 +655,9 @@ void forja_imprimir_dinamico(void *v) {
             return;
         case FORJA_T_ARREGLO:
             forja_imprimir_arreglo(v);
+            return;
+        case FORJA_T_MAPA:
+            forja_imprimir_mapa(v);
             return;
         case FORJA_T_TEXTO:
             forja_imprimir_texto((const char *)v);
@@ -725,12 +738,16 @@ char *forja_reemplazar(const char *s, const char *viejo, const char *nuevo) {
     return r;
 }
 
+char *forja_mapa_a_texto(void *pm);
+
 char *forja_a_texto_dinamico(void *v) {
     switch (forja_tag_de(v)) {
         case FORJA_T_CANAL:
             return forja_dup("[<CanalEmisor>,<CanalReceptor>]");
         case FORJA_T_ARREGLO:
             return forja_arreglo_a_texto(v);
+        case FORJA_T_MAPA:
+            return forja_mapa_a_texto(v);
         case FORJA_T_TEXTO:
             return forja_dup((const char *)v);
         default:
@@ -756,45 +773,25 @@ void forja_imprimir_arreglo(void *pv) {
 }
 
 /* Repr de un arreglo como Texto (para concatenar): mismo formato que la
- * impresión y que la VM — `[64,34,90]` / `[a,b]`. */
+ * impresión y que la VM — `[64,34,90]` / `[a,b]` / `[{"k":v}]`. Cada casilla va
+ * por su tag, como en `forja_imprimir_arreglo`. */
 char *forja_arreglo_a_texto(void *pv) {
     ForjaArreglo *a = (ForjaArreglo *)pv;
     if (!a) return forja_dup("nulo");
-    int64_t n = 2;
+    char **partes = (char **)forja_alloc((a->len > 0 ? a->len : 1) * (int64_t)sizeof(char *));
+    int64_t n = 3; /* corchetes y NUL, más una coma de más */
     for (int64_t i = 0; i < a->len; i++) {
-        void *dato = (void *)(intptr_t)a->datos[i];
-        switch (forja_tag_de(dato)) {
-            case FORJA_T_ARREGLO:
-                n += (int64_t)strlen(forja_arreglo_a_texto(dato));
-                break;
-            case FORJA_T_TEXTO:
-                n += (int64_t)strlen((const char *)dato);
-                break;
-            default:
-                n += 24;
-        }
-        n += 1; /* separador */
+        partes[i] = forja_a_texto_dinamico((void *)(intptr_t)a->datos[i]);
+        n += (int64_t)strlen(partes[i]) + 1;
     }
-    char *r = forja_texto_alloc(n + 1);
+    char *r = forja_texto_alloc(n);
     char *p = r;
     *p++ = '[';
     for (int64_t i = 0; i < a->len; i++) {
         if (i) *p++ = ',';
-        void *dato = (void *)(intptr_t)a->datos[i];
-        switch (forja_tag_de(dato)) {
-            case FORJA_T_ARREGLO:
-            case FORJA_T_TEXTO: {
-                char *t = forja_tag_de(dato) == FORJA_T_ARREGLO
-                              ? forja_arreglo_a_texto(dato)
-                              : (char *)dato;
-                size_t l = strlen(t);
-                memcpy(p, t, l);
-                p += l;
-                break;
-            }
-            default:
-                p += sprintf(p, "%lld", (long long)a->datos[i]);
-        }
+        size_t l = strlen(partes[i]);
+        memcpy(p, partes[i], l);
+        p += l;
     }
     *p++ = ']';
     *p = '\0';
@@ -964,7 +961,7 @@ char *forja_mapa_valor_a_texto_i64(void *pm, int64_t clave) {
     ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL) : NULL;
     if (!p || !p->usado) return forja_dup("nulo");
     if (p->valor_texto) return forja_dup((const char *)(size_t)p->valor);
-    return forja_a_texto(p->valor);
+    return forja_a_texto_dinamico((void *)(intptr_t)p->valor);
 }
 
 char *forja_mapa_valor_a_texto_texto(void *pm, const char *clave) {
@@ -972,7 +969,7 @@ char *forja_mapa_valor_a_texto_texto(void *pm, const char *clave) {
     ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_texto(clave), -1, clave) : NULL;
     if (!p || !p->usado) return forja_dup("nulo");
     if (p->valor_texto) return forja_dup((const char *)(size_t)p->valor);
-    return forja_a_texto(p->valor);
+    return forja_a_texto_dinamico((void *)(intptr_t)p->valor);
 }
 
 /* ── canales e hilos ──────────────────────────────────────────────────── */
@@ -1213,26 +1210,645 @@ int64_t forja_hilo_unir(void *hilo) {
 }
 #endif
 
-/* Imprime un mapa como `{clave: valor, …}`. */
+/* ── sockets (TCP cliente y UDP) ──────────────────────────────────────── */
+/* Contrato de `forja-native` (`native_registry/sockets.rs`), traducido a lo que
+ * se puede hacer sin excepciones: -1 donde la VM lanza error y texto vacío al
+ * cerrar el peer o al vencer el timeout. El handle es un índice a la tabla de
+ * abajo, igual que `socket_reservar` en la VM, y **no** vive en la arena: un
+ * socket no es un texto ni un arreglo y el registro de tags lo clasificaric
+ * mal (mismo motivo que `forja_hilo_lanzar`). */
+#define FORJA_MAX_SOCKETS 128
+
+#ifdef _WIN32
+typedef SOCKET ForjaDescriptor;
+typedef int ForjaSockLen;
+#define FORJA_DESCRIPTOR_INVALIDO INVALID_SOCKET
+#else
+typedef int ForjaDescriptor;
+typedef socklen_t ForjaSockLen;
+#define FORJA_DESCRIPTOR_INVALIDO (-1)
+#endif
+
+typedef struct {
+    ForjaDescriptor fd;
+    int64_t conectado;
+    char local[64];
+    char remota[64];
+} ForjaSocket;
+
+static ForjaSocket forja_sockets[FORJA_MAX_SOCKETS];
+static int forja_sockets_listos = 0;
+
+/* `WSAStartup` una sola vez (`sockets_listos`). Si dos hilos llegan juntos en
+ * la primera conexión, ambos lo llaman: es una llamada con cuenta de
+ * referencias, así que repetirla no hace daño. */
+static void forja_socket_init(void) {
+    if (forja_sockets_listos) return;
+    for (int64_t i = 0; i < FORJA_MAX_SOCKETS; i++) {
+        forja_sockets[i].fd = FORJA_DESCRIPTOR_INVALIDO;
+        forja_sockets[i].conectado = 0;
+    }
+#ifdef _WIN32
+    WSADATA datos;
+    WSAStartup(MAKEWORD(2, 2), &datos);
+#endif
+    forja_sockets_listos = 1;
+}
+
+/* Handle → socket; NULL si no es un handle vivo. */
+static ForjaSocket *forja_socket_de(int64_t handle) {
+    forja_socket_init();
+    if (handle < 1 || handle > FORJA_MAX_SOCKETS) return NULL;
+    ForjaSocket *s = &forja_sockets[handle - 1];
+    return s->fd == FORJA_DESCRIPTOR_INVALIDO ? NULL : s;
+}
+
+/* Slot libre (handle = índice + 1) o -1 si la tabla está llena. */
+static int64_t forja_socket_libre(void) {
+    forja_socket_init();
+    for (int64_t i = 0; i < FORJA_MAX_SOCKETS; i++) {
+        if (forja_sockets[i].fd == FORJA_DESCRIPTOR_INVALIDO) return i + 1;
+    }
+    return -1;
+}
+
+static int forja_socket_ultimo_error(void) {
+#ifdef _WIN32
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+/* Errores que la VM trata como «no hay datos»: `_socket_recibir` devuelve "". */
+static int forja_socket_error_benigno(int error) {
+#ifdef _WIN32
+    return error == WSAEWOULDBLOCK || error == WSAETIMEDOUT ||
+           error == WSAECONNRESET || error == WSAECONNABORTED;
+#else
+    return error == EAGAIN || error == EWOULDBLOCK || error == ETIMEDOUT ||
+           error == ECONNRESET || error == ECONNABORTED || error == EPIPE;
+#endif
+}
+
+static int forja_socket_en_progreso(int error) {
+#ifdef _WIN32
+    return error == WSAEWOULDBLOCK;
+#else
+    return error == EINPROGRESS || error == EWOULDBLOCK || error == EAGAIN;
+#endif
+}
+
+static void forja_socket_cerrar_fd(ForjaDescriptor fd) {
+#ifdef _WIN32
+    closesocket(fd);
+#else
+    close(fd);
+#endif
+}
+
+/* `ms` <= 0 = sin límite, como `_socket_fijar_timeout(x, 0)` en la VM. */
+static void forja_socket_timeout(ForjaDescriptor fd, int64_t ms) {
+#ifdef _WIN32
+    DWORD espera = (DWORD)(ms > 0 ? ms : 0);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&espera, (int)sizeof espera);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&espera, (int)sizeof espera);
+#else
+    struct timeval espera;
+    espera.tv_sec = (time_t)(ms > 0 ? ms / 1000 : 0);
+    espera.tv_usec = (suseconds_t)(ms > 0 ? (ms % 1000) * 1000 : 0);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &espera, sizeof espera);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &espera, sizeof espera);
+#endif
+}
+
+/* `connect` no respeta `SO_SNDTIMEO` en Windows: se conecta sin bloquear y se
+ * espera con `select`, así una IP que no contesta no cuelga el programa (la VM
+ * usa `connect_timeout` de 3 s). 0 si conectó. */
+static int forja_socket_conectar(ForjaDescriptor fd, const struct sockaddr *dir,
+                                 int largo, int64_t ms) {
+    if (ms > 0) {
+#ifdef _WIN32
+        u_long modo = 1;
+        if (ioctlsocket(fd, FIONBIO, &modo) != 0) return -1;
+#else
+        int banderas = fcntl(fd, F_GETFL, 0);
+        if (banderas < 0 || fcntl(fd, F_SETFL, banderas | O_NONBLOCK) < 0) return -1;
+#endif
+    }
+    int conectado = connect(fd, dir, largo) == 0;
+    if (!conectado && ms > 0 && forja_socket_en_progreso(forja_socket_ultimo_error())) {
+        fd_set escritura;
+        FD_ZERO(&escritura);
+        FD_SET(fd, &escritura);
+        struct timeval espera;
+        espera.tv_sec = (long)(ms / 1000);
+        espera.tv_usec = (long)((ms % 1000) * 1000);
+#ifdef _WIN32
+        int listos = select(0, NULL, &escritura, NULL, &espera);
+#else
+        int listos = select(fd + 1, NULL, &escritura, NULL, &espera);
+#endif
+        int error = 0;
+        ForjaSockLen largo_error = (ForjaSockLen)sizeof error;
+        if (listos > 0 &&
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&error, &largo_error) == 0 &&
+            error == 0) {
+            conectado = 1;
+        }
+    }
+    if (ms > 0) {
+#ifdef _WIN32
+        u_long modo = 0;
+        ioctlsocket(fd, FIONBIO, &modo);
+#else
+        int banderas = fcntl(fd, F_GETFL, 0);
+        if (banderas >= 0) fcntl(fd, F_SETFL, banderas & ~O_NONBLOCK);
+#endif
+    }
+    return conectado ? 0 : -1;
+}
+
+/* `ip:puerto` como el `Display` de `SocketAddr` de la VM (`[::1]:80`). */
+static void forja_socket_direccion(ForjaDescriptor fd, int remota, char *salida) {
+    struct sockaddr_storage dir;
+    ForjaSockLen largo = (ForjaSockLen)sizeof dir;
+    salida[0] = '\0';
+    int ok = remota ? getpeername(fd, (struct sockaddr *)&dir, &largo)
+                    : getsockname(fd, (struct sockaddr *)&dir, &largo);
+    if (ok != 0) return;
+    char host[48];
+    char puerto[16];
+    if (getnameinfo((struct sockaddr *)&dir, largo, host, (ForjaSockLen)sizeof host,
+                    puerto, (ForjaSockLen)sizeof puerto,
+                    NI_NUMERICHOST | NI_NUMERICSERV) != 0) {
+        return;
+    }
+    if (strchr(host, ':')) {
+        snprintf(salida, 64, "[%s]:%s", host, puerto);
+    } else {
+        snprintf(salida, 64, "%s:%s", host, puerto);
+    }
+}
+
+/* `_socket_tcp_conectar(direccion, puerto)`: handle o -1. */
+int64_t forja_socket_tcp_conectar(const char *direccion, int64_t puerto) {
+    forja_socket_init();
+    if (!direccion || puerto < 1 || puerto > 65535) return -1;
+    char servicio[16];
+    snprintf(servicio, sizeof servicio, "%lld", (long long)puerto);
+    struct addrinfo pistas;
+    memset(&pistas, 0, sizeof pistas);
+    pistas.ai_family = AF_UNSPEC;
+    pistas.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(direccion, servicio, &pistas, &res) != 0) return -1;
+    int64_t handle = -1;
+    for (struct addrinfo *a = res; a && handle < 0; a = a->ai_next) {
+        ForjaDescriptor fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd == FORJA_DESCRIPTOR_INVALIDO) continue;
+        if (forja_socket_conectar(fd, a->ai_addr, (int)a->ai_addrlen, 3000) != 0) {
+            forja_socket_cerrar_fd(fd);
+            continue;
+        }
+        int64_t libre = forja_socket_libre();
+        if (libre < 0) {
+            forja_socket_cerrar_fd(fd);
+            break;
+        }
+        ForjaSocket *s = &forja_sockets[libre - 1];
+        s->fd = fd;
+        s->conectado = 1;
+        /* La VM deja 3 s de lectura/escritura al conectar. */
+        forja_socket_timeout(fd, 3000);
+        forja_socket_direccion(fd, 0, s->local);
+        forja_socket_direccion(fd, 1, s->remota);
+        handle = libre;
+    }
+    freeaddrinfo(res);
+    return handle;
+}
+
+/* `_socket_enviar`: bytes escritos, -1 si falla. Escribe todo (`write_all`). */
+int64_t forja_socket_enviar(int64_t handle, const char *datos) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado || !datos) return -1;
+    int64_t largo = (int64_t)strlen(datos);
+    int64_t escritos = 0;
+    while (escritos < largo) {
+        int n = (int)send(s->fd, datos + escritos, (int)(largo - escritos), 0);
+        if (n <= 0) return -1;
+        escritos += n;
+    }
+    return escritos;
+}
+
+/* `_socket_recibir`: lo leído; "" al cerrar el peer o al vencer el timeout
+ * (la VM hace lo mismo). shortcut: los bytes van crudos, así que un NUL los
+ * corta (los protocolos de texto no lo usan; para binario está
+ * `_socket_recibir_binario`). */
+char *forja_socket_recibir(int64_t handle, int64_t tamano) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado) return forja_dup("");
+    int64_t n = tamano < 1 ? 1 : (tamano > 65536 ? 65536 : tamano);
+    char *buffer = forja_texto_alloc(n + 1);
+    int leidos = (int)recv(s->fd, buffer, (int)n, 0);
+    if (leidos <= 0) {
+        if (leidos == 0) s->conectado = 0;
+        else if (!forja_socket_error_benigno(forja_socket_ultimo_error())) s->conectado = 0;
+        return forja_dup("");
+    }
+    buffer[leidos] = '\0';
+    return buffer;
+}
+
+void forja_socket_cerrar(int64_t handle) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s) return;
+    forja_socket_cerrar_fd(s->fd);
+    s->fd = FORJA_DESCRIPTOR_INVALIDO;
+    s->conectado = 0;
+    s->local[0] = '\0';
+    s->remota[0] = '\0';
+}
+
+int64_t forja_socket_activo(int64_t handle) {
+    ForjaSocket *s = forja_socket_de(handle);
+    return s && s->conectado ? 1 : 0;
+}
+
+void forja_socket_fijar_timeout(int64_t handle, int64_t ms) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (s) forja_socket_timeout(s->fd, ms);
+}
+
+char *forja_socket_direccion_local(int64_t handle) {
+    ForjaSocket *s = forja_socket_de(handle);
+    return forja_dup(s && s->local[0] ? s->local : "");
+}
+
+char *forja_socket_direccion_remota(int64_t handle) {
+    ForjaSocket *s = forja_socket_de(handle);
+    return forja_dup(s && s->remota[0] ? s->remota : "");
+}
+
+/* ── UDP ──────────────────────────────────────────────────────────────── */
+
+/* `_socket_udp_escuchar(puerto)`: bind en 0.0.0.0 (puerto 0 = lo elige el SO). */
+int64_t forja_socket_udp_escuchar(int64_t puerto) {
+    forja_socket_init();
+    if (puerto < 0 || puerto > 65535) return -1;
+    ForjaDescriptor fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd == FORJA_DESCRIPTOR_INVALIDO) return -1;
+    struct sockaddr_in dir;
+    memset(&dir, 0, sizeof dir);
+    dir.sin_family = AF_INET;
+    dir.sin_addr.s_addr = htonl(INADDR_ANY);
+    dir.sin_port = htons((unsigned short)puerto);
+    if (bind(fd, (struct sockaddr *)&dir, (int)sizeof dir) != 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    int64_t libre = forja_socket_libre();
+    if (libre < 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    ForjaSocket *s = &forja_sockets[libre - 1];
+    s->fd = fd;
+    s->conectado = 1;
+    /* La VM deja 2 s de lectura a un socket UDP. */
+    forja_socket_timeout(fd, 2000);
+    forja_socket_direccion(fd, 0, s->local);
+    return libre;
+}
+
+/* `_socket_udp_enviar(socket, datos, direccion, puerto)`: bytes o -1. */
+int64_t forja_socket_udp_enviar(int64_t handle, const char *datos, const char *direccion,
+                                int64_t puerto) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !direccion || puerto < 1 || puerto > 65535) return -1;
+    char servicio[16];
+    snprintf(servicio, sizeof servicio, "%lld", (long long)puerto);
+    struct addrinfo pistas;
+    memset(&pistas, 0, sizeof pistas);
+    pistas.ai_family = AF_UNSPEC;
+    pistas.ai_socktype = SOCK_DGRAM;
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(direccion, servicio, &pistas, &res) != 0) return -1;
+    int64_t enviados = -1;
+    for (struct addrinfo *a = res; a && enviados < 0; a = a->ai_next) {
+        int n = (int)sendto(s->fd, datos, (int)strlen(datos), 0, a->ai_addr,
+                            (int)a->ai_addrlen);
+        if (n > 0) enviados = n;
+    }
+    freeaddrinfo(res);
+    return enviados;
+}
+
+/* `_socket_udp_recibir(socket, tamano)`: datagrama como texto, "" si no hay. */
+char *forja_socket_udp_recibir(int64_t handle, int64_t tamano) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s) return forja_dup("");
+    int64_t n = tamano < 1 ? 1 : (tamano > 65536 ? 65536 : tamano);
+    char *buffer = forja_texto_alloc(n + 1);
+    int leidos = (int)recvfrom(s->fd, buffer, (int)n, 0, NULL, NULL);
+    if (leidos <= 0) return forja_dup("");
+    buffer[leidos] = '\0';
+    return buffer;
+}
+
+/* ── HTTP (`std/cliente_http`) ─────────────────────────────────────────── */
+/* Mismas funciones que `native_registry/web.rs`. El mapa viaja como
+ * "clave|valor|clave|valor" (`construir_mapa_texto`) y las líneas se separan
+ * como `str::lines` de Rust: por '\n', sin el '\r' final, sin línea vacía al
+ * final. Los largos son BYTES, no caracteres. */
+
+/* Largo de una línea `[ini, fin)`, descontando el '\r' final. */
+static int64_t forja_linea_fin(const char *texto, int64_t largo, int64_t ini) {
+    int64_t fin = ini;
+    while (fin < largo && texto[fin] != '\n') fin++;
+    if (fin > ini && texto[fin - 1] == '\r') fin--;
+    return fin;
+}
+
+/* Inicio de la línea siguiente a la que empieza en `ini` (o `largo`). */
+static int64_t forja_linea_siguiente(const char *texto, int64_t largo, int64_t ini) {
+    int64_t i = ini;
+    while (i < largo && texto[i] != '\n') i++;
+    return i < largo ? i + 1 : largo;
+}
+
+/* `{clave}|{valor}|…` de cabeceras `clave: valor` (clave en minúsculas). */
+char *forja_http_parsear_cabeceras(const char *texto) {
+    if (!texto) return forja_dup("");
+    int64_t largo = (int64_t)strlen(texto);
+    char *salida = forja_texto_alloc(largo + 8);
+    char *o = salida;
+    int primero = 1;
+    int64_t i = 0;
+    while (i <= largo) {
+        int64_t ini = i;
+        int64_t fin = forja_linea_fin(texto, largo, ini);
+        i = fin;
+        while (i < largo && texto[i] != '\n') i++;
+        if (i < largo) i++;
+        const char *dos_puntos = memchr(texto + ini, ':', (size_t)(fin - ini));
+        if (fin <= ini || !dos_puntos) {
+            if (ini >= largo) break;
+            continue;
+        }
+        int64_t corte = (int64_t)(dos_puntos - texto);
+        int64_t clave_ini = ini;
+        int64_t clave_fin = corte;
+        while (clave_ini < clave_fin && (unsigned char)texto[clave_ini] <= ' ') clave_ini++;
+        while (clave_fin > clave_ini && (unsigned char)texto[clave_fin - 1] <= ' ') clave_fin--;
+        int64_t valor_ini = corte + 1;
+        int64_t valor_fin = fin;
+        while (valor_ini < valor_fin && (unsigned char)texto[valor_ini] <= ' ') valor_ini++;
+        while (valor_fin > valor_ini && (unsigned char)texto[valor_fin - 1] <= ' ') valor_fin--;
+        if (!primero) *o++ = '|';
+        primero = 0;
+        for (int64_t k = clave_ini; k < clave_fin; k++) {
+            *o++ = (char)tolower((unsigned char)texto[k]);
+        }
+        *o++ = '|';
+        memcpy(o, texto + valor_ini, (size_t)(valor_fin - valor_ini));
+        o += valor_fin - valor_ini;
+        if (ini >= largo) break;
+    }
+    *o = '\0';
+    return salida;
+}
+
+/* Respuesta HTTP cruda → `codigo|…|status|…|cabeceras|…|cuerpo|…`. */
+char *forja_http_parsear_respuesta(const char *texto) {
+    if (!texto) return forja_dup("");
+    int64_t largo = (int64_t)strlen(texto);
+    char *salida = forja_texto_alloc(largo + 96);
+    /* `HTTP/1.1 200 OK` → código y status (`splitn(3, ' ')`). */
+    int64_t fin_primera = forja_linea_fin(texto, largo, 0);
+    int64_t p1 = 0;
+    while (p1 < fin_primera && texto[p1] != ' ') p1++;
+    if (p1 >= fin_primera) return forja_dup("");
+    int64_t codigo_ini = p1 + 1;
+    int64_t codigo_fin = codigo_ini;
+    while (codigo_fin < fin_primera && texto[codigo_fin] != ' ') codigo_fin++;
+    int64_t status_ini = codigo_fin < fin_primera ? codigo_fin + 1 : codigo_fin;
+    /* La línea vacía separa cabeceras de cuerpo. */
+    int64_t sep = -1;
+    int64_t cuerpo_ini = largo;
+    int64_t i = forja_linea_siguiente(texto, largo, 0);
+    while (i < largo) {
+        int64_t fin = forja_linea_fin(texto, largo, i);
+        if (fin == i) {
+            sep = i;
+            int64_t j = i;
+            while (j < largo && texto[j] != '\n') j++;
+            cuerpo_ini = j < largo ? j + 1 : largo;
+            break;
+        }
+        i = fin;
+        while (i < largo && texto[i] != '\n') i++;
+        if (i < largo) i++;
+    }
+    char *o = salida;
+    memcpy(o, "codigo|", 7);
+    o += 7;
+    memcpy(o, texto + codigo_ini, (size_t)(codigo_fin - codigo_ini));
+    o += codigo_fin - codigo_ini;
+    memcpy(o, "|status|", 8);
+    o += 8;
+    memcpy(o, texto + status_ini, (size_t)(fin_primera - status_ini));
+    o += fin_primera - status_ini;
+    memcpy(o, "|cabeceras|", 11);
+    o += 11;
+    /* Cabeceras: cada línea + '\n', con `trim_end` al cerrar la sección. */
+    char *cabeceras_ini = o;
+    int64_t limite_cabeceras = sep < 0 ? largo : sep;
+    for (i = forja_linea_siguiente(texto, largo, 0); i < limite_cabeceras;) {
+        int64_t fin = forja_linea_fin(texto, largo, i);
+        memcpy(o, texto + i, (size_t)(fin - i));
+        o += fin - i;
+        *o++ = '\n';
+        i = fin;
+        while (i < largo && texto[i] != '\n') i++;
+        if (i < largo) i++;
+    }
+    while (o > cabeceras_ini && (unsigned char)o[-1] <= ' ') o--;
+    memcpy(o, "|cuerpo|", 8);
+    o += 8;
+    char *cuerpo_salida = o;
+    for (i = cuerpo_ini; i < largo;) {
+        int64_t fin = forja_linea_fin(texto, largo, i);
+        memcpy(o, texto + i, (size_t)(fin - i));
+        o += fin - i;
+        *o++ = '\n';
+        i = fin;
+        while (i < largo && texto[i] != '\n') i++;
+        if (i < largo) i++;
+    }
+    while (o > cuerpo_salida && (unsigned char)o[-1] <= ' ') o--;
+    *o = '\0';
+    return salida;
+}
+
+/* Arma el request: método, ruta, cabeceras y cuerpo (`Content-Length` en
+ * BYTES si el cuerpo no está vacío y no vino ya). */
+char *forja_http_crear_solicitud_raw(const char *metodo, const char *ruta,
+                                     const char *cabeceras_texto, const char *cuerpo) {
+    if (!metodo) metodo = "";
+    if (!ruta) ruta = "";
+    if (!cabeceras_texto) cabeceras_texto = "";
+    if (!cuerpo) cuerpo = "";
+    int64_t largo_cuerpo = (int64_t)strlen(cuerpo);
+    int64_t cantidad_cabeceras = 1;
+    for (const char *c = cabeceras_texto; *c; c++) {
+        if (*c == '|') cantidad_cabeceras++;
+    }
+    int64_t capacidad = (int64_t)strlen(metodo) + (int64_t)strlen(ruta) +
+                        (int64_t)strlen(cabeceras_texto) + largo_cuerpo +
+                        4 * cantidad_cabeceras + 64;
+    char *salida = forja_texto_alloc(capacidad);
+    char *o = salida;
+    o += sprintf(o, "%s %s HTTP/1.1\r\n", metodo, ruta);
+    int tiene_content_length = 0;
+    const char *p = cabeceras_texto;
+    while (*p) {
+        const char *barra = strchr(p, '|');
+        if (!barra) break;
+        const char *siguiente = strchr(barra + 1, '|');
+        int64_t largo_clave = (int64_t)(barra - p);
+        int64_t largo_valor = siguiente ? (int64_t)(siguiente - (barra + 1))
+                                        : (int64_t)strlen(barra + 1);
+        if (largo_clave == 14 && strncmp(p, "content-length", 14) == 0) {
+            tiene_content_length = 1;
+        }
+        memcpy(o, p, (size_t)largo_clave);
+        o += largo_clave;
+        memcpy(o, ": ", 2);
+        o += 2;
+        memcpy(o, barra + 1, (size_t)largo_valor);
+        o += largo_valor;
+        memcpy(o, "\r\n", 2);
+        o += 2;
+        if (!siguiente) break;
+        p = siguiente + 1;
+    }
+    if (largo_cuerpo > 0) {
+        if (!tiene_content_length) {
+            o += sprintf(o, "Content-Length: %lld\r\n", (long long)largo_cuerpo);
+        }
+        memcpy(o, "\r\n", 2);
+        o += 2;
+        memcpy(o, cuerpo, (size_t)largo_cuerpo);
+        o += largo_cuerpo;
+    } else {
+        memcpy(o, "\r\n", 2);
+        o += 2;
+    }
+    *o = '\0';
+    return salida;
+}
+
+/* Imprime un mapa como `{"clave":valor,…}`, el formato de la VM
+ * (`mostrar_valor`): clave entre comillas y el valor por su tag. */
+/* Clave de un par como texto (las claves de la VM son `String`). */
+static const char *forja_clave_de(const ForjaPar *p, char *buf, size_t n) {
+    if (p->clave_texto) return p->clave_texto;
+    snprintf(buf, n, "%lld", (long long)p->clave);
+    return buf;
+}
+
+static int forja_par_cmp(const void *a, const void *b) {
+    const ForjaPar *p = *(const ForjaPar *const *)a;
+    const ForjaPar *q = *(const ForjaPar *const *)b;
+    char ba[32], bb[32];
+    return strcmp(forja_clave_de(p, ba, sizeof ba), forja_clave_de(q, bb, sizeof bb));
+}
+
+/* Entradas usadas del mapa, ordenadas por clave (texto). La VM ordena igual:
+ * el orden de un `HashMap` es aleatorio por proceso, así que sin esto la misma
+ * línea de salida (o el mismo JSON) cambiaba entre corridas. */
+static ForjaPar **forja_mapa_ordenado(ForjaMapa *m, int64_t *n) {
+    *n = 0;
+    if (!m) return NULL;
+    ForjaPar **v =
+        (ForjaPar **)forja_alloc((m->len > 0 ? m->len : 1) * (int64_t)sizeof(ForjaPar *));
+    int64_t k = 0;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->tabla[i].usado) v[k++] = &m->tabla[i];
+    }
+    if (k > 1) qsort(v, (size_t)k, sizeof(ForjaPar *), forja_par_cmp);
+    *n = k;
+    return v;
+}
+
 void forja_imprimir_mapa(void *pm) {
     ForjaMapa *m = (ForjaMapa *)pm;
     fputc('{', stdout);
     int64_t impresos = 0;
     if (m) {
-        for (int64_t i = 0; i < m->cap; i++) {
-            ForjaPar *p = &m->tabla[i];
-            if (!p->usado) continue;
-            if (impresos++) fputs(", ", stdout);
+        int64_t n_orden = 0;
+        ForjaPar **orden = forja_mapa_ordenado(m, &n_orden);
+        for (int64_t i = 0; i < n_orden; i++) {
+            ForjaPar *p = orden[i];
+            if (impresos++) fputc(',', stdout);
+            fputc('"', stdout);
             if (p->clave_texto) {
                 fputs(p->clave_texto, stdout);
             } else {
                 printf("%lld", (long long)p->clave);
             }
-            fputs(": ", stdout);
-            printf("%lld", (long long)p->valor);
+            fputs("\":", stdout);
+            forja_imprimir_dinamico((void *)(intptr_t)p->valor);
         }
     }
     fputc('}', stdout);
+}
+
+/* Repr de un mapa como Texto (para concatenar y para `a_texto`): el mismo
+ * formato que `forja_imprimir_mapa`. */
+char *forja_mapa_a_texto(void *pm) {
+    ForjaMapa *m = (ForjaMapa *)pm;
+    if (!m) return forja_dup("nulo");
+    char **valores = (char **)forja_alloc((m->len > 0 ? m->len : 1) * (int64_t)sizeof(char *));
+    int64_t orden_n = 0;
+    ForjaPar **orden = forja_mapa_ordenado(m, &orden_n);
+    int64_t n = 3; /* llaves y NUL, más una coma de más */
+    int64_t usados = 0;
+    for (int64_t i = 0; i < orden_n; i++) {
+        ForjaPar *p = orden[i];
+        valores[usados] = forja_a_texto_dinamico((void *)(intptr_t)p->valor);
+        n += (int64_t)strlen(valores[usados]) + 4; /* "clave":valor y una coma */
+        n += p->clave_texto ? (int64_t)strlen(p->clave_texto) : 24;
+        usados++;
+    }
+    char *r = forja_texto_alloc(n);
+    char *p = r;
+    *p++ = '{';
+    usados = 0;
+    for (int64_t i = 0; i < orden_n; i++) {
+        ForjaPar *par = orden[i];
+        if (usados) *p++ = ',';
+        *p++ = '"';
+        if (par->clave_texto) {
+            size_t l = strlen(par->clave_texto);
+            memcpy(p, par->clave_texto, l);
+            p += l;
+        } else {
+            p += sprintf(p, "%lld", (long long)par->clave);
+        }
+        *p++ = '"';
+        *p++ = ':';
+        size_t l = strlen(valores[usados]);
+        memcpy(p, valores[usados], l);
+        p += l;
+        usados++;
+    }
+    *p++ = '}';
+    *p = '\0';
+    return r;
 }
 
 /* ── Exacto (decimal de precisión arbitraria) ─────────────────────────── */
@@ -3071,20 +3687,22 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
             const ForjaMapa *m = (const ForjaMapa *)p;
             forja_buf_agregar(b, "{", 1);
             int64_t escritos = 0;
-            /* Orden de la tabla (hash), igual que el `HashMap` de la VM: el
-             * orden de claves no está garantizado en ninguno de los dos. */
-            for (int64_t i = 0; m && i < m->cap; i++) {
-                if (!m->tabla[i].usado) continue;
+            /* Claves ordenadas, igual que el `json_stringificar` de la VM:
+             * el orden del `HashMap` cambiaría el JSON entre corridas. */
+            int64_t orden_n = 0;
+            ForjaPar **orden = forja_mapa_ordenado((ForjaMapa *)m, &orden_n);
+            for (int64_t i = 0; i < orden_n; i++) {
+                ForjaPar *par = orden[i];
                 if (escritos++) forja_buf_agregar(b, ",", 1);
-                if (m->tabla[i].clave_texto) {
-                    forja_buf_json_texto(b, m->tabla[i].clave_texto);
+                if (par->clave_texto) {
+                    forja_buf_json_texto(b, par->clave_texto);
                 } else {
                     char clave[32];
-                    snprintf(clave, sizeof clave, "%lld", (long long)m->tabla[i].clave);
+                    snprintf(clave, sizeof clave, "%lld", (long long)par->clave);
                     forja_buf_json_texto(b, clave);
                 }
                 forja_buf_agregar(b, ":", 1);
-                forja_json_valor(b, FORJA_JSON_TAG, m->tabla[i].valor);
+                forja_json_valor(b, FORJA_JSON_TAG, par->valor);
             }
             forja_buf_agregar(b, "}", 1);
             return;

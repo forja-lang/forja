@@ -5,6 +5,10 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+/// Librerías extra del runtime: winsock (`runtime.c`) no está en la libc de
+/// Windows y hay que pedirla al linkear.
+const LINK_RUNTIME: &[&str] = if cfg!(windows) { &["-lws2_32"] } else { &[] };
+
 fn ir(fuente: &str) -> String {
     forja::compilar_a_llvm(fuente).expect("LLVM IR")
 }
@@ -47,6 +51,7 @@ fn ejecutar_nativo_con_codigo(fuente: &str) -> Option<(i32, String)> {
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
     let salida = Command::new("clang")
         .args(["-O1", "-w"])
+        .args(LINK_RUNTIME)
         .arg("-o")
         .arg(&exe)
         .arg(&ll)
@@ -798,9 +803,12 @@ escribir(e)
             "no está soportado",
         ),
         (
-            "tipo Color = Rojo | Verde
-variable c = Rojo
-escribir(c)
+            "funcion doble(x) { retornar x * 2 }
+funcion main() {
+    variable g = doble
+    escribir(g)
+}
+main()
 ",
             "no está soportado",
         ),
@@ -978,7 +986,7 @@ escribir(longitud(r))
             salida,
             "[1,2,3]
 [uno,dos]
-{7: 70, k: 3}
+{\"7\":70,\"k\":3}
 [9,9,9,9,9]
 5
 "
@@ -1312,6 +1320,7 @@ main()
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
     let compilado = Command::new("clang")
         .args(["-O1", "-w"])
+        .args(LINK_RUNTIME)
         .arg("-o")
         .arg(&exe)
         .arg(&ll)
@@ -1768,6 +1777,7 @@ fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
     let compilacion = Command::new("clang")
         .args(["-O1", "-w"])
+        .args(LINK_RUNTIME)
         .arg("-o")
         .arg(&exe)
         .arg(&ll)
@@ -1785,10 +1795,11 @@ fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
 /// Corre un ejecutable con tope de tiempo y devuelve `(código, salida)`. La
 /// salida va a un archivo (un pipe lleno colgaría al hijo) y se normaliza el
 /// `\r\n` que agrega stdout en Windows, como [`ejecutar_nativo_con_codigo`].
-fn correr_con_tope(exe: &std::path::Path) -> (i32, String) {
+fn correr_con_tope(exe: &std::path::Path, entorno: &[(&str, &str)]) -> (i32, String) {
     let registro = exe.with_extension("salida");
     let archivo = std::fs::File::create(&registro).expect("log de salida");
     let mut hijo = Command::new(exe)
+        .envs(entorno.iter().copied())
         .stdout(std::process::Stdio::from(
             archivo.try_clone().expect("clonar log"),
         ))
@@ -1815,8 +1826,18 @@ fn correr_con_tope(exe: &std::path::Path) -> (i32, String) {
 
 /// `forja aot` de un fuente: compila, corre (con tope) y limpia el temporal.
 fn salida_nativa_desde(fuente: &str, nombre: &str) -> Option<String> {
+    salida_nativa_con_entorno(fuente, nombre, &[])
+}
+
+/// Igual que [`salida_nativa_desde`] pero con variables de entorno para el
+/// binario (y el mismo tope).
+fn salida_nativa_con_entorno(
+    fuente: &str,
+    nombre: &str,
+    entorno: &[(&str, &str)],
+) -> Option<String> {
     let exe = compilar_nativo_desde(fuente, nombre)?;
-    let (codigo, salida) = correr_con_tope(&exe);
+    let (codigo, salida) = correr_con_tope(&exe, entorno);
     if let Some(directorio) = exe.parent() {
         let _ = std::fs::remove_dir_all(directorio);
     }
@@ -1964,12 +1985,105 @@ fn xhb_ejemplo_igual_que_la_vm() {
 #[test]
 fn xhb_parsear_y_serializar_igual_que_la_vm() {
     // Lo que hace `ejemplos/otros/ejemplo_xhb_dinamico.fa` sin el archivo en
-    // disco (ese ejemplo no compila nativo: llama `obtener("ARCHIVO_XHB")`, que
-    // es el `obtener(arreglo, indice)` de la VM, con un solo argumento, y la
-    // ruta nativa todavía no implementa ese builtin).
+    // disco: parseo y serialización del XML del propio ejemplo.
     if let Some(nativo) = salida_nativa_desde(XHB_FUENTE, "xhb") {
         assert_eq!(nativo, salida_vm_desde(XHB_FUENTE));
     }
+}
+
+/// XHB mínimo para los ejemplos que leen el archivo de `ARCHIVO_XHB`.
+const XHB_DEMO: &str = "<?xml version=\"1.0\"?>\n<homebank v=\"1.3\" d=\"050204\">\n<properties title=\"Mi Presupuesto Familiar\" curr=\"1\"/>\n<cur key=\"1\" flags=\"0\" iso=\"ARS\" name=\"Peso Argentino\" symb=\"$\" syprf=\"1\" dchar=\",\" gchar=\".\" frac=\"2\" rate=\"0\" mdate=\"0\"/>\n<account key=\"1\" pos=\"1\" type=\"1\" curr=\"1\" name=\"Cuenta Corriente BNA\" number=\"00481295\" bankname=\"Banco Nación\" initial=\"150000.00\" minimum=\"0.00\"/>\n<pay key=\"1\" name=\"Supermercado Coto\"/>\n<cat key=\"1\" flags=\"1\" name=\"Alimentos y Víveres\"/>\n<tag key=\"1\" name=\"hogar\"/>\n<ope date=\"737000\" amount=\"-12500.50\" account=\"1\" paymode=\"6\" payee=\"1\" category=\"1\" wording=\"Compra semanal de alimentos\" tags=\"hogar\"/>\n</homebank>\n";
+
+#[test]
+fn obtener_de_un_argumento_lee_la_variable_de_entorno() {
+    // `obtener(nombre)` (la forma de un argumento del builtin) devuelve una
+    // `Opcion<Texto>`, que es lo que esperan los `coincidir` de
+    // `ejemplo_xhb_dinamico.fa`. La VM sólo implementa la forma de dos
+    // argumentos y devuelve nulo, así que no se compara con ella: acá se fija
+    // el contrato de la ruta nativa.
+    let fuente = r#"
+variable env_opt = obtener("FORJA_TEST_OBTENER_AUSENTE")
+coincidir (env_opt) {
+    caso Algo(ruta) -> { escribir("hay: " + ruta) }
+    caso Ninguno -> { escribir("no hay") }
+}
+variable otra = obtener("FORJA_TEST_OBTENER")
+coincidir (otra) {
+    caso Algo(ruta) -> { escribir("hay: " + ruta) }
+    caso Ninguno -> { escribir("no hay") }
+}
+"#;
+    let Some(salida) = salida_nativa_con_entorno(
+        fuente,
+        "obtener_env",
+        &[("FORJA_TEST_OBTENER", "C:/ruta/x.xhb")],
+    ) else {
+        return;
+    };
+    assert_eq!(salida, "no hay\nhay: C:/ruta/x.xhb\n");
+}
+
+#[test]
+fn coincidir_sobre_nulo_cae_al_brazo_por_defecto() {
+    // Un `coincidir` sobre un valor que puede ser nulo leía el tag del enum
+    // desreferenciando el puntero nulo (segfault): `_env`/`obtener` de una
+    // variable que no existe devuelven nulo. Un nulo no coincide con ninguna
+    // variante, así que decide el brazo por defecto y el programa sigue.
+    let fuente = r#"
+variable crudo = _env("FORJA_TEST_OBTENER_AUSENTE")
+coincidir (crudo) {
+    caso Algo(ruta) -> { escribir("hay: " + ruta) }
+    caso _ -> { escribir("defecto") }
+}
+variable env_opt = obtener("FORJA_TEST_OBTENER_AUSENTE")
+coincidir (env_opt) {
+    caso Algo(ruta) -> { escribir("hay: " + ruta) }
+    caso Ninguno -> { escribir("ninguno") }
+}
+escribir("fin")
+"#;
+    if let Some(nativo) = salida_nativa_desde(fuente, "coincidir_nulo") {
+        assert_eq!(nativo, salida_vm_desde(fuente));
+        assert_eq!(nativo, "defecto\nninguno\nfin\n");
+    }
+}
+
+#[test]
+fn ejemplos_xhb_dinamicos_bajan_a_nativo() {
+    // Los dos ejemplos que empiezan con `obtener("ARCHIVO_XHB")` bajan a nativo
+    // y terminan. Se apunta la variable a un XHB temporal para no escribir en
+    // la ruta por defecto que traen los ejemplos.
+    let directorio = std::env::temp_dir().join(format!(
+        "forja_xhb_ejemplo_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&directorio).expect("dir temporal");
+    let xhb = directorio.join("demo.xhb");
+    std::fs::write(&xhb, XHB_DEMO).expect("escribir xhb");
+    let ruta = xhb.to_string_lossy().replace('\\', "/");
+    for (ejemplo, esperado) in [
+        (
+            "ejemplos/otros/ejemplo_xhb_dinamico.fa",
+            "¡ARCHIVO PARSEADO EXITOSAMENTE!",
+        ),
+        (
+            "ejemplos/otros/ejemplo_xhb_a_json.fa",
+            "¡ARCHIVO XHB CONVERTIDO A JSON EXITOSAMENTE!",
+        ),
+    ] {
+        let fuente = std::fs::read_to_string(raiz_repo().join(ejemplo)).expect("leer ejemplo");
+        let Some(salida) =
+            salida_nativa_con_entorno(&fuente, "xhb_ejemplo", &[("ARCHIVO_XHB", &ruta)])
+        else {
+            return;
+        };
+        assert!(salida.contains(esperado), "{ejemplo}:\n{salida}");
+    }
+    let _ = std::fs::remove_dir_all(&directorio);
 }
 
 #[test]
@@ -2021,4 +2135,413 @@ fn compartido_ejemplo_713_igual_que_la_vm() {
     // Cuatro hilos suman sobre la misma celda y el resultado es 4000 (el mutex
     // del runtime, no una copia por VM).
     assert_ejemplo_igual_que_la_vm("ejemplos/stdlib/713_compartido.fa");
+}
+
+// ── `escribir`/`a_texto` de tipos compuestos ───────────────────────────────
+// El texto tiene que ser el de la VM (`mostrar_valor`): `[1,2,3]`, `{"a":1}`,
+// `Clase { campo: valor }`, `<Tipo>`. Los mapas de estos tests tienen una sola
+// clave: el orden de claves de la VM es el de su `HashMap` (aleatorio por
+// proceso), así que con dos o más no hay un texto único que comparar.
+
+#[test]
+fn escribir_y_a_texto_de_arreglos_y_mapas_igual_que_la_vm() {
+    let fuente = r#"
+variable arr = [1, 2, 3]
+variable textos = ["a", "b"]
+variable mapa = {"a": 1}
+variable anidado = {"m": {"x": 2}}
+variable de_mapas = [{"a": 1}, {"b": 2}]
+variable vacio = {}
+escribir(arr)
+escribir(textos)
+escribir(mapa)
+escribir(anidado)
+escribir(de_mapas)
+escribir(vacio)
+escribir(a_texto(arr))
+escribir(a_texto(textos))
+escribir(a_texto(mapa))
+escribir(a_texto(anidado))
+escribir(a_texto(de_mapas))
+escribir("arr = " + arr)
+escribir("mapa = " + mapa)
+escribir("de_mapas = " + de_mapas)
+escribir(anidado["m"])
+escribir(mapa["a"])
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+#[test]
+fn escribir_y_a_texto_de_objetos_enums_y_closures_igual_que_la_vm() {
+    // Un objeto sin `@derive(Mostrar)` es `<Clase>`; con derivar, sus campos.
+    // Un `tipo` (enum) es siempre `<Nombre>`, aun con `@derive(Mostrar)`.
+    let fuente = r#"
+clase Punto {
+    x: Entero
+    y: Entero
+}
+@derive(Mostrar)
+clase Persona {
+    nombre: Texto
+    edad: Entero
+    notas: Arreglo<Entero>
+    constructor(n: Texto, e: Entero) {
+        este.nombre = n
+        este.edad = e
+        este.notas = [10, 20]
+    }
+}
+tipo Color = Rojo | Verde
+tipo Forma = Circulo(Decimal) | Cuadrado(Decimal)
+@derive(Mostrar)
+tipo Nivel = Bajo | Alto
+funcion main() {
+    variable p = nuevo Punto()
+    p.x = 1
+    p.y = 2
+    escribir(p)
+    escribir(a_texto(p))
+    escribir("p = " + p)
+    variable per = nuevo Persona("ana", 30)
+    escribir(per)
+    escribir(a_texto(per))
+    escribir("per = " + per)
+    escribir(Rojo)
+    escribir(a_texto(Rojo))
+    escribir(Circulo(2.5))
+    escribir(a_texto(Circulo(2.5)))
+    escribir("nivel = " + Alto)
+    variable f = func(x) { retornar x + 1 }
+    escribir(f)
+    escribir(a_texto(f))
+}
+main()
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// El canal nativo es simétrico (emisor y receptor son el mismo puntero):
+/// `escribir(e)` no puede decidir entre `<CanalEmisor>` y `<CanalReceptor>`,
+/// así que baja a error explícito en vez de imprimir una dirección.
+#[test]
+fn escribir_de_canal_es_un_error_explicito() {
+    let canal = forja::compilar_a_llvm(
+        r#"
+funcion main() {
+    variable e, r = canal()
+    escribir(e)
+}
+main()
+"#,
+    )
+    .expect_err("`escribir(canal)` no puede ser exacto");
+    let texto = format!("{canal:?}");
+    assert!(texto.contains("canal"), "{texto}");
+    assert!(texto.contains("no distingue emisor de receptor"), "{texto}");
+}
+
+/// Un `coincidir` no deja sus enlaces (`caso Ok(r)`) en el entorno: si los
+/// dejara, un closure posterior los captura y lee slots sin inicializar
+/// (segfault; `ejemplos/stdlib/736_perfilado.fa` se cortaba a la mitad).
+#[test]
+fn closure_despues_de_un_coincidir_igual_que_la_vm() {
+    let fuente = r#"
+funcion da() { retornar Ok("a") }
+funcion llamar(bloque) {
+    bloque()
+    bloque()
+    retornar 5
+}
+funcion main() {
+    coincidir (da()) {
+        caso Ok(rep) -> escribir("ok")
+        caso Error(err) -> escribir("e")
+    }
+    escribir("tras")
+    variable x = llamar(func() { })
+    escribir("fin " + x)
+}
+main()
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+#[test]
+fn perfilado_ejemplo_736_igual_que_la_vm() {
+    assert_ejemplo_igual_que_la_vm("ejemplos/stdlib/736_perfilado.fa");
+}
+
+// ── `std/sockets` (TCP cliente y UDP) ─────────────────────────────────────
+
+/// Servidor TCP de loopback que atiende **una** conexión: lee una línea,
+/// responde `respuesta` y cierra. Evita depender de la red real.
+fn servidor_tcp_de_una_vez(respuesta: &'static str) -> u16 {
+    let escucha = std::net::TcpListener::bind("127.0.0.1:0").expect("escuchar en loopback");
+    let puerto = escucha.local_addr().expect("dirección").port();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Write};
+        if let Ok((conexion, _)) = escucha.accept() {
+            let mut lector = BufReader::new(conexion.try_clone().expect("clon"));
+            let mut linea = String::new();
+            let _ = lector.read_line(&mut linea);
+            let mut salida = conexion;
+            let _ = salida.write_all(respuesta.as_bytes());
+        }
+    });
+    puerto
+}
+
+/// Las primitivas de socket de punta a punta: conectar, enviar, recibir (con el
+/// cierre del peer devolviendo texto vacío), direcciones y cerrar.
+#[test]
+fn socket_tcp_cliente_contra_loopback() {
+    let puerto = servidor_tcp_de_una_vez("adios\n");
+    let fuente = format!(
+        r#"
+variable socket = _socket_tcp_conectar("127.0.0.1", {puerto})
+escribir("activo " + a_texto(_socket_activo(socket)))
+escribir("enviados " + a_texto(_socket_enviar(socket, "hola\n")))
+variable datos = _socket_recibir(socket, 64)
+escribir("leo [" + recortar(datos) + "]")
+escribir("remota " + a_texto(longitud(_socket_direccion_remota(socket)) > 0))
+variable fin = _socket_recibir(socket, 64)
+escribir("fin [" + fin + "]")
+_socket_cerrar(socket)
+escribir("cerrado " + a_texto(no _socket_activo(socket)))
+"#
+    );
+    let Some(salida) = salida_nativa_desde(&fuente, "socket_tcp") else {
+        return;
+    };
+    assert_eq!(
+        salida,
+        "activo verdadero\nenviados 5\nleo [adios]\nremota verdadero\nfin []\ncerrado verdadero\n"
+    );
+}
+
+/// `_socket_recibir` contra un servidor cerrado: texto vacío, sin colgarse (el
+/// handle viejo devuelve "" y `-1` en vez de desreferenciar memoria).
+#[test]
+fn socket_con_handle_invalido_no_cuelga() {
+    let fuente = r#"
+escribir("enviar " + a_texto(_socket_enviar(999, "x")))
+escribir("recibir [" + _socket_recibir(999, 16) + "]")
+escribir("activo " + a_texto(_socket_activo(999)))
+_socket_cerrar(999)
+escribir("listo")
+"#;
+    let Some(salida) = salida_nativa_desde(fuente, "socket_invalido") else {
+        return;
+    };
+    assert_eq!(salida, "enviar -1\nrecibir []\nactivo falso\nlisto\n");
+}
+
+/// UDP: escuchar en un puerto efímero, enviar a un eco de loopback y recibir la
+/// respuesta.
+#[test]
+fn socket_udp_ida_y_vuelta() {
+    let eco = std::net::UdpSocket::bind("127.0.0.1:0").expect("udp");
+    let puerto = eco.local_addr().expect("dirección").port();
+    std::thread::spawn(move || {
+        let mut buffer = [0u8; 64];
+        if let Ok((n, origen)) = eco.recv_from(&mut buffer) {
+            let _ = eco.send_to(&buffer[..n], origen);
+        }
+    });
+    let fuente = format!(
+        r#"
+variable socket = _socket_udp_escuchar(0)
+escribir("handle " + a_texto(socket >= 1))
+escribir("enviados " + a_texto(_socket_udp_enviar(socket, "ping", "127.0.0.1", {puerto})))
+escribir("leo " + _socket_udp_recibir(socket, 64))
+_socket_cerrar(socket)
+"#
+    );
+    let Some(salida) = salida_nativa_desde(&fuente, "socket_udp") else {
+        return;
+    };
+    assert_eq!(salida, "handle verdadero\nenviados 4\nleo ping\n");
+}
+
+/// `ejemplos/redes/200_socket_cliente.fa` baja a nativo. No se ejecuta: usa
+/// `httpbin.org` y la red no está disponible en el test.
+#[test]
+fn ejemplo_200_socket_cliente_baja_a_nativo() {
+    let ruta = raiz_repo().join("ejemplos/redes/200_socket_cliente.fa");
+    let fuente = std::fs::read_to_string(&ruta).expect("leer ejemplo");
+    let ir = forja::compilar_a_llvm_desde(&fuente, &raiz_repo())
+        .unwrap_or_else(|e| panic!("200 no baja a nativo: {e:?}"));
+    assert!(ir.contains("@forja_socket_tcp_conectar"), "{ir}");
+    assert!(ir.contains("@forja_socket_recibir"), "{ir}");
+}
+
+// ── `std/cliente_http` (`_http_*`) ────────────────────────────────────────
+
+/// Servidor HTTP de loopback que atiende **una** petición: responde con
+/// cabeceras (una con mayúsculas, para probar el `to_lowercase` del parseo) y un
+/// cuerpo, y cierra para que el cliente termine de leer.
+fn servidor_http_de_una_vez(codigo: u16, status: &'static str, cuerpo: &'static str) -> u16 {
+    let escucha = std::net::TcpListener::bind("127.0.0.1:0").expect("escuchar en loopback");
+    let puerto = escucha.local_addr().expect("dirección").port();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Write};
+        if let Ok((conexion, _)) = escucha.accept() {
+            let mut lector = BufReader::new(conexion.try_clone().expect("clon"));
+            // Consumir el request hasta la línea en blanco (dejar datos sin leer
+            // haría que el cierre mande RST y se pierda la respuesta).
+            loop {
+                let mut linea = String::new();
+                match lector.read_line(&mut linea) {
+                    Ok(0) => break,
+                    Ok(_) if linea == "\r\n" || linea == "\n" => break,
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+            let respuesta = format!(
+                "HTTP/1.1 {codigo} {status}\r\nContent-Type: text/plain\r\nX-Servidor: forja\r\nContent-Length: {}\r\n\r\n{cuerpo}",
+                cuerpo.len()
+            );
+            let mut salida = conexion;
+            let _ = salida.write_all(respuesta.as_bytes());
+        }
+    });
+    puerto
+}
+
+fn fuente_cliente_http(puerto: u16) -> String {
+    format!(
+        r#"
+importar "std/cliente_http"
+
+funcion main() {{
+    variable r = obtener_recurso("http://127.0.0.1:{puerto}/saludo")
+    escribir("exito " + a_texto(r.exito))
+    escribir("codigo " + a_texto(r.codigo))
+    escribir("status " + r.status)
+    escribir("cuerpo " + r.cuerpo)
+    escribir("tipo " + r.cabeceras["content-type"])
+    escribir("servidor " + r.cabeceras["x-servidor"])
+}}
+main()
+"#
+    )
+}
+
+/// `forja aot` y `forja ejecutar` de `std/cliente_http` contra un servidor local:
+/// mismo parseo de la respuesta (código, status, cabeceras en minúsculas y
+/// cuerpo) en los dos caminos.
+#[test]
+fn cliente_http_nativo_igual_que_la_vm() {
+    let puerto_nativo = servidor_http_de_una_vez(201, "Created", "hola http");
+    let Some(nativo) = salida_nativa_desde(&fuente_cliente_http(puerto_nativo), "cliente_http")
+    else {
+        return;
+    };
+    let puerto_vm = servidor_http_de_una_vez(201, "Created", "hola http");
+    let vm = salida_vm_desde(&fuente_cliente_http(puerto_vm));
+    assert_eq!(nativo, vm, "nativo vs VM");
+}
+
+/// `ejemplos/redes/218_cliente_http.fa` baja a nativo (usa `httpbin.org`: no se
+/// ejecuta, sólo se compila).
+#[test]
+fn ejemplo_218_cliente_http_baja_a_nativo() {
+    let ruta = raiz_repo().join("ejemplos/redes/218_cliente_http.fa");
+    let fuente = std::fs::read_to_string(&ruta).expect("leer ejemplo");
+    let ir = forja::compilar_a_llvm_desde(&fuente, &raiz_repo())
+        .unwrap_or_else(|e| panic!("218 no baja a nativo: {e:?}"));
+    assert!(ir.contains("@forja_socket_tcp_conectar"), "{ir}");
+    assert!(ir.contains("@forja_http_parsear_respuesta"), "{ir}");
+}
+
+/// `ejemplos/redes/203_cliente_http.fa` baja a nativo.
+#[test]
+fn ejemplo_203_cliente_http_baja_a_nativo() {
+    let ruta = raiz_repo().join("ejemplos/redes/203_cliente_http.fa");
+    let fuente = std::fs::read_to_string(&ruta).expect("leer ejemplo");
+    let ir = forja::compilar_a_llvm_desde(&fuente, &raiz_repo())
+        .unwrap_or_else(|e| panic!("203 no baja a nativo: {e:?}"));
+    assert!(ir.contains("@forja_http_crear_solicitud_raw"), "{ir}");
+}
+
+/// `_socket_fijar_timeout` corta la espera de `recibir`: un servidor que acepta
+/// y no contesta devuelve texto vacío enseguida, no cuelga el programa.
+#[test]
+fn socket_recibir_respeta_el_timeout() {
+    let escucha = std::net::TcpListener::bind("127.0.0.1:0").expect("escuchar en loopback");
+    let puerto = escucha.local_addr().expect("dirección").port();
+    std::thread::spawn(move || {
+        // Acepta y se queda muda; cierra recién a los 3 s.
+        let _conexion = escucha.accept();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    });
+    let fuente = format!(
+        r#"
+variable socket = _socket_tcp_conectar("127.0.0.1", {puerto})
+_socket_fijar_timeout(socket, 200)
+variable t0 = _sistema_tiempo_ms()
+variable datos = _socket_recibir(socket, 64)
+variable t1 = _sistema_tiempo_ms()
+escribir("leo [" + datos + "]")
+escribir("corto " + a_texto(t1 - t0 < 2000))
+_socket_cerrar(socket)
+"#
+    );
+    let Some(salida) = salida_nativa_desde(&fuente, "socket_timeout") else {
+        return;
+    };
+    assert_eq!(salida, "leo []\ncorto verdadero\n");
+}
+
+#[test]
+fn obtener_de_dos_argumentos_indexa_el_arreglo() {
+    // `obtener(arreglo, indice)` es el builtin de la VM (`BuiltinFast::Obtener`);
+    // el lowering nativo sólo conocía la forma de un argumento (variable de
+    // entorno) y cualquier otra llamada fallaba con "no declarada".
+    assert_igual_que_la_vm(
+        r#"
+variable a = [10, 20, 30]
+escribir(obtener(a, 1))
+escribir(obtener([4, 5], 0))
+"#,
+    );
+}
+
+#[test]
+fn coincidir_sobre_un_nulo_ejecuta_el_ultimo_brazo_por_defecto() {
+    // La VM trata el ÚLTIMO brazo sin payload llamado `Ninguno`/`Error` como
+    // fallthrough: con un nulo real el tag no matchea ninguna variante y, sin
+    // esto, el `coincidir` del aot no ejecutaba nada (antes era segfault).
+    assert_igual_que_la_vm(
+        r#"
+variable c = _env("FORJA_NO_EXISTE_ZZ_123")
+coincidir (c) {
+    caso Algo(v) -> escribir("hay: " + v)
+    caso Ninguno -> escribir("ninguno")
+}
+escribir("fin")
+"#,
+    );
+}
+
+#[test]
+fn try_sobre_una_opcion_nula_no_revienta() {
+    // `variable y: Opcion<Texto> = nulo` deja la casilla en cero: `y?` hacía
+    // `load` del tag sobre un puntero nulo (segfault). Ahora se propaga sin
+    // desreferenciar. Residuo conocido: `tipo()` de ese nulo sale `objeto`
+    // porque el tipo estático es el enum (modelo de valores, A6).
+    let fuente = r#"
+funcion f() -> Opcion<Texto> {
+    variable y: Opcion<Texto> = nulo
+    variable z = y?
+    retornar z
+}
+variable r = f()
+escribir("no revienta")
+"#;
+    if let Some(salida) = ejecutar_nativo(fuente) {
+        assert_eq!(salida, "no revienta\n");
+    }
 }
