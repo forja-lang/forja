@@ -76,6 +76,9 @@ impl T {
             // como la dirección.
             Tipo::Clase(n) if n == "Mapa" => T::Mapa,
             Tipo::Clase(n) if n == "Arreglo" => T::Arreglo,
+            // `Logico` es el alias de `Booleano` que usa la stdlib: sin esto se
+            // tomaba por una clase y la función devolvía `ret ptr 0`.
+            Tipo::Clase(n) if n == "Logico" => T::Bool,
             Tipo::Clase(n) => T::Clase(n.clone()),
             Tipo::Arreglo(_) => T::Arreglo,
             Tipo::Exacto => T::Exacto,
@@ -369,6 +372,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_mapa_fijar_texto", "void (ptr, ptr, i64, i64)"),
     ("forja_mapa_obtener_texto", "i64 (ptr, ptr)"),
     ("forja_mapa_fijar_dinamico", "void (ptr, i64, i64, i64)"),
+    ("forja_contenedor_fijar", "void (ptr, i64, i64, i64)"),
     ("forja_mapa_obtener_dinamico", "i64 (ptr, i64)"),
     ("forja_mapa_valor_a_texto_i64", "ptr (ptr, i64)"),
     ("forja_mapa_valor_a_texto_texto", "ptr (ptr, ptr)"),

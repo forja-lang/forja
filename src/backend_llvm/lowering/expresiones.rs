@@ -965,19 +965,54 @@ impl Lowering {
                     _ => return Err("asignación a un índice con receptor no soportado".into()),
                 };
                 let arr = self.expr(objeto)?;
-                let a = self.como(&arr, T::Arreglo);
+                let es_mapa = self.tipo_estatico(objeto) == T::Mapa;
+                // Sin tipo estático de contenedor (`c[k] = v` con `c` sin
+                // anotar): lo resuelve el runtime por el tag.
+                let dudoso = !es_mapa && self.tipo_estatico(objeto) != T::Arreglo;
+                let a = if es_mapa {
+                    self.como(&arr, T::Mapa)
+                } else {
+                    self.como(&arr, T::Arreglo)
+                };
                 let iv = self.expr(indice)?;
-                let i = self.como(&iv, T::Int);
                 let v = self.expr(valor)?;
-                self.marcar_arreglo_texto(objeto, &a, valor);
-                self.marcar_arreglo_arreglo(objeto, valor);
-                let dec = self.arreglo_de_dec(objeto);
-                let x = self.como_casilla(&v, dec);
-                let tag = tag_casilla(&v, dec);
-                self.linea(&format!(
-                    "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
-                    a, i, x, tag
-                ));
+                if es_mapa {
+                    let x = self.como_casilla(&v, v.t() == T::Dec);
+                    let tag = tag_de_casilla(&v);
+                    let m = a;
+                    if iv.t() == T::Texto {
+                        let ks = self.como(&iv, T::Texto);
+                        self.linea(&format!(
+                            "call void @forja_mapa_fijar_texto(ptr {}, ptr {}, i64 {}, i64 {})",
+                            m, ks, x, tag
+                        ));
+                    } else {
+                        let ki = self.como_slot(&iv);
+                        self.linea(&format!(
+                            "call void @forja_mapa_fijar_dinamico(ptr {}, i64 {}, i64 {}, i64 {})",
+                            m, ki, x, tag
+                        ));
+                    }
+                } else if dudoso {
+                    let i = self.como_slot(&iv);
+                    let x = self.como_casilla(&v, v.t() == T::Dec);
+                    let tag = tag_de_casilla(&v);
+                    self.linea(&format!(
+                        "call void @forja_contenedor_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        a, i, x, tag
+                    ));
+                } else {
+                    let i = self.como(&iv, T::Int);
+                    self.marcar_arreglo_texto(objeto, &a, valor);
+                    self.marcar_arreglo_arreglo(objeto, valor);
+                    let dec = self.arreglo_de_dec(objeto);
+                    let x = self.como_casilla(&v, dec);
+                    let tag = tag_casilla(&v, dec);
+                    self.linea(&format!(
+                        "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        a, i, x, tag
+                    ));
+                }
                 Ok(v)
             }
             Expresion::AsignacionCompuesta {
