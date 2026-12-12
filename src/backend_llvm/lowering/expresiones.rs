@@ -1666,13 +1666,15 @@ impl Lowering {
                 let dudoso = self.params_dudosos.contains(&format!("{nombre}:{i}"));
                 let x = if crudo {
                     self.como_slot(&v)
-                } else if dudoso && matches!(v, V::Nulo) {
-                    // `nulo` viaja como centinela (`INT64_MIN`), no como 0. Sólo
-                    // el nulo cambia de camino: el resto sigue la coerción de
-                    // siempre (`dividir(texto, sep)` comparte nombre con el del
-                    // usuario y pasaría el puntero por un entero).
-                    self.como_dudoso(&v)
+                } else if dudoso && self.ret_abierto.contains(nombre) {
+                    // Parámetro sin tipo en una función que devuelve lo que le
+                    // pasan: el valor tiene que conservar su tipo. `nulo` va
+                    // con el centinela; booleano y decimal, en una caja
+                    // `{tag, bits}` (el i64 solo no distingue `verdadero` de 1).
+                    self.caja_dudosa(&v)?
                 } else {
+                    // (`dividir(texto, sep)` comparte nombre con el del usuario:
+                    // pasar el puntero por un entero imprimía una dirección.)
                     self.como(&v, t.clone())
                 };
                 args.push((x, t.llvm().to_llvm_ir()));

@@ -154,7 +154,10 @@ enum {
     FORJA_T_ARREGLO = 2,
     FORJA_T_MAPA = 3,
     FORJA_T_CANAL = 4,
-    FORJA_T_NULO = 5
+    FORJA_T_NULO = 5,
+    /* Caja `{tag, bits}` de un valor que viaja por un slot sin tipo: el i64
+     * solo no distingue `verdadero` de 1 ni un decimal de sus bits (A6). */
+    FORJA_T_CAJA = 6
 };
 
 /* Centinela de `nulo` en una casilla sin tipo (`INT64_MIN`): el 0 no sirve
@@ -519,6 +522,16 @@ char *forja_booleano_a_texto(int64_t v) {
 void forja_imprimir_nulo(void) { fputs("nulo", stdout); }
 void forja_nueva_linea(void) { fputc('\n', stdout); }
 
+/* Caja de un valor sin tipo: `[tag FORJA_VALOR_*, bits]`. La usa el lowering
+ * sólo al pasar un booleano o un decimal a un parámetro sin tipo. */
+void *forja_caja_nueva(int64_t tag, int64_t bits) {
+    int64_t *c = (int64_t *)forja_alloc(2 * (int64_t)sizeof(int64_t));
+    c[0] = tag;
+    c[1] = bits;
+    forja_registrar(c, FORJA_T_CAJA);
+    return c;
+}
+
 /* ── arreglos ─────────────────────────────────────────────────────────── */
 /* Tag del valor de una casilla de contenedor (mapa y arreglo): el i64 no dice
  * si lleva un texto, un nulo, un booleano o un decimal. */
@@ -706,6 +719,11 @@ void forja_imprimir_dinamico(void *v) {
         case FORJA_T_MAPA:
             forja_imprimir_mapa(v);
             return;
+        case FORJA_T_CAJA: {
+            const int64_t *c = (const int64_t *)v;
+            forja_imprimir_valor(c[1], c[0]);
+            return;
+        }
         case FORJA_T_TEXTO:
             forja_imprimir_texto((const char *)v);
             return;
@@ -797,6 +815,10 @@ char *forja_a_texto_dinamico(void *v) {
             return forja_arreglo_a_texto(v);
         case FORJA_T_MAPA:
             return forja_mapa_a_texto(v);
+        case FORJA_T_CAJA: {
+            const int64_t *c = (const int64_t *)v;
+            return forja_valor_a_texto(c[1], c[0]);
+        }
         case FORJA_T_TEXTO:
             return forja_dup((const char *)v);
         default:
@@ -2693,6 +2715,16 @@ char *forja_tipo_de(void *v) {
             return forja_dup("mapa");
         case FORJA_T_NULO:
             return forja_dup("nulo");
+        case FORJA_T_CAJA: {
+            const int64_t *c = (const int64_t *)v;
+            switch (c[0]) {
+                case FORJA_VALOR_TEXTO: return forja_dup("texto");
+                case FORJA_VALOR_BOOL: return forja_dup("booleano");
+                case FORJA_VALOR_DEC: return forja_dup("flotante");
+                case FORJA_VALOR_NULO: return forja_dup("nulo");
+                default: return forja_dup("entero");
+            }
+        }
         case FORJA_T_CANAL:
             /* La VM modela el canal como `[emisor, receptor]`: `tipo()` dice
              * "objeto". */
@@ -4405,6 +4437,11 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
                 forja_json_celda(b, a->datos[i], a->tags ? a->tags[i] : 0);
             }
             forja_buf_agregar(b, "]", 1);
+            return;
+        }
+        case FORJA_T_CAJA: {
+            const int64_t *c = (const int64_t *)p;
+            forja_json_celda(b, c[1], c[0]);
             return;
         }
         case FORJA_T_MAPA: {
