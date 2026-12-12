@@ -272,8 +272,56 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Texto, T::Texto],
         T::Bool,
     ),
-    // `std/csv`: arreglo de arreglos de texto, como el nativo de la VM.
+    // `std/crypto`: PBKDF2-HMAC-SHA256 y hash de contraseña en hex, y
+    // ChaCha20-Poly1305 (cifrado || tag, como la VM).
+    (
+        "_pbkdf2",
+        "forja_pbkdf2",
+        &[T::Texto, T::Texto, T::Int, T::Int],
+        T::Texto,
+    ),
+    (
+        "_hash_password",
+        "forja_hash_password",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_verify_password",
+        "forja_verify_password",
+        &[T::Texto, T::Texto],
+        T::Bool,
+    ),
+    (
+        "_chacha20_poly1305_encrypt",
+        "forja_chacha20_poly1305_encrypt",
+        &[T::Texto, T::Texto, T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_chacha20_poly1305_decrypt",
+        "forja_chacha20_poly1305_decrypt",
+        &[T::Texto, T::Texto, T::Texto, T::Texto],
+        T::Texto,
+    ),
+    // `std/csv`: arreglo de arreglos de texto, como el nativo de la VM (con
+    // cabeceras, arreglo de arreglos de pares `[cabecera, valor]`).
     ("_csv_parsear", "forja_csv_parsear", &[T::Texto], T::Arreglo),
+    (
+        "_csv_parsear_con_cabeceras",
+        "forja_csv_parsear_con_cabeceras",
+        &[T::Texto],
+        T::Arreglo,
+    ),
+    ("_csv_generar", "forja_csv_generar", &[T::Arreglo], T::Texto),
+    // El primer parámetro es `Arreglo<Texto>`, pero el nativo también acepta el
+    // texto ya unido: `como` deja pasar el puntero sin convertirlo.
+    (
+        "_csv_generar_con_cabeceras",
+        "forja_csv_generar_con_cabeceras",
+        &[T::Arreglo, T::Arreglo],
+        T::Texto,
+    ),
     // `std/atomicos`.
     (
         "_atomico_entero_nuevo",

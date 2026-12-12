@@ -748,7 +748,24 @@ fn limb_carry(h: &mut [u64; 5]) {
     h[3] += c2b;
     let c3b = h[3] >> 26;
     h[3] &= M;
-    h[4] = (h[4] + c3b) & M;
+    h[4] += c3b;
+    // Si `h[4] == M` y el acarreo es 1, `h[4] + c3b` vale 2^26: enmascarar sin
+    // reinyectar ese acarreo perdía 2^130 ≡ 5 (mod p). Un pase más lo devuelve.
+    let c4b = h[4] >> 26;
+    h[4] &= M;
+    h[0] += c4b * 5;
+    let c0c = h[0] >> 26;
+    h[0] &= M;
+    h[1] += c0c;
+    let c1c = h[1] >> 26;
+    h[1] &= M;
+    h[2] += c1c;
+    let c2c = h[2] >> 26;
+    h[2] &= M;
+    h[3] += c2c;
+    let c3c = h[3] >> 26;
+    h[3] &= M;
+    h[4] += c3c;
 }
 
 /// Multiplicación 5×5 limbos en Z/(2^130-5)
@@ -773,9 +790,11 @@ fn limb_mul(h: &[u64; 5], r: &[u64; 5]) -> [u64; 5] {
 
 /// Aplica clamping RFC 8439 a `r` (128 bits LE) y retorna 5 limbos
 fn clamp_r_limbs(r_bytes: &[u8; 16]) -> [u64; 5] {
-    // RFC 8439 §2.5: r = r & 0x0ffffffc0ffffffc0ffffffc0ffffffc
+    // RFC 8439 §2.5: r = r & 0x0ffffffc0ffffffc0ffffffc0fffffff. El último
+    // dígito es `fff`, no `ffc`: con `ffc` también se apagan los bits 0 y 1 de
+    // r, el tag deja de ser RFC y ninguna implementación externa lo acepta.
     let r_val = u128::from_le_bytes(*r_bytes);
-    const CLAMP: u128 = 0x0ffffffc0ffffffc0ffffffc0ffffffcu128;
+    const CLAMP: u128 = 0x0ffffffc0ffffffc0ffffffc0fffffffu128;
     let clamped = r_val & CLAMP;
 
     // Convertir clamped a 5×26 limbos (sin high bit)
@@ -1005,6 +1024,12 @@ pub fn verify_password(password: &str, hash_str: &str) -> bool {
         Some(h) => h,
         None => return false,
     };
+    // Un hash truncado (`$pbkdf2-sha256$600000$<sal>$`) daba `dkLen = 0`: PBKDF2
+    // no derivaba nada y la comparación de dos vacíos devolvía `true`, así que
+    // cualquier contraseña "verificaba". Un hash vacío nunca es válido.
+    if expected_hash.is_empty() {
+        return false;
+    }
     let computed = pbkdf2_hmac_sha256(password.as_bytes(), &salt, iterations, expected_hash.len());
     constant_time_equal(&computed, &expected_hash)
 }
@@ -1259,10 +1284,9 @@ mod tests {
 
     #[test]
     fn test_poly1305_known() {
-        // Test vector standalone Poly1305 (no Poly1305-AES).
-        // El test vector del RFC 8439 Section 2.8.2 es para Poly1305-AES,
-        // que tiene una estructura de clave diferente a standalone Poly1305.
-        // Aquí usamos vectores generados con referencia Python.
+        // Vectores generados con una referencia Python para una clave cuyos
+        // bits bajos de `r` ya están en cero (el vector oficial del RFC está en
+        // `test_poly1305_vector_rfc8439_seccion_2_5_2`).
         let clave: [u8; 32] = [
             0xdc, 0x97, 0xfc, 0xb3, 0x5e, 0x28, 0xbf, 0x02, 0x2e, 0x0f, 0x8a, 0x3f, 0xb3, 0x0f,
             0x92, 0x85, 0xc9, 0x32, 0x56, 0x05, 0x4f, 0x2d, 0x09, 0xf1, 0x37, 0x9a, 0xbc, 0xea,
@@ -1294,5 +1318,55 @@ mod tests {
             hex_codificar(&poly1305_mac(&clave, &[b'A'; 33])),
             "8f614e60aaab74afb3d96bd7cd84e2dc"
         );
+    }
+
+    /// Vector oficial del RFC 8439 §2.5.2 (Poly1305): la clave y el tag son los
+    /// del RFC, así que el test fija el clamp de `r` y la reducción final.
+    #[test]
+    fn test_poly1305_vector_rfc8439_seccion_2_5_2() {
+        let clave: [u8; 32] = [
+            0x85, 0xd6, 0xbe, 0x78, 0x57, 0x55, 0x6d, 0x33, 0x7f, 0x44, 0x52, 0xfe, 0x42, 0xd5,
+            0x06, 0xa8, 0x01, 0x03, 0x80, 0x8a, 0xfb, 0x0d, 0xb2, 0xfd, 0x4a, 0xbf, 0xf6, 0xaf,
+            0x41, 0x49, 0xf5, 0x1b,
+        ];
+        assert_eq!(
+            hex_codificar(&poly1305_mac(&clave, b"Cryptographic Forum Research Group")),
+            "a8061dc1305136c6c22b8baf0c0127a9"
+        );
+    }
+
+    /// Vector oficial del RFC 8439 §2.8.2 (AEAD_CHACHA20_POLY1305): el cifrado
+    /// con su tag tiene que salir byte por byte y descifrar devuelve el texto.
+    #[test]
+    fn test_chacha20_poly1305_vector_rfc8439_seccion_2_8_2() {
+        let clave: [u8; 32] = [
+            0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d,
+            0x8e, 0x8f, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b,
+            0x9c, 0x9d, 0x9e, 0x9f,
+        ];
+        let nonce: [u8; 12] = [
+            0x07, 0x00, 0x00, 0x00, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
+        ];
+        let ad: [u8; 12] = [
+            0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7,
+        ];
+        let texto: &[u8] = b"Ladies and Gentlemen of the class of '99: If I could offer you only \
+                            one tip for the future, sunscreen would be it.";
+        let cifrado = chacha20_poly1305_encrypt(&clave, &nonce, texto, &ad);
+        assert_eq!(
+            hex_codificar(&cifrado),
+            "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fa\
+             fb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4\
+             fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecb\
+             d0600691"
+        );
+        assert_eq!(
+            chacha20_poly1305_decrypt(&clave, &nonce, &cifrado, &ad).unwrap(),
+            texto
+        );
+        // Un tag alterado se rechaza.
+        let mut roto = cifrado.clone();
+        *roto.last_mut().unwrap() ^= 1;
+        assert!(chacha20_poly1305_decrypt(&clave, &nonce, &roto, &ad).is_err());
     }
 }

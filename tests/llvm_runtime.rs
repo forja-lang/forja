@@ -304,3 +304,153 @@ fn socket_udp_envia_y_recibe() {
         "handle 1\nenviados 4\nleo [ping]"
     );
 }
+/* ── cripto de `std/crypto` ───────────────────────────────────────────────── */
+
+/* PBKDF2-HMAC-SHA256 con los vectores de siempre (P="password", S="salt") y el
+ * hash de contraseña con su formato: `$pbkdf2-sha256$600000$sal$hash`. */
+const DRIVER_CRYPTO: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+char *forja_pbkdf2(const char *password, const char *sal, int64_t iteraciones, int64_t largo_dk);
+char *forja_hash_password(const char *password);
+int64_t forja_verify_password(const char *password, const char *hash);
+
+int main(void) {
+    printf("pbkdf2-1 %s\n", forja_pbkdf2("password", "salt", 1, 32));
+    printf("pbkdf2-2 %s\n", forja_pbkdf2("password", "salt", 2, 32));
+    printf("pbkdf2-4096 %s\n", forja_pbkdf2("password", "salt", 4096, 32));
+    printf("pbkdf2-40 %s\n",
+           forja_pbkdf2("passwordPASSWORDpassword", "saltSALTsaltSALTsaltSALTsaltSALTsalt",
+                        4096, 40));
+    /* Con 0 iteraciones hace un solo HMAC, como el `1..iterations` de la VM. */
+    printf("pbkdf2-0 %s\n", forja_pbkdf2("password", "salt", 0, 32));
+    char *hash = forja_hash_password("secreto-123");
+    printf("hash %d %d %d %d\n", (int)strlen(hash) == 119,
+           strncmp(hash, "$pbkdf2-sha256$600000$", 22) == 0,
+           (int)forja_verify_password("secreto-123", hash),
+           (int)!forja_verify_password("otra", hash));
+    printf("otro-hash %d\n", (int)forja_verify_password("x", forja_hash_password("x")));
+    printf("sin-formato %d %d %d\n", (int)forja_verify_password("x", "no-es-un-hash"),
+           (int)forja_verify_password("x", "$pbkdf2-sha256$1$00$0000"),
+           (int)forja_verify_password("x", "$pbkdf2-sha256$600000$00zz$00"));
+    return 0;
+}
+"#;
+
+#[test]
+fn crypto_pbkdf2_y_password_como_la_vm() {
+    let Some(salida) = compilar_y_ejecutar(DRIVER_CRYPTO) else {
+        return;
+    };
+    assert_eq!(
+        salida.replace("\r\n", "\n").trim_end(),
+        "pbkdf2-1 120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b\n\
+         pbkdf2-2 ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43\n\
+         pbkdf2-4096 c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a\n\
+         pbkdf2-40 348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9\n\
+         pbkdf2-0 120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b\n\
+         hash 1 1 1 1\n\
+         otro-hash 1\n\
+         sin-formato 0 0 0"
+    );
+}
+
+/* Compila un driver que hace `#include` del `runtime.c` real (una sola unidad de
+ * traducción), no de una copia: así puede llamar a las funciones internas
+ * (`static`) con bytes binarios, que un `Texto` no puede llevar porque termina
+ * en NUL. */
+fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
+    if !hay_clang() {
+        return None;
+    }
+    static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("forja_rt_inc_{}_{}", std::process::id(), n));
+    std::fs::create_dir_all(&dir).expect("dir temporal");
+    let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src/backend_llvm/runtime.c")
+        .canonicalize()
+        .expect("runtime.c")
+        .to_string_lossy()
+        .to_string();
+    let main = dir.join("main.c");
+    let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
+    std::fs::write(&main, format!("#include \"{runtime}\"\n{cuerpo}")).expect("escribir driver");
+    let mut cmd = Command::new("clang");
+    cmd.args(["-O1", "-w", "-o"]).arg(&exe).arg(&main);
+    if cfg!(windows) {
+        cmd.arg("-lws2_32");
+    } else {
+        cmd.arg("-pthread");
+    }
+    let salida = cmd.output().expect("clang");
+    assert!(
+        salida.status.success(),
+        "clang falló:\n{}",
+        String::from_utf8_lossy(&salida.stderr)
+    );
+    let corrida = Command::new(&exe).output().expect("ejecutar");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut out = String::from_utf8_lossy(&corrida.stdout).to_string();
+    out.push_str(&String::from_utf8_lossy(&corrida.stderr));
+    assert!(
+        corrida.status.success(),
+        "el binario salió con {:?}: {out}",
+        corrida.status
+    );
+    Some(out)
+}
+
+/* ChaCha20-Poly1305 con el vector del RFC 8439 §2.8.2 (clave 80..9f y nonce
+ * 070000004041424344454647: los dos llevan bytes NUL, así que se llaman las
+ * funciones internas y no la nativa que recibe textos). Se comprueba el cifrado
+ * y el tag contra el hex del RFC. */
+const DRIVER_AEAD_RFC: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static const unsigned char CLAVE[33] = {
+    0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e,
+    0x8f, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d,
+    0x9e, 0x9f, 0x00};
+/* 07000000 40414243 44454647, en las 3 palabras little endian del estado. */
+static const uint32_t NONCE[3] = {0x00000007u, 0x43424140u, 0x47464544u};
+static const unsigned char AD[12] = {0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1,
+                                     0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7};
+static const char CLARO[] =
+    "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, "
+    "sunscreen would be it.";
+
+int main(void) {
+    size_t n = strlen(CLARO);
+    unsigned char cifrado[128], tag[16];
+    forja_chacha20_xor(CLAVE, NONCE, 1, (const unsigned char *)CLARO, n, cifrado);
+    forja_aead_tag(CLAVE, NONCE, AD, sizeof AD, cifrado, n, tag);
+    unsigned char todo[144];
+    memcpy(todo, cifrado, n);
+    memcpy(todo + n, tag, sizeof tag);
+    printf("%s\n", forja_hex_codificar_bytes(todo, n + sizeof tag));
+    /* El mismo texto en claro de vuelta (el XOR es simétrico). */
+    unsigned char claro[128];
+    forja_chacha20_xor(CLAVE, NONCE, 1, cifrado, n, claro);
+    printf("claro %d\n", memcmp(claro, CLARO, n) == 0);
+    return 0;
+}
+"#;
+
+#[test]
+fn crypto_aead_con_el_vector_del_rfc_8439() {
+    let Some(salida) = compilar_incluyendo_runtime(DRIVER_AEAD_RFC) else {
+        return;
+    };
+    assert_eq!(
+        salida.replace("\r\n", "\n").trim_end(),
+        "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb\
+         69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad6\
+         75945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd06006\
+         91\nclaro 1"
+    );
+}
