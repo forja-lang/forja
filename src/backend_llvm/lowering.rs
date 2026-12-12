@@ -264,6 +264,9 @@ pub struct Lowering {
     /// `{funcion}:{i}` de los parámetros sin tipo ni evidencia de uso: la
     /// casilla puede guardar `nulo` (centinela) y hay que pasarlo tal cual.
     params_dudosos: std::collections::HashSet<String>,
+    /// Funciones sin anotación de retorno: lo que devuelven es el valor que
+    /// entró (o nada), así que una caja de parámetro no rompe aritmética.
+    ret_abierto: std::collections::HashSet<String>,
     /// La función/método que se está emitiendo devuelve un parámetro de tipo
     /// (`-> T`): el `retornar` pasa los bits tal cual, sin convertir (antes un
     /// texto se convertía a número y `frente()` devolvía 0).
@@ -326,6 +329,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_escribir_linea", "void (ptr)"),
     ("forja_unir_elementos", "ptr (ptr, ptr)"),
     ("forja_tipo_de", "ptr (ptr)"),
+    ("forja_caja_nueva", "ptr (i64, i64)"),
     ("forja_mapa_claves", "ptr (ptr)"),
     ("forja_mapa_valores", "ptr (ptr)"),
     ("forja_mapa_pares", "ptr (ptr)"),
@@ -540,6 +544,7 @@ impl Lowering {
             anteriores: HashMap::new(),
             params_dinamicos: std::collections::HashSet::new(),
             params_dudosos: std::collections::HashSet::new(),
+            ret_abierto: std::collections::HashSet::new(),
             ret_dinamico: false,
             ret_dudoso: false,
             derive_mostrar: std::collections::HashSet::new(),
@@ -695,6 +700,29 @@ impl Lowering {
             V::Nulo => NULO_CENTINELA.to_string(),
             _ => self.como_slot(v),
         }
+    }
+
+    /// Valor para un parámetro sin tipo de una función que no anota retorno:
+    /// `nulo` va con el centinela y lo demás conserva su tipo en una caja.
+    fn caja_dudosa(&mut self, v: &V) -> Result<String, String> {
+        let (tag, bits) = match v {
+            V::Nulo => return Ok(self.como_dudoso(v)),
+            V::Bool(r) => ("3", r.clone()),
+            V::Dec(r) => {
+                let b = self.r();
+                self.linea(&format!("{} = bitcast double {} to i64", b, r));
+                ("4", b)
+            }
+            _ => return Ok(self.como_slot(v)),
+        };
+        let c = self.r();
+        self.linea(&format!(
+            "{} = call ptr @forja_caja_nueva(i64 {}, i64 {})",
+            c, tag, bits
+        ));
+        let i = self.r();
+        self.linea(&format!("{} = ptrtoint ptr {} to i64", i, c));
+        Ok(i)
     }
 
     /// Convierte un valor al tipo pedido (conversiones que LLVM no hace solo).
@@ -956,6 +984,9 @@ impl Lowering {
                         if self.param_dudoso(None, nombre, i, p, cuerpo) {
                             self.params_dudosos.insert(format!("{nombre}:{i}"));
                         }
+                    }
+                    if tipo_retorno.is_none() {
+                        self.ret_abierto.insert(nombre.clone());
                     }
                     if matches!(tipo_retorno, Some(Tipo::Parametro(_))) {
                         self.funciones_param.insert(nombre.clone());

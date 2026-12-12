@@ -2021,6 +2021,27 @@ fn a6_funcion_sin_anotacion_conserva_el_nulo_del_parametro() {
 }
 
 #[test]
+fn a6_parametro_sin_tipo_conserva_booleano_y_decimal() {
+    // Un parámetro sin tipo guarda el valor en una caja `{tag, bits}`: el i64
+    // solo no distingue `verdadero` de 1 ni un decimal de sus bits.
+    let fuente = "funcion f(x) { retornar x }\n\
+                  funcion g(y) { escribir(y) }\n\
+                  escribir(f(verdadero))\n\
+                  escribir(f(1.5))\n\
+                  escribir(f(nulo))\n\
+                  escribir(tipo(f(1.5)))\n\
+                  g(verdadero)\n\
+                  g(1.5)\n\
+                  variable m = {\"k\": f(2.5)}\n\
+                  escribir(m)\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_caja") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
 fn a6_arreglo_marcado_texto_con_enteros_no_revienta() {
     // `std/aleatorio.mezclar` arma el resultado con `empujar` sobre `res = []` y
     // la inferencia marcaba el arreglo «de textos»: con el tag TEXTO sobre un
