@@ -176,8 +176,13 @@ impl Index {
         }
         let contenido = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Error serializando index: {}", e))?;
-        fs::write(ruta_archivo, contenido)
-            .map_err(|e| format!("Error escribiendo index {}: {}", ruta_archivo.display(), e))
+        // Escribir y renombrar: `fs::write` trunca primero, así que un corte a
+        // mitad de la escritura dejaba el índice entero ilegible.
+        let temporal = ruta_archivo.with_extension("json.tmp");
+        fs::write(&temporal, contenido)
+            .map_err(|e| format!("Error escribiendo index {}: {}", ruta_archivo.display(), e))?;
+        fs::rename(&temporal, ruta_archivo)
+            .map_err(|e| format!("Error reemplazando index {}: {}", ruta_archivo.display(), e))
     }
 
     /// Devuelve la versión más alta NO retirada de un paquete.
@@ -322,7 +327,11 @@ pub fn verificar_tarball(datos: &[u8], version: &VersionPublicada) -> Result<(),
 
 /// Verifica que `firma` corresponda a `hash_hex` con `clave`.
 pub fn verificar_firma(hash_hex: &str, firma: &str, clave: &str) -> bool {
-    firmar_hash(hash_hex, clave) == firma
+    // Comparación de tiempo constante: `firma` se deriva de un secreto.
+    forja_native::crypto::constant_time_equal(
+        firmar_hash(hash_hex, clave).as_bytes(),
+        firma.as_bytes(),
+    )
 }
 
 /// Calcula el SHA-256 (hex) de un bloque de bytes.
@@ -429,6 +438,20 @@ fn recolectar_fa(directorio: &Path, out: &mut Vec<PathBuf>) -> Result<(), String
     Ok(())
 }
 
+/// `true` si `rel` es una ruta relativa que queda dentro de `destino`.
+///
+/// Rechaza rutas absolutas, prefijos de unidad de Windows y cualquier `..`.
+fn ruta_de_paquete_segura(rel: &str) -> bool {
+    let normalizada = rel.replace('\\', "/");
+    // A `destino` no se le mira nada: sus propios componentes (la unidad `C:`
+    // en Windows) harían fallar el chequeo.
+    !normalizada.is_empty()
+        && normalizada != "."
+        && !normalizada.starts_with('/')
+        && !normalizada.contains(':')
+        && !normalizada.split('/').any(|p| p == "..")
+}
+
 /// Desempaqueta un tarball `.fapkg` en `destino`.
 pub fn desempaquetar(datos: &[u8], destino: &Path) -> Result<(), String> {
     let texto =
@@ -461,6 +484,12 @@ pub fn desempaquetar(datos: &[u8], destino: &Path) -> Result<(), String> {
             i += 1;
         }
         let destino_archivo = destino.join(rel);
+        if !ruta_de_paquete_segura(rel) {
+            return Err(format!(
+                "Paquete inválido: la ruta '{}' escapa del directorio de instalación",
+                rel
+            ));
+        }
         if let Some(parent) = destino_archivo.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Error creando {}: {}", parent.display(), e))?;
@@ -668,6 +697,28 @@ mod tests {
         assert!(main.contains("hola"));
 
         let _ = fs::remove_dir_all(&temporal);
+    }
+
+    #[test]
+    fn desempaquetar_rechaza_rutas_que_escapan() {
+        // Regresión: el path venía del paquete, así que `=== ../x ===`
+        // escribía fuera del directorio de instalación.
+        let destino = std::env::temp_dir().join(format!("forja_pkg_slip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&destino);
+        for mala in [
+            "../fuera.fa",
+            "a/../../fuera.fa",
+            "/absoluto.fa",
+            "C:/otro.fa",
+        ] {
+            let datos = format!(
+                "FORJAPKG1\nnombre=x\nversion=1.0.0\n=== {} ===\nhola\n",
+                mala
+            );
+            let r = desempaquetar(datos.as_bytes(), &destino);
+            assert!(r.is_err(), "debió rechazar '{}': {:?}", mala, r);
+        }
+        let _ = fs::remove_dir_all(&destino);
     }
 
     #[test]
