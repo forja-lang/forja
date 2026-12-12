@@ -804,9 +804,10 @@ impl Lowering {
                 for (i, item) in items.iter().enumerate() {
                     let v = self.expr(item)?;
                     let x = self.como_casilla(&v, decimales);
+                    let tag = tag_casilla(&v, decimales);
                     self.linea(&format!(
-                        "  call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {})",
-                        r, i, x
+                        "  call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        r, i, x, tag
                     ));
                 }
                 Ok(V::Arreglo(r))
@@ -970,10 +971,12 @@ impl Lowering {
                 let v = self.expr(valor)?;
                 self.marcar_arreglo_texto(objeto, &a, valor);
                 self.marcar_arreglo_arreglo(objeto, valor);
-                let x = self.como_casilla(&v, self.arreglo_de_dec(objeto));
+                let dec = self.arreglo_de_dec(objeto);
+                let x = self.como_casilla(&v, dec);
+                let tag = tag_casilla(&v, dec);
                 self.linea(&format!(
-                    "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {})",
-                    a, i, x
+                    "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                    a, i, x, tag
                 ));
                 Ok(v)
             }
@@ -1024,19 +1027,19 @@ impl Lowering {
                     let vv = self.expr(v)?;
                     // El valor se guarda como i64 con su tag: un Texto viaja como
                     // puntero (antes se convertía con `a_entero` y daba 0).
-                    let es_texto = if vv.t() == T::Texto { "1" } else { "0" };
-                    let x = self.como_slot(&vv);
+                    let tag = tag_de_casilla(&vv);
+                    let x = self.como_casilla(&vv, vv.t() == T::Dec);
                     if kv.t() == T::Texto {
                         let ks = self.como(&kv, T::Texto);
                         self.linea(&format!(
                             "call void @forja_mapa_fijar_texto(ptr {}, ptr {}, i64 {}, i64 {})",
-                            m, ks, x, es_texto
+                            m, ks, x, tag
                         ));
                     } else {
                         let ki = self.como_slot(&kv);
                         self.linea(&format!(
                             "call void @forja_mapa_fijar_dinamico(ptr {}, i64 {}, i64 {}, i64 {})",
-                            m, ki, x, es_texto
+                            m, ki, x, tag
                         ));
                     }
                 }
@@ -1146,6 +1149,41 @@ impl Lowering {
         operador: &Operador,
         derecha: &Expresion,
     ) -> Result<V, String> {
+        // `"x" + m[clave]`: la casilla del mapa lleva su tag (booleano, decimal,
+        // nulo o texto) y el slot del índice dice Entero, así que el texto lo
+        // arma el runtime. Se resuelve antes de evaluar para no repetir efectos.
+        if matches!(operador, Operador::Suma) {
+            let par = [
+                (izquierda, derecha),
+                (derecha, izquierda),
+            ]
+            .into_iter()
+            .find(|(indice, otro)| {
+                self.tipo_estatico(otro) == T::Texto
+                    && matches!(
+                        indice,
+                        Expresion::Index { objeto, .. }
+                            if self.tipo_estatico(objeto) == T::Mapa
+                                && matches!(
+                                    objeto.as_ref(),
+                                    Expresion::Identificador { .. } | Expresion::AccesoMiembro { .. }
+                                )
+                    )
+            });
+            if let Some((indice, otro)) = par {
+                let primero = matches!(indice, e if std::ptr::eq(e, izquierda));
+                let x = self.mapa_index_a_texto(indice)?.unwrap_or_default();
+                let v = self.expr(otro)?;
+                let y = self.como(&v, T::Texto);
+                let (x, y) = if primero { (x, y) } else { (y, x) };
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @forja_concat(ptr {}, ptr {})",
+                    r, x, y
+                ));
+                return Ok(V::Texto(r));
+            }
+        }
         let a = self.expr(izquierda)?;
         let b = self.expr(derecha)?;
         // `"" + este.matriz[i]`: un lado sale de una casilla dudosa, así que lo
@@ -1154,12 +1192,14 @@ impl Lowering {
             && (a.t() == T::Texto || b.t() == T::Texto)
             && (self.incierto(izquierda) || self.incierto(derecha))
         {
-            let x = if self.incierto(izquierda) {
+            // Un valor de tipo estático puntero (Texto) no necesita el tag: si es
+            // nulo, `forja_concat` lo imprime como "nulo" (`leer()` en EOF).
+            let x = if self.incierto(izquierda) && a.t() != T::Texto {
                 self.a_texto_dinamico(&a)
             } else {
                 self.como(&a, T::Texto)
             };
-            let y = if self.incierto(derecha) {
+            let y = if self.incierto(derecha) && b.t() != T::Texto {
                 self.a_texto_dinamico(&b)
             } else {
                 self.como(&b, T::Texto)
@@ -1270,15 +1310,26 @@ impl Lowering {
         {
             let otro = if matches!(a, V::Nulo) { &b } else { &a };
             let bits = self.como_slot(otro);
+            // El nulo de una casilla dudosa es el centinela, no 0 (ver
+            // `NULO_CENTINELA`); un puntero nulo sigue siendo 0.
+            let cero = self.r();
+            self.linea(&format!("{} = icmp eq i64 {}, 0", cero, bits));
+            let centinela = self.r();
+            self.linea(&format!(
+                "{} = icmp eq i64 {}, {}",
+                centinela, bits, NULO_CENTINELA
+            ));
             let r = self.r();
-            let op = if matches!(operador, IgualIgual) {
-                "eq"
+            self.linea(&format!("{} = or i1 {}, {}", r, cero, centinela));
+            let igual = if matches!(operador, IgualIgual) {
+                r
             } else {
-                "ne"
+                let neg = self.r();
+                self.linea(&format!("{} = xor i1 {}, true", neg, r));
+                neg
             };
-            self.linea(&format!("{} = icmp {} i64 {}, 0", r, op, bits));
             let z = self.r();
-            self.linea(&format!("{} = zext i1 {} to i64", z, r));
+            self.linea(&format!("{} = zext i1 {} to i64", z, igual));
             return Ok(V::Bool(z));
         }
         // Texto: concatenación y comparación con el runtime.
@@ -2279,7 +2330,11 @@ impl Lowering {
             // runtime mira su tag (texto/arreglo/mapa/entero).
             "tipo" => {
                 let v = self.arg(nombre, args, 0)?;
+                // Sobre un valor de tipo comodín (salió de una casilla sin tipo) la
+                // etiqueta estática miente: la decide el runtime por el valor.
+                let comodin = args.first().map(|a| self.incierto(a)).unwrap_or(false);
                 let etiqueta = match v.t() {
+                    _ if comodin => None,
                     T::Bool => Some("booleano"),
                     T::Dec => Some("flotante"),
                     T::Clase(_) | T::Enum(_) => Some("objeto"),
@@ -2331,6 +2386,7 @@ impl Lowering {
                     .map(|r| self.arreglo_de_dec(r))
                     .unwrap_or(false);
                 let v = self.como_casilla(&arg1, dec);
+                let tag = tag_casilla(&arg1, dec);
                 // Camino rápido inlineado (len < cap → store) y llamada al
                 // runtime sólo cuando hay que crecer. Evita una llamada por
                 // elemento en los bucles que llenan arreglos.
@@ -2358,7 +2414,10 @@ impl Lowering {
                     hay, llenar, crecer
                 ));
                 self.etiqueta(&crecer);
-                self.linea(&format!("call void @forja_empujar(ptr {}, i64 {})", arr, v));
+                self.linea(&format!(
+                    "call void @forja_empujar_tag(ptr {}, i64 {}, i64 {})",
+                    arr, v, tag
+                ));
                 self.linea(&format!("br label %{}", fin));
                 self.etiqueta(&llenar);
                 let ptr_datos = self.r();
@@ -2374,6 +2433,20 @@ impl Lowering {
                     slot, datos, len
                 ));
                 self.linea(&format!("store i64 {}, ptr {}", v, slot));
+                // El tag de la casilla, en el mismo camino rápido.
+                let ptr_tags = self.r();
+                self.linea(&format!(
+                    "{} = getelementptr inbounds %ForjaArreglo, ptr {}, i32 0, i32 5",
+                    ptr_tags, arr
+                ));
+                let tags = self.r();
+                self.linea(&format!("{} = load ptr, ptr {}", tags, ptr_tags));
+                let tslot = self.r();
+                self.linea(&format!(
+                    "{} = getelementptr inbounds i64, ptr {}, i64 {}",
+                    tslot, tags, len
+                ));
+                self.linea(&format!("store i64 {}, ptr {}", tag, tslot));
                 let nuevo = self.r();
                 self.linea(&format!("{} = add i64 {}, 1", nuevo, len));
                 self.linea(&format!("store i64 {}, ptr {}", nuevo, ptr_len));
@@ -2522,7 +2595,7 @@ impl Lowering {
             let val = self.identificador(nombre)?;
             let x = self.como(&val, T::Int);
             self.linea(&format!(
-                "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {})",
+                "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 0)",
                 env, i, x
             ));
         }
@@ -2557,13 +2630,27 @@ impl Lowering {
             self.linea(&format!("{} = load i64, ptr {}", crudo, ep));
             let valor = self.desde_slot(&crudo, t);
             self.guardar(&slot, valor, t);
-            self.vars.insert(nombre.clone(), Var { slot, t: t.clone() });
+            self.vars.insert(
+                nombre.clone(),
+                Var {
+                    slot,
+                    t: t.clone(),
+                    dudoso: false,
+                },
+            );
         }
         for (i, p) in parametros.iter().enumerate() {
             let t = tipos.get(i).cloned().unwrap_or(T::Int);
             let slot = self.alloca(&t, &p.nombre);
             self.guardar(&slot, valor_desde(&format!("%p{}", i), &t), &t);
-            self.vars.insert(p.nombre.clone(), Var { slot, t });
+            self.vars.insert(
+                p.nombre.clone(),
+                Var {
+                    slot,
+                    t,
+                    dudoso: false,
+                },
+            );
         }
         for s in cuerpo {
             self.sentencia(s)?;
@@ -2647,7 +2734,7 @@ impl Lowering {
             let val = self.identificador(nombre)?;
             let x = self.como(&val, T::Int);
             self.linea(&format!(
-                "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {})",
+                "call void @forja_arreglo_fijar(ptr {}, i64 {}, i64 {}, i64 0)",
                 env, i, x
             ));
             let _ = t;
@@ -2683,7 +2770,14 @@ impl Lowering {
             self.linea(&format!("{} = load i64, ptr {}", crudo, ep));
             let valor = self.desde_slot(&crudo, t);
             self.guardar(&slot, valor, t);
-            self.vars.insert(nombre.clone(), Var { slot, t: t.clone() });
+            self.vars.insert(
+                nombre.clone(),
+                Var {
+                    slot,
+                    t: t.clone(),
+                    dudoso: false,
+                },
+            );
         }
         for s in cuerpo {
             self.sentencia(s)?;
@@ -2897,6 +2991,7 @@ impl Lowering {
                         Var {
                             slot,
                             t: T::Enum(en.clone()),
+                            dudoso: false,
                         },
                     );
                     for s in &brazo.cuerpo {
@@ -2954,7 +3049,14 @@ impl Lowering {
                     self.linea(&format!("{} = load i64, ptr {}", val, pp));
                     let enlazado = self.desde_slot(&val, &t_campo);
                     self.guardar(&slot, enlazado, &t_campo);
-                    self.vars.insert(nombre.clone(), Var { slot, t: t_campo });
+                    self.vars.insert(
+                        nombre.clone(),
+                        Var {
+                            slot,
+                            t: t_campo,
+                            dudoso: false,
+                        },
+                    );
                 }
             }
             for s in &brazo.cuerpo {
@@ -3001,7 +3103,14 @@ impl Lowering {
                 crate::ast::Patron::Variable(nombre) => {
                     let slot = self.alloca(&T::Int, nombre);
                     self.guardar(&slot, V::Int(valor.clone()), &T::Int);
-                    self.vars.insert(nombre.clone(), Var { slot, t: T::Int });
+                    self.vars.insert(
+                        nombre.clone(),
+                        Var {
+                            slot,
+                            t: T::Int,
+                            dudoso: true,
+                        },
+                    );
                     for s in &brazo.cuerpo {
                         self.sentencia(s)?;
                     }
@@ -3134,7 +3243,14 @@ impl Lowering {
                 let v = self.r();
                 self.linea(&format!("{} = load i64, ptr {}", v, valor_slot));
                 self.guardar(&slot, V::Int(v), &T::Int);
-                self.vars.insert(nombre.clone(), Var { slot, t: T::Int });
+                self.vars.insert(
+                    nombre.clone(),
+                    Var {
+                        slot,
+                        t: T::Int,
+                        dudoso: true,
+                    },
+                );
                 // Por un canal nativo viaja un i64 sin tag: la variable del brazo
                 // se imprime y se concatena por su tag del runtime (como la VM).
                 self.inciertos.insert(nombre.clone());
@@ -3463,6 +3579,14 @@ impl Lowering {
     /// `Decimal`, el double viaja bit-casteado (y los enteros, convertidos).
     pub(super) fn como_casilla(&mut self, v: &V, decimales: bool) -> String {
         if !decimales {
+            // Un decimal en una casilla no-decimal guarda sus bits, no el valor
+            // truncado: el tag de la casilla dice que es decimal y lo lee así.
+            if v.t() == T::Dec {
+                let d = self.como(v, T::Dec);
+                let r = self.r();
+                self.linea(&format!("{} = bitcast double {} to i64", r, d));
+                return r;
+            }
             return self.como_slot(v);
         }
         let d = self.como(v, T::Dec);
@@ -3519,28 +3643,9 @@ impl Lowering {
     pub(super) fn imprimir(&mut self, arg: &Expresion) -> Result<(), String> {
         // `escribir(m[clave])`: la casilla del mapa puede guardar un Texto o un
         // número (el i64 no lo dice); el runtime elige con el tag de la entrada.
-        if let Expresion::Index { objeto, indice } = arg {
-            if self.tipo_estatico(objeto) == T::Mapa {
-                let mapa = self.expr(objeto)?;
-                let m = self.como(&mapa, T::Mapa);
-                let iv = self.expr(indice)?;
-                let r = self.r();
-                if iv.t() == T::Texto {
-                    let ks = self.como(&iv, T::Texto);
-                    self.linea(&format!(
-                        "{} = call ptr @forja_mapa_valor_a_texto_texto(ptr {}, ptr {})",
-                        r, m, ks
-                    ));
-                } else {
-                    let ki = self.como(&iv, T::Int);
-                    self.linea(&format!(
-                        "{} = call ptr @forja_mapa_valor_a_texto_i64(ptr {}, i64 {})",
-                        r, m, ki
-                    ));
-                }
-                self.linea(&format!("call void @forja_imprimir_texto(ptr {})", r));
-                return Ok(());
-            }
+        if let Some(r) = self.mapa_index_a_texto(arg)? {
+            self.linea(&format!("call void @forja_imprimir_texto(ptr {})", r));
+            return Ok(());
         }
         if self.incierto(arg) {
             // El slot dice «arreglo/texto» pero puede guardar un número: lo
@@ -3640,7 +3745,19 @@ impl Lowering {
                 let clase = clase.clone();
                 let idx = self.indice_campo(&clase, campo)?;
                 let t = self.tipo_campo(&clase, campo)?;
-                let r = self.como(valor, t.clone());
+                // Campo sin tipo cuyo tipo quedó en el comodín `Entero`: guarda los
+                // bits del valor, sin coaccionar (`109`: el texto se volvía 0).
+                let dudoso = t == T::Int
+                    && self
+                        .clases
+                        .get(&clase)
+                        .map(|c| c.dudosos.contains(campo))
+                        .unwrap_or(false);
+                let r = if dudoso {
+                    self.como_dudoso(valor)
+                } else {
+                    self.como(valor, t.clone())
+                };
                 let p = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
@@ -4355,6 +4472,36 @@ impl Lowering {
         }
     }
 
+    /// `m[clave]` como Texto con el tag de la casilla (booleano, decimal, nulo
+    /// o texto): el slot del índice dice `Entero` y no alcanza. `None` si la
+    /// expresión no es un índice sobre un mapa.
+    fn mapa_index_a_texto(&mut self, e: &Expresion) -> Result<Option<String>, String> {
+        let (objeto, indice) = match e {
+            Expresion::Index { objeto, indice } if self.tipo_estatico(objeto) == T::Mapa => {
+                (objeto, indice)
+            }
+            _ => return Ok(None),
+        };
+        let mapa = self.expr(objeto)?;
+        let m = self.como(&mapa, T::Mapa);
+        let iv = self.expr(indice)?;
+        let r = self.r();
+        if iv.t() == T::Texto {
+            let ks = self.como(&iv, T::Texto);
+            self.linea(&format!(
+                "{} = call ptr @forja_mapa_valor_a_texto_texto(ptr {}, ptr {})",
+                r, m, ks
+            ));
+        } else {
+            let ki = self.como_slot(&iv);
+            self.linea(&format!(
+                "{} = call ptr @forja_mapa_valor_a_texto_i64(ptr {}, i64 {})",
+                r, m, ki
+            ));
+        }
+        Ok(Some(r))
+    }
+
     /// `"" + v` con el tag del runtime (arreglo → repr, texto → tal cual,
     /// escalar → número), como la VM.
     fn a_texto_dinamico(&mut self, v: &V) -> String {
@@ -4367,6 +4514,33 @@ impl Lowering {
             r, p
         ));
         r
+    }
+}
+
+/// Tag del valor guardado en la casilla de un contenedor (`ForjaPar.valor_tag`):
+/// 0 escalar, 1 texto, 2 nulo, 3 booleano, 4 decimal (ver `runtime.c`).
+/// Tag de la casilla de un arreglo: si el arreglo se guarda en decimal, los
+/// bits de la casilla son un `double` (`1`/`0` para booleano, `nulo` para el
+/// centinela). Si no, el tag lo dice el valor.
+pub(super) fn tag_casilla(v: &V, decimales: bool) -> &'static str {
+    if decimales {
+        match v.t() {
+            T::Nulo => "2",
+            T::Bool => "3",
+            _ => "4",
+        }
+    } else {
+        tag_de_casilla(v)
+    }
+}
+
+pub(super) fn tag_de_casilla(v: &V) -> &'static str {
+    match v.t() {
+        T::Texto => "1",
+        T::Nulo => "2",
+        T::Bool => "3",
+        T::Dec => "4",
+        _ => "0",
     }
 }
 

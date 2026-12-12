@@ -21,6 +21,10 @@ use crate::ast::*;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+/// Centinela de `nulo` en una casilla sin tipo: el 0 es también el entero 0.
+/// El runtime lo reconoce por igualdad (`FORJA_NULO` en `runtime.c`).
+const NULO_CENTINELA: i64 = i64::MIN;
+
 /// Tipo de un valor de Forja en esta ruta nativa.
 #[derive(Clone, Debug, PartialEq)]
 enum T {
@@ -164,6 +168,10 @@ impl V {
 struct Var {
     slot: String,
     t: T,
+    /// El tipo del slot es el comodín `Entero` por descarte (sin anotación ni
+    /// evidencia): la casilla puede llevar cualquier valor y la VM decide por el
+    /// valor del momento. En un slot dudoso no se coacciona al guardar.
+    dudoso: bool,
 }
 
 /// Layout de un `tipo X = A(i64) | B(Texto, i64)`.
@@ -182,6 +190,9 @@ struct Clase {
     /// La declaración tenía parámetros de tipo (`clase Caja<T>`): es una
     /// plantilla, su layout real está en las especializaciones `Caja_Tipo`.
     generica: bool,
+    /// Campos declarados sin tipo cuyo tipo quedó en el comodín `Entero`: mismo
+    /// criterio que [`Var::dudoso`] al guardarlos.
+    dudosos: std::collections::HashSet<String>,
 }
 
 /// Backend de lowering.
@@ -254,6 +265,9 @@ pub struct Lowering {
     /// (`-> T`): el `retornar` pasa los bits tal cual, sin convertir (antes un
     /// texto se convertía a número y `frente()` devolvía 0).
     ret_dinamico: bool,
+    /// El retorno del cuerpo en curso es el comodín `Entero` (sin anotación): un
+    /// `retornar nulo` deja el centinela de nulo en vez de 0.
+    ret_dudoso: bool,
     /// Variables/campos cuyo arreglo guarda arreglos (las casillas son punteros
     /// a otros arreglos; se validan al leerlas, ver `forja_arreglo_validar`).
     arreglos_arreglo: HashMap<String, bool>,
@@ -338,8 +352,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_recortar", "ptr (ptr)"),
     ("forja_arreglo_obtener", "i64 (ptr, i64)"),
     ("forja_arreglo_validar", "ptr (i64)"),
-    ("forja_arreglo_fijar", "void (ptr, i64, i64)"),
-    ("forja_empujar", "void (ptr, i64)"),
+    ("forja_arreglo_fijar", "void (ptr, i64, i64, i64)"),
+    ("forja_empujar_tag", "void (ptr, i64, i64)"),
     ("forja_reservar", "void (ptr, i64)"),
     ("forja_mapa_nuevo", "ptr ()"),
     ("forja_mapa_longitud", "i64 (ptr)"),
@@ -523,6 +537,7 @@ impl Lowering {
             anteriores: HashMap::new(),
             params_dinamicos: std::collections::HashSet::new(),
             ret_dinamico: false,
+            ret_dudoso: false,
             derive_mostrar: std::collections::HashSet::new(),
             derive_igual: std::collections::HashSet::new(),
             etiquetas: Vec::new(),
@@ -649,13 +664,33 @@ impl Lowering {
     }
 
     fn guardar(&mut self, slot: &str, v: V, t: &T) {
-        let r = self.como(&v, t.clone());
+        self.guardar_var(slot, v, t, false);
+    }
+
+    /// Guarda en la casilla de una variable. Si el slot es dudoso (tipo comodín
+    /// que la inferencia no pudo precisar) el valor viaja como bits, sin
+    /// coaccionar: la casilla es del tipo del valor, como en la VM.
+    fn guardar_var(&mut self, slot: &str, v: V, t: &T, dudoso: bool) {
+        let r = if dudoso && *t == T::Int {
+            self.como_dudoso(&v)
+        } else {
+            self.como(&v, t.clone())
+        };
         self.linea(&format!(
             "store {} {}, ptr {}",
             t.llvm().to_llvm_ir(),
             r,
             slot
         ));
+    }
+
+    /// Valor para una casilla dudosa: `nulo` va como centinela (el 0 es también
+    /// el entero 0) y lo demás como bits, sin coaccionar.
+    fn como_dudoso(&mut self, v: &V) -> String {
+        match v {
+            V::Nulo => NULO_CENTINELA.to_string(),
+            _ => self.como_slot(v),
+        }
     }
 
     /// Convierte un valor al tipo pedido (conversiones que LLVM no hace solo).
@@ -684,7 +719,9 @@ impl Lowering {
                 r
             }
             (V::Nulo, T::Arreglo) | (V::Nulo, T::Clase(_)) | (V::Nulo, T::Funcion) => "null".into(),
-            (V::Int(r), T::Dec) => {
+            (V::Int(r), T::Dec) | (V::Bool(r), T::Dec) => {
+                // `Booleano` y `Entero` son el mismo `i64`; sin el arm de Bool,
+                // `verdadero` en un arreglo decimal emitía `bitcast double 1`.
                 let d = self.r();
                 self.linea(&format!("{} = sitofp i64 {} to double", d, r));
                 d
@@ -811,7 +848,21 @@ impl Lowering {
                     T::Int | T::Nulo => {
                         let p = self.r();
                         self.linea(&format!("{} = inttoptr i64 {} to ptr", p, v.r()));
-                        p
+                        // El centinela de `nulo` de una casilla dudosa tiene que
+                        // llegar como `null`: como dirección sería basura.
+                        let nulo = self.r();
+                        self.linea(&format!(
+                            "{} = icmp eq i64 {}, {}",
+                            nulo,
+                            v.r(),
+                            NULO_CENTINELA
+                        ));
+                        let sel = self.r();
+                        self.linea(&format!(
+                            "{} = select i1 {}, ptr null, ptr {}",
+                            sel, nulo, p
+                        ));
+                        sel
                     }
                     _ => v.r().to_string(),
                 }
@@ -956,6 +1007,8 @@ impl Lowering {
                     }) {
                         self.derive_igual.insert(nombre.clone());
                     }
+                    let mut campos_dudosos: std::collections::HashSet<String> =
+                        std::collections::HashSet::new();
                     let campos: Vec<(String, T)> = campos
                         .iter()
                         // `clase C { a: Texto; b: Entero }`: el parser toma el `;`
@@ -967,9 +1020,17 @@ impl Lowering {
                                 && c.nombre.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
                         })
                         .map(|c| {
+                            let declarado = self.tipo_declarado(&c.tipo);
+                            // Sin tipo declarado y sin nada seguro que inferir: el
+                            // campo es el comodín `Entero` y guarda lo que le den.
+                            if declarado.is_none()
+                                && self.inferir_campo(nombre, &c.nombre, decls).is_none()
+                            {
+                                campos_dudosos.insert(c.nombre.clone());
+                            }
                             (
                                 c.nombre.clone(),
-                                self.tipo_declarado(&c.tipo)
+                                declarado
                                     .or_else(|| self.inferir_campo(nombre, &c.nombre, decls))
                                     .unwrap_or(T::Int),
                             )
@@ -1005,6 +1066,7 @@ impl Lowering {
                         .collect();
                     let c = self.clases.entry(nombre.clone()).or_default();
                     c.campos = campos;
+                    c.dudosos = campos_dudosos;
                     c.metodos.extend(ms);
                     c.generica = !parametros_tipo.is_empty();
                 }
@@ -1193,6 +1255,7 @@ impl Lowering {
                         Var {
                             slot: format!("@g_{}", nombre),
                             t: t.clone(),
+                            dudoso: false,
                         },
                     );
                     iniciales.push((nombre.clone(), t, valor.clone(), true));
@@ -1230,11 +1293,15 @@ impl Lowering {
                     } => (precondiciones.as_slice(), postcondiciones.as_slice()),
                     _ => (&[][..], &[][..]),
                 };
+                // Sin anotación el retorno es el comodín `Entero`: `retornar nulo`
+                // deja el centinela de nulo, no 0.
+                let dudoso = tipo_retorno.is_none() && ret == T::Int;
                 self.funcion(
                     nombre,
                     parametros,
                     &params,
                     ret.clone(),
+                    dudoso,
                     precondiciones,
                     postcondiciones,
                     cuerpo,
@@ -1309,6 +1376,7 @@ impl Lowering {
                                 Var {
                                     slot: slot.clone(),
                                     t: t.clone(),
+                                    dudoso: false,
                                 },
                             );
                             slot
@@ -1344,7 +1412,7 @@ impl Lowering {
         let mut salida = String::new();
         salida.push_str(&self.header);
         // Layout del arreglo del runtime: { len, cap, datos }.
-        let _ = writeln!(salida, "%ForjaArreglo = type {{ i64, i64, i64, ptr }}");
+        let _ = writeln!(salida, "%ForjaArreglo = type {{ i64, i64, i64, ptr, i64, ptr }}"  /* len, cap, tipo, datos, magia, tags */);
         salida.push('\n');
         for (nombre, campos) in &clases {
             // Palabra 0: tag de la clase (despacho dinámico). Campos desde 1.
@@ -1602,6 +1670,28 @@ impl Lowering {
         } else {
             None
         }
+    }
+
+    /// ¿El tipo del parámetro `i` quedó en el comodín `Entero` por descarte? Es
+    /// el caso sin anotación **y** sin evidencia en las llamadas: la casilla
+    /// puede llevar cualquier valor, así que no se coacciona al guardarla.
+    fn param_dudoso(
+        &self,
+        clase: Option<&str>,
+        nombre: &str,
+        i: usize,
+        p: &Parametro,
+        cuerpo: &[Declaracion],
+    ) -> bool {
+        if p.tipo.is_some() {
+            return false;
+        }
+        let por_llamada = self
+            .evidencia
+            .get(&clave_de_evidencia(clase, nombre))
+            .or_else(|| self.evidencia.get(nombre));
+        por_llamada.and_then(|v| v.get(i).cloned().flatten()).is_none()
+            && inferir_parametro(&p.nombre, cuerpo).is_none()
     }
 
     /// Tipos de los parámetros: el anotado o, si no tiene, el que se deduce del
