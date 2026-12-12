@@ -59,6 +59,12 @@ impl Estado {
     /// `true` si la IP puede hacer otra petición (cubo de fichas).
     fn permitir(&mut self, ip: std::net::IpAddr) -> bool {
         let ahora = std::time::Instant::now();
+        // Sin poda el mapa crece una entrada por IP para siempre.
+        if self.cubos.len() > 1024 {
+            let tasa = self.tasa;
+            self.cubos
+                .retain(|_, (_, ultimo)| ahora.duration_since(*ultimo).as_secs_f64() * tasa < 1.0);
+        }
         let (tokens, ultimo) = self.cubos.entry(ip).or_insert((self.rafaga, ahora));
         let transcurrido = ahora.duration_since(*ultimo).as_secs_f64();
         *tokens = (*tokens + transcurrido * self.tasa).min(self.rafaga);
@@ -140,7 +146,11 @@ pub fn iniciar(
         .map_err(|e| format!("local_addr: {}", e))?;
     let parada = Arc::new(AtomicBool::new(false));
     let parada_hilo = parada.clone();
-    let mut estado = Estado::nuevo(&directorio);
+    let estado = Arc::new(std::sync::Mutex::new(Estado::nuevo(&directorio)));
+    // Techo de conexiones concurrentes: un hilo por conexión sin tope es un DoS.
+    const MAX_CONEXIONES: usize = 64;
+    let activas = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let candado_indice = Arc::new(std::sync::Mutex::new(()));
     let manejador_hilo = std::thread::spawn(move || {
         while !parada_hilo.load(Ordering::SeqCst) {
             match listener.accept() {
@@ -151,18 +161,34 @@ pub fn iniciar(
                     // cliente terminara de escribir.
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-                    if !estado.permitir(peer.ip()) {
+                    let permitido = estado.lock().unwrap().permitir(peer.ip());
+                    if !permitido {
                         responder(&mut stream, 429, "text/plain", b"demasiadas peticiones");
-                        estado.auditar(peer.ip(), "-", "-", 429);
+                        auditar(&estado, peer.ip(), "-", "-", 429);
                         continue;
                     }
-                    let _ = atender(
-                        &mut stream,
-                        &directorio,
-                        token.as_deref(),
-                        &mut estado,
-                        peer.ip(),
-                    );
+                    if activas.load(Ordering::SeqCst) >= MAX_CONEXIONES {
+                        responder(&mut stream, 503, "text/plain", b"servidor ocupado");
+                        continue;
+                    }
+                    // Atender en un hilo: un cliente lento ya no frena a todos.
+                    activas.fetch_add(1, Ordering::SeqCst);
+                    let estado_hilo = estado.clone();
+                    let activas_hilo = activas.clone();
+                    let directorio_hilo = directorio.clone();
+                    let token_hilo = token.clone();
+                    let candado_hilo = candado_indice.clone();
+                    std::thread::spawn(move || {
+                        let _ = atender(
+                            &mut stream,
+                            &directorio_hilo,
+                            token_hilo.as_deref(),
+                            &estado_hilo,
+                            &candado_hilo,
+                            peer.ip(),
+                        );
+                        activas_hilo.fetch_sub(1, Ordering::SeqCst);
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(20));
@@ -289,11 +315,24 @@ fn ruta_tar(directorio: &Path, nombre: &str, version: &str) -> PathBuf {
         .join(format!("{}-{}.fapkg", nombre, version))
 }
 
+fn auditar(
+    estado: &std::sync::Mutex<Estado>,
+    ip: std::net::IpAddr,
+    metodo: &str,
+    ruta: &str,
+    status: u16,
+) {
+    estado.lock().unwrap().auditar(ip, metodo, ruta, status);
+}
+
 fn atender(
     stream: &mut TcpStream,
     directorio: &Path,
     token: Option<&str>,
-    estado: &mut Estado,
+    estado: &std::sync::Mutex<Estado>,
+    // Sin esto, dos PUT concurrentes leen el mismo índice y el segundo pisa
+    // la versión que publicó el primero.
+    candado_indice: &std::sync::Mutex<()>,
     ip: std::net::IpAddr,
 ) -> Result<(), String> {
     let pet = match leer_peticion(stream) {
@@ -319,12 +358,12 @@ fn atender(
         ("PUT", ["api", "v1", "packages", nombre, version]) => {
             if !autorizado(&pet, token) {
                 responder(stream, 401, "text/plain", b"token invalido");
-                estado.auditar(ip, &pet.metodo, &pet.ruta, 401);
+                auditar(estado, ip, &pet.metodo, &pet.ruta, 401);
                 return Ok(());
             }
             if !es_nombre_seguro(nombre) || !Semver::es_valida(version) {
                 responder(stream, 400, "text/plain", b"nombre o version invalidos");
-                estado.auditar(ip, &pet.metodo, &pet.ruta, 400);
+                auditar(estado, ip, &pet.metodo, &pet.ruta, 400);
                 return Ok(());
             }
             let (publicacion, datos) =
@@ -335,6 +374,7 @@ fn atender(
                         return Ok(());
                     }
                 };
+            let _candado = candado_indice.lock().unwrap();
             let ruta_indice = ruta_indice(directorio);
             let mut index = Index::cargar(&ruta_indice).unwrap_or_else(|_| Index::nuevo());
             if index
@@ -344,7 +384,7 @@ fn atender(
                 .unwrap_or(false)
             {
                 responder(stream, 409, "text/plain", b"version ya publicada");
-                estado.auditar(ip, &pet.metodo, &pet.ruta, 409);
+                auditar(estado, ip, &pet.metodo, &pet.ruta, 409);
                 return Ok(());
             }
             // si el autor manda su clave pública, la firma se verifica
@@ -359,7 +399,7 @@ fn atender(
                 )
             {
                 responder(stream, 403, "text/plain", b"firma invalida para el autor");
-                estado.auditar(ip, &pet.metodo, &pet.ruta, 403);
+                auditar(estado, ip, &pet.metodo, &pet.ruta, 403);
                 return Ok(());
             }
 
@@ -400,7 +440,7 @@ fn atender(
                 "application/json",
                 format!("{{\"sha256\":\"{}\"}}", hash).as_bytes(),
             );
-            estado.auditar(ip, &pet.metodo, &pet.ruta, 201);
+            auditar(estado, ip, &pet.metodo, &pet.ruta, 201);
         }
         ("GET", ["api", "v1", "packages", nombre, version, "download"]) => {
             if !es_nombre_seguro(nombre) || !Semver::es_valida(version) {
@@ -415,9 +455,10 @@ fn atender(
         ("DELETE", ["api", "v1", "packages", nombre, version]) => {
             if !autorizado(&pet, token) {
                 responder(stream, 401, "text/plain", b"token invalido");
-                estado.auditar(ip, &pet.metodo, &pet.ruta, 401);
+                auditar(estado, ip, &pet.metodo, &pet.ruta, 401);
                 return Ok(());
             }
+            let _candado = candado_indice.lock().unwrap();
             let ruta_indice = ruta_indice(directorio);
             let mut index = Index::cargar(&ruta_indice)?;
             let encontrado = index
@@ -429,7 +470,7 @@ fn atender(
                     v.yanked = true;
                     index.guardar(&ruta_indice)?;
                     responder(stream, 200, "application/json", b"{\"yanked\":true}");
-                    estado.auditar(ip, &pet.metodo, &pet.ruta, 200);
+                    auditar(estado, ip, &pet.metodo, &pet.ruta, 200);
                 }
                 None => responder(stream, 404, "text/plain", b"no encontrado"),
             }

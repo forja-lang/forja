@@ -14,7 +14,8 @@
 //! con un cliente TLS (ver deuda documentada en el CHANGELOG).
 
 use crate::registro::{
-    desempaquetar, ruta_index, sha256_hex, verificar_firma, Index, Semver, VersionPublicada,
+    desempaquetar, ruta_index, sha256_hex, verificar_firma, verificar_firma_ed25519, Index, Semver,
+    VersionPublicada,
 };
 use forja_native::base64::{b64_codificar, b64_decodificar};
 use serde::{Deserialize, Serialize};
@@ -214,12 +215,25 @@ pub fn instalar_desde_remoto(nombre: &str, req: &str, destino: &Path) -> Result<
             nombre, publicada.version
         ));
     }
-    if !publicada.firma.is_empty()
+    // La clave pública viene del mismo índice que la firma, así que por sí sola
+    // no prueba autoría: se fija la primera vez (TOFU) y un cambio de clave se
+    // rechaza. El hash de arriba ya garantiza que el tarball es el que publicó
+    // el índice; la firma garantiza quién lo firmó.
+    if !publicada.clave_publica.is_empty() {
+        if publicada.firma.is_empty()
+            || !verificar_firma_ed25519(&hash, &publicada.firma, &publicada.clave_publica)
+        {
+            return Err(format!(
+                "firma inválida para {}@{}: no la firmó la clave pública que publica el índice",
+                nombre, publicada.version
+            ));
+        }
+        fijar_clave_confiable(nombre, &publicada.clave_publica)?;
+    } else if !publicada.firma.is_empty()
         && !verificar_firma(&hash, &publicada.firma, &crate::registro::clave_firma())
     {
-        // La firma es del autor; si no coincide con la clave local se acepta por
-        // SHA-256 y se deja constancia (la verificación fuerte de autor llega con
-        // firmas asimétricas,).
+        // Paquete viejo (firma simétrica local): se acepta por SHA-256 y se deja
+        // constancia, como antes.
         eprintln!(
             "⚠️  firma de autor no verificable localmente para {}@{}; se validó SHA-256",
             nombre, publicada.version
@@ -227,6 +241,60 @@ pub fn instalar_desde_remoto(nombre: &str, req: &str, destino: &Path) -> Result<
     }
     desempaquetar(&datos, destino)?;
     Ok(publicada.version)
+}
+
+/// Directorio de claves públicas confiables (`~/.forja/keys/trusted`).
+///
+/// `FORJA_KEYS_DIR` permite aislarlo en tests sin tocar la carpeta del usuario.
+fn directorio_claves_confiables() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("FORJA_KEYS_DIR") {
+        return std::path::PathBuf::from(dir);
+    }
+    crate::registro::directorio_registro()
+        .parent()
+        .map(|p| p.join("keys").join("trusted"))
+        .unwrap_or_else(|| crate::registro::directorio_registro().join("trusted"))
+}
+
+/// Solo nombres de paquete aptos para usar como nombre de archivo.
+fn nombre_apto_para_archivo(nombre: &str) -> bool {
+    !nombre.is_empty()
+        && nombre.len() <= 128
+        && nombre
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && nombre != "."
+        && nombre != ".."
+}
+
+/// Fija (TOFU) la clave pública del autor de `nombre`.
+///
+/// El índice remoto entrega la clave junto con la firma; si mañana entrega otra,
+/// el paquete pudo haber cambiado de dueño sin aviso. La primera instalación
+/// guarda la clave y las siguientes exigen que coincida.
+pub fn fijar_clave_confiable(nombre: &str, publica_hex: &str) -> Result<(), String> {
+    if !nombre_apto_para_archivo(nombre) {
+        return Err(format!("nombre de paquete inválido: '{}'", nombre));
+    }
+    let directorio = directorio_claves_confiables();
+    let ruta = directorio.join(format!("{}.pub", nombre));
+    if let Ok(guardada) = std::fs::read_to_string(&ruta) {
+        let guardada = guardada.trim();
+        if guardada == publica_hex {
+            return Ok(());
+        }
+        return Err(format!(
+            "la clave pública de '{}' cambió (esperada {}, recibida {}).              Si el autor rotó la clave, verificá el cambio por otro canal y borrá {}",
+            nombre,
+            guardada,
+            publica_hex,
+            ruta.display()
+        ));
+    }
+    std::fs::create_dir_all(&directorio)
+        .map_err(|e| format!("no se pudo crear {}: {}", directorio.display(), e))?;
+    std::fs::write(&ruta, publica_hex)
+        .map_err(|e| format!("no se pudo guardar la clave en {}: {}", ruta.display(), e))
 }
 
 /// Retira (yank) una versión en el registro remoto.
@@ -308,4 +376,61 @@ pub fn registrar_version(
             yanked: false,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `FORJA_KEYS_DIR` es global al proceso: los tests de este módulo se
+    /// serializan con este candado.
+    static CANDADO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn con_directorio() -> (std::sync::MutexGuard<'static, ()>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "forja-keys-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let guarda = CANDADO.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("FORJA_KEYS_DIR", &dir);
+        (guarda, dir)
+    }
+
+    #[test]
+    fn tofu_acepta_la_misma_clave_y_rechaza_otra() {
+        let (_guarda, dir) = con_directorio();
+        let clave_a = "aa".repeat(32);
+        let clave_b = "bb".repeat(32);
+
+        // Primera vez: fija.
+        fijar_clave_confiable("demo", &clave_a).expect("primera fijación");
+        // Misma clave: pasa.
+        fijar_clave_confiable("demo", &clave_a).expect("misma clave");
+        // Otra clave: falla y no pisa la guardada.
+        let err = fijar_clave_confiable("demo", &clave_b).expect_err("clave cambiada");
+        assert!(err.contains("cambió"), "mensaje: {err}");
+        let guardada = std::fs::read_to_string(dir.join("demo.pub")).unwrap();
+        assert_eq!(guardada.trim(), clave_a);
+
+        std::env::remove_var("FORJA_KEYS_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tofu_no_permite_nombres_con_ruta() {
+        let (_guarda, dir) = con_directorio();
+        for malo in ["../fuera", "a/b", "..", ""] {
+            assert!(
+                fijar_clave_confiable(malo, "aa").is_err(),
+                "debía rechazar '{}'",
+                malo
+            );
+        }
+        std::env::remove_var("FORJA_KEYS_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
