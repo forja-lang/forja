@@ -322,6 +322,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_arreglo_a_texto", "ptr (ptr)"),
     ("forja_imprimir_arreglo", "void (ptr)"),
     ("forja_imprimir_mapa", "void (ptr)"),
+    ("forja_mapa_a_texto", "ptr (ptr)"),
     ("forja_exacto_nuevo", "ptr (i64, i64, i64)"),
     ("forja_exacto_desde_entero", "ptr (i64)"),
     ("forja_exacto_sumar", "ptr (ptr, ptr)"),
@@ -447,6 +448,24 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_compartido_sumar", "i64 (i64, i64)"),
     ("forja_hilo_lanzar", "ptr (ptr, ptr)"),
     ("forja_hilo_unir", "i64 (ptr)"),
+    // `std/sockets`: TCP cliente y UDP, mismo contrato que `forja-native`
+    // (-1 / texto vacío en vez de error). El handle es un índice.
+    ("forja_socket_tcp_conectar", "i64 (ptr, i64)"),
+    ("forja_socket_enviar", "i64 (i64, ptr)"),
+    ("forja_socket_recibir", "ptr (i64, i64)"),
+    ("forja_socket_cerrar", "void (i64)"),
+    ("forja_socket_activo", "i64 (i64)"),
+    ("forja_socket_fijar_timeout", "void (i64, i64)"),
+    ("forja_socket_direccion_local", "ptr (i64)"),
+    ("forja_socket_direccion_remota", "ptr (i64)"),
+    ("forja_socket_udp_escuchar", "i64 (i64)"),
+    ("forja_socket_udp_enviar", "i64 (i64, ptr, ptr, i64)"),
+    ("forja_socket_udp_recibir", "ptr (i64, i64)"),
+    // `std/cliente_http`: mismo contrato que `forja-native` (mapa textual
+    // "clave|valor|…" y respuesta → `codigo|…|status|…|cabeceras|…|cuerpo|…`).
+    ("forja_http_crear_solicitud_raw", "ptr (ptr, ptr, ptr, ptr)"),
+    ("forja_http_parsear_respuesta", "ptr (ptr)"),
+    ("forja_http_parsear_cabeceras", "ptr (ptr)"),
     ("exit", "void (i32)"),
 ];
 
@@ -729,13 +748,23 @@ impl Lowering {
                 let texto = format!("<{c}>");
                 self.texto_constante(&texto)
             }
-            // shortcut: mapa/enum/clase/función concatenados con Texto se
-            // imprimen como la dirección; `escribir` de esos tipos ya devuelve
-            // error explícito. Upgrade: `mostrar` por tipo.
+            // `@derive(Mostrar)`: `Clase { campo: valor, … }` como la VM.
             (V::Clase(r, c), T::Texto) if self.derive_mostrar.contains(c) => {
                 self.clase_a_texto(r, c, 0)
             }
-            (V::Mapa(r) | V::Clase(r, _) | V::Funcion(r), T::Texto) => {
+            // Un objeto sin derivar es `<Clase>` en la VM.
+            (V::Clase(_, c), T::Texto) => self.texto_constante(&format!("<{c}>")),
+            // Un mapa va a su repr, con el mismo formato que `escribir`.
+            (V::Mapa(r), T::Texto) => {
+                let d = self.r();
+                self.linea(&format!("{} = call ptr @forja_mapa_a_texto(ptr {})", d, r));
+                d
+            }
+            (V::Closure(_), T::Texto) => self.texto_constante("<Closure>"),
+            // shortcut: una `funcion` concatenada con Texto se imprime como la
+            // dirección (la VM imprime el nombre); `escribir` de una función
+            // devuelve error explícito. Upgrade: nombre del símbolo.
+            (V::Funcion(r), T::Texto) => {
                 let i = self.r();
                 self.linea(&format!("{} = ptrtoint ptr {} to i64", i, r));
                 let d = self.r();
@@ -1999,6 +2028,13 @@ impl Lowering {
             {
                 T::Exacto
             }
+            // `obtener` de 1 argumento lee una variable de entorno y devuelve
+            // `Opcion`; la forma de 2 argumentos (arreglo, índice) devuelve el
+            // elemento. Sin este guardia, `obtener(arr, i)` se declaraba
+            // `Opcion` e imprimía `<Opcion>`.
+            Expresion::LlamadaFuncion {
+                nombre, argumentos, ..
+            } if nombre == "obtener" && argumentos.len() != 1 => T::Int,
             Expresion::LlamadaFuncion { nombre, .. } => self
                 .firmas
                 .get(nombre)
@@ -2253,9 +2289,15 @@ fn tipo_builtin(nombre: &str) -> Option<T> {
         // (`a_titulo` de std/texto, ejemplo `709`).
         "unir_elementos" | "reemplazar" | "invertir" => T::Texto,
         "contiene" | "empieza_con" | "termina_con" => T::Int,
+        // `obtener(nombre)` arma una `Opcion<Texto>`; sin esto la casilla se
+        // declaraba `Entero` y el `coincidir` leía la `Opcion` como un número.
+        "obtener" => T::Enum("Opcion".to_string()),
         // `leer()` devuelve Texto (o el nulo en el slot de texto al final de la
         // entrada); si el slot fuera `Entero` el nulo se perdía como 0.
         "leer" => T::Texto,
+        // Los sockets nativos devuelven Texto: sin esto el slot de
+        // `variable datos = _socket_recibir(s, n)` se declaraba `Entero`.
+        "_socket_recibir" | "_socket_direccion_local" | "_socket_direccion_remota" => T::Texto,
         // `std/toml` y `std/xhb`: el mapa o el texto generado se guardaba en un
         // slot `Entero` (con `forja_a_entero` de por medio el XML daba 0).
         "_toml_parsear" | "_xhb_parsear" => T::Mapa,

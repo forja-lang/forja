@@ -38,12 +38,12 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     } else {
         return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
-    let out = std::process::Command::new(compilador)
-        .args(banderas)
-        .arg("-o")
-        .arg(salida)
-        .arg(&ll)
-        .arg(&rt)
+    let mut orden = std::process::Command::new(compilador);
+    orden.args(banderas).arg("-o").arg(salida).arg(&ll).arg(&rt);
+    // winsock (`runtime.c`) no está en la libc de Windows: hay que linkearla.
+    #[cfg(windows)]
+    orden.arg("-lws2_32");
+    let out = orden
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;
     if !out.status.success() {

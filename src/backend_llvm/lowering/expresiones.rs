@@ -369,6 +369,84 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Int, T::Int],
         T::Int,
     ),
+    // `std/sockets`: TCP cliente y UDP. El socket viaja como handle entero
+    // (`forja_socket_*` lo valida); -1 y texto vacío donde la VM lanza error.
+    (
+        "_socket_tcp_conectar",
+        "forja_socket_tcp_conectar",
+        &[T::Texto, T::Int],
+        T::Int,
+    ),
+    (
+        "_socket_enviar",
+        "forja_socket_enviar",
+        &[T::Int, T::Texto],
+        T::Int,
+    ),
+    (
+        "_socket_recibir",
+        "forja_socket_recibir",
+        &[T::Int, T::Int],
+        T::Texto,
+    ),
+    ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
+    ("_socket_activo", "forja_socket_activo", &[T::Int], T::Bool),
+    (
+        "_socket_fijar_timeout",
+        "forja_socket_fijar_timeout",
+        &[T::Int, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_socket_direccion_local",
+        "forja_socket_direccion_local",
+        &[T::Int],
+        T::Texto,
+    ),
+    (
+        "_socket_direccion_remota",
+        "forja_socket_direccion_remota",
+        &[T::Int],
+        T::Texto,
+    ),
+    (
+        "_socket_udp_escuchar",
+        "forja_socket_udp_escuchar",
+        &[T::Int],
+        T::Int,
+    ),
+    (
+        "_socket_udp_enviar",
+        "forja_socket_udp_enviar",
+        &[T::Int, T::Texto, T::Texto, T::Int],
+        T::Int,
+    ),
+    (
+        "_socket_udp_recibir",
+        "forja_socket_udp_recibir",
+        &[T::Int, T::Int],
+        T::Texto,
+    ),
+    // `std/cliente_http`: la VM arma/parsea el mapa textual "clave|valor|…" en
+    // `native_registry/web.rs`; acb el mismo formato.
+    (
+        "_http_crear_solicitud_raw",
+        "forja_http_crear_solicitud_raw",
+        &[T::Texto, T::Texto, T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_http_parsear_respuesta",
+        "forja_http_parsear_respuesta",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_http_parsear_cabeceras",
+        "forja_http_parsear_cabeceras",
+        &[T::Texto],
+        T::Texto,
+    ),
 ];
 
 /// Primitivas que devuelven un objeto de Forja (o un arreglo de objetos).
@@ -904,6 +982,20 @@ impl Lowering {
                         ))
                     }
                 };
+                // Un `Resultado`/`Opcion` guardado en una casilla sin anotar
+                // puede ser nulo (`variable x = nulo`): no se desreferencia, se
+                // trata como el caso de error y se propaga (la VM hace lo mismo
+                // con `coincidir`, que es lo que desazucara `?`).
+                let err_bb = self.bloque("try.error");
+                let ok_bb = self.bloque("try.ok");
+                let con_tag = self.bloque("try.tag");
+                let es_nulo = self.r();
+                self.linea(&format!("{} = icmp eq ptr {}, null", es_nulo, obj));
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}",
+                    es_nulo, err_bb, con_tag
+                ));
+                self.etiqueta(&con_tag);
                 let ptag = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %Enum.{}, ptr {}, i32 0, i32 0",
@@ -914,8 +1006,6 @@ impl Lowering {
                 // Error = 1 en Resultado/Opcion; si vino Error, se propaga tal cual.
                 let es_error = self.r();
                 self.linea(&format!("{} = icmp ne i64 {}, 0", es_error, tag));
-                let err_bb = self.bloque("try.error");
-                let ok_bb = self.bloque("try.ok");
                 self.linea(&format!(
                     "br i1 {}, label %{}, label %{}",
                     es_error, err_bb, ok_bb
@@ -1734,6 +1824,60 @@ impl Lowering {
                 let r = self.r();
                 self.linea(&format!("{} = call ptr @forja_a_caracter(i64 {})", r, a));
                 V::Texto(r)
+            }
+            // `obtener(nombre)`: la forma de un argumento del builtin es la
+            // variable de entorno (`obtener("ARCHIVO_XHB")` de
+            // `ejemplos/otros/ejemplo_xhb_*.fa`). La VM no implementa la forma
+            // (devuelve nulo) y los `coincidir` de esos ejemplos esperan
+            // `Algo`/`Ninguno`: se devuelve la `Opcion`, como `std/env`.
+            // `obtener(arreglo, indice)`: el builtin de dos argumentos de la VM
+            // (`BuiltinFast::Obtener`), que el lowering nativo no tenía.
+            "obtener" if args.len() == 2 => {
+                let a = self.arg(nombre, args, 0)?;
+                let i = self.arg(nombre, args, 1)?;
+                let arr = self.como(&a, T::Arreglo);
+                let idx = self.como(&i, T::Int);
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @forja_arreglo_obtener(ptr {}, i64 {})",
+                    r, arr, idx
+                ));
+                V::Int(r)
+            }
+            "obtener" if args.len() == 1 => {
+                let n = self.arg(nombre, args, 0)?;
+                let p = self.como(&n, T::Texto);
+                let valor = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @forja_env_obtener(ptr {})",
+                    valor, p
+                ));
+                let es_nulo = self.r();
+                self.linea(&format!("{} = icmp eq ptr {}, null", es_nulo, valor));
+                let sin = self.bloque("obtener.sin");
+                let hay = self.bloque("obtener.hay");
+                let fin = self.bloque("obtener.fin");
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}",
+                    es_nulo, sin, hay
+                ));
+                self.etiqueta(&sin);
+                let ninguno = self.construir_variante_con("Ninguno", &[])?;
+                self.linea(&format!("br label %{}", fin));
+                self.etiqueta(&hay);
+                let algo = self.construir_variante_con("Algo", &[V::Texto(valor)])?;
+                self.linea(&format!("br label %{}", fin));
+                self.etiqueta(&fin);
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = phi ptr [{}, %{}], [{}, %{}]",
+                    r,
+                    ninguno.r(),
+                    sin,
+                    algo.r(),
+                    hay
+                ));
+                V::Enum(r, "Opcion".into())
             }
             // `s.reemplazar(viejo, nuevo)`: todas las apariciones, como la VM.
             "reemplazar" => {
@@ -2601,16 +2745,59 @@ impl Lowering {
                 }
             }
         };
+        // El valor puede ser nulo: `obtener(...)`/`_env(...)` devuelven texto o
+        // nulo y `variable x = nulo` deja la casilla en cero. La VM lee el tag
+        // sólo si el valor es un objeto y, si no, cae al último brazo; acá un
+        // nulo tampoco se desreferencia: el tag queda en -1 (ninguna variante)
+        // y el brazo que corre es el por defecto (`caso _`/`caso x`).
+        let slot_tag = self.alloca(&T::Int, "coincidir.tag");
+        let con_tag = self.bloque("coincidir.tag");
+        let sin_tag = self.bloque("coincidir.nulo");
+        let tag_listo = self.bloque("coincidir.tag.listo");
+        let es_nulo = self.r();
+        self.linea(&format!("{} = icmp eq ptr {}, null", es_nulo, obj));
+        self.linea(&format!(
+            "br i1 {}, label %{}, label %{}",
+            es_nulo, sin_tag, con_tag
+        ));
+        self.etiqueta(&con_tag);
         let ptag = self.r();
         self.linea(&format!(
             "{} = getelementptr inbounds %Enum.{}, ptr {}, i32 0, i32 0",
             ptag, en, obj
         ));
+        let leido = self.r();
+        self.linea(&format!("{} = load i64, ptr {}", leido, ptag));
+        self.linea(&format!("store i64 {}, ptr {}", leido, slot_tag));
+        self.linea(&format!("br label %{}", tag_listo));
+        self.etiqueta(&sin_tag);
+        self.linea(&format!("store i64 -1, ptr {}", slot_tag));
+        self.linea(&format!("br label %{}", tag_listo));
+        self.etiqueta(&tag_listo);
         let tag = self.r();
-        self.linea(&format!("{} = load i64, ptr {}", tag, ptag));
+        self.linea(&format!("{} = load i64, ptr {}", tag, slot_tag));
+        // Los enlaces de los patrones (`caso Ok(r)`) viven sólo dentro del
+        // brazo: al salir se restaura el entorno. Si no, un closure posterior
+        // los captura y lee slots sin inicializar (`736_perfilado`).
+        let vars_previas = self.vars.clone();
         let fin = self.bloque("coincidir.fin");
-        for brazo in brazos {
+        let ultimo_brazo = brazos.len().saturating_sub(1);
+        for (i_brazo, brazo) in brazos.iter().enumerate() {
             let (variante, subs) = match &brazo.patron {
+                crate::ast::Patron::Constructor(n, subs)
+                    // La VM trata el ÚLTIMO brazo sin payload llamado
+                    // `Ninguno`/`Error` como el caso por defecto (fallthrough):
+                    // con un nulo, el tag no matchea ninguna variante y sin esto
+                    // el `coincidir` no ejecutaba nada.
+                    if i_brazo == ultimo_brazo
+                        && subs.is_empty()
+                        && matches!(n.as_str(), "Ninguno" | "None" | "Nada" | "Error" | "Err") =>
+                {
+                    for s in &brazo.cuerpo {
+                        self.sentencia(s)?;
+                    }
+                    continue;
+                }
                 crate::ast::Patron::Constructor(n, subs) => (n.clone(), subs.clone()),
                 crate::ast::Patron::Ignorar => {
                     for s in &brazo.cuerpo {
@@ -2700,6 +2887,7 @@ impl Lowering {
         }
         self.linea(&format!("br label %{}", fin));
         self.etiqueta(&fin);
+        self.vars = vars_previas;
         Ok(V::Int("0".into()))
     }
 
@@ -2709,6 +2897,7 @@ impl Lowering {
         valor: String,
         brazos: &[crate::ast::BrazoMatch],
     ) -> Result<V, String> {
+        let vars_previas = self.vars.clone();
         let fin = self.bloque("coincidir.fin");
         for brazo in brazos {
             match &brazo.patron {
@@ -2755,6 +2944,7 @@ impl Lowering {
             self.linea(&format!("br label %{}", fin));
         }
         self.etiqueta(&fin);
+        self.vars = vars_previas;
         Ok(V::Int("0".into()))
     }
 
@@ -3297,17 +3487,11 @@ impl Lowering {
                 self.linea(&format!("call void @forja_imprimir_texto(ptr {})", r));
             }
             T::Nulo => self.linea("call void @forja_imprimir_nulo()"),
-            // `Resultado`/`Opcion`: la VM los imprime así, no con el payload.
-            T::Enum(c) if c == "Resultado" || c == "Opcion" => {
-                let texto = format!("<{c}>");
-                let r = self.texto_constante(&texto);
-                self.linea(&format!("call void @forja_imprimir_texto(ptr {})", r));
-            }
-            T::Enum(_) => {
-                return Err(
-                    "`escribir` de un valor de `tipo` (enum) no está soportado en la ruta LLVM"
-                        .into(),
-                )
+            // `Resultado`/`Opcion` y los `tipo` del usuario son objetos con el
+            // nombre del tipo: la VM imprime `<Nombre>` (ni variante ni payload).
+            T::Enum(c) => {
+                let texto = self.texto_constante(&format!("<{c}>"));
+                self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
             }
             T::Arreglo => {
                 let r = self.como(&v, T::Arreglo);
@@ -3329,10 +3513,28 @@ impl Lowering {
                 let texto = self.clase_a_texto(&obj, &c, 0);
                 self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
             }
-            T::Canal | T::Closure | T::Clase(_) | T::Funcion => {
+            // Un objeto sin `@derive(Mostrar)` es `<Clase>` en la VM.
+            T::Clase(c) => {
+                let texto = self.texto_constante(&format!("<{c}>"));
+                self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
+            }
+            // Una closure es un objeto de la clase `Closure`.
+            T::Closure => {
+                let texto = self.texto_constante("<Closure>");
+                self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
+            }
+            // El canal nativo es simétrico (emisor y receptor son el mismo
+            // puntero): no se puede distinguir `<CanalEmisor>` de
+            // `<CanalReceptor>`. Una `funcion` imprimiría su nombre.
+            T::Canal => {
                 return Err(
-                    "`escribir` de arreglos/mapas/canales/closures/objetos/funciones no está soportado en la ruta LLVM"
+                    "`escribir` de un canal no está soportado en la ruta LLVM: el canal nativo no distingue emisor de receptor"
                         .into(),
+                )
+            }
+            T::Funcion => {
+                return Err(
+                    "`escribir` de una función no está soportado en la ruta LLVM".into(),
                 )
             }
             T::Int => {
@@ -4137,5 +4339,6 @@ fn es_builtin(nombre: &str) -> bool {
             | "escribir_linea"
             | "esperar"
             | "dormir"
+            | "obtener"
     )
 }
