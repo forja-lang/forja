@@ -132,18 +132,49 @@ Targets disponibles (clave `arquitectura`):
 
 ### `forja aot|llvm <archivo>` — LLVM IR + ejecutable nativo
 
-Baja el programa a LLVM IR (`runtime.c` + `llc`) o genera el `.ll`. Alcance:
-Forja puro **más** las primitivas de archivo, entorno y sistema que implementa
-`runtime.c` (mismo contrato que la VM: `-1`/`nulo` en vez de abortar):
+Baja el programa a LLVM IR (`runtime.c` + `clang -O3`) o deja el `.ll`. No hay
+intérprete ni bytecode embebido: cada primitiva de la stdlib que usa el programa
+tiene su equivalente en `runtime.c`, con el contrato de la VM (`-1`/`nulo` en vez
+de abortar). Cuando falta una, **falla la compilación** diciendo cuál es y qué
+hacer (`forja compilar` o `forja run`); `FORJA_AOT_NATIVO_OBLIGATORIO=1` fuerza
+ese comportamiento en vez de caer a bytecode.
 
-- `std/archivo`: leer, escribir, agregar, existe, eliminar, tamaño.
-- `std/env`: `existe_variable`, `establecer`, `eliminar`, `obtener_variable`;
-  las que parsean (`obtener_entero`, `obtener_booleano`) todavía no.
-- `std/sistema`: SO, directorio actual y temporal, hostname, usuario, cpus,
-  `tiempo_ms`, `salir`, `variable_entorno`.
+Cubierto hoy (medido con `bash scripts/paridad-native-vm.sh`): Forja puro,
+`archivo`, `env`, `sistema`, `ruta`, `texto`, `csv`, `toml`, `xhb`, `json`
+(serializar), `hash` (SHA-1/256 + HMAC), `url`, `fecha`, `aleatorio`,
+`compartido`, `atomicos`, `perfilado`, `log`, `timer`, `redes` (TCP, UDP, TLS,
+HTTP cliente), `hilos`, `canales`, `exacto`.
 
-Cualquier otra primitiva (red, hilos, GUI, JSON nativo) se rechaza en
-compilación con un mensaje que sugiere `forja compilar` o `forja run`.
+No cubierto, y por qué:
+
+- **GUI**: el AOT no tiene host de widgets. Las apps GUI se corren con
+  `forja ejecutar` (`forja-rt-gui`).
+- **SQLite** (`_sqlite_*`): decisión de producto, no se vendoriza el amalgama.
+- **Primitivas grandes**: `_json_parsear`, `_h2_*`, `_ws_*`,
+  `_proceso_ejecutar`, `_sha224/384/512`.
+- **Modelo de valores dinámicos**: `variable a, b = f()` con `-> auto` y tipos
+  por casilla necesita que la lectura de una casilla devuelva valor + tag. Hoy
+  hay tag por casilla en mapas/arreglos, cajas (`FORJA_T_CAJA`) para valores sin
+  tipo y el centinela `INT64_MIN` para `nulo`, pero el tipo se pierde cuando el
+  valor pasa por una variable `Entero`.
+
+Diferencias conocidas con la VM (no las ejercita el corpus):
+
+```forja
+variable m = {"activo": falso}
+variable b = m["activo"]
+escribir(a_texto(b))       # VM: falso   nativo: 0  (el tag se pierde al guardar)
+escribir(a_texto(0 == falso))  # VM: falso   nativo: verdadero
+```
+
+Semánticas que se copian a propósito: `nulo` en una casilla sin tipo viaja como
+`INT64_MIN`; `retornar nulo` de una función con puntero devuelve `null` (se
+imprime "nulo"); `mapa.campo` lee como `mapa["campo"]`; los mapas se imprimen
+con claves ordenadas. Única divergencia deliberada: escribir `mapa.campo = v`
+**sí** modifica el mapa, aunque la VM ignore la asignación.
+
+Los ejemplos que difieren por diseño (azar sin semilla, marcas de tiempo, orden
+de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.
 
 ### `forja transpile|t|transpilar|transpilador <archivo> [directorio]` — Transpilar a Rust
 
