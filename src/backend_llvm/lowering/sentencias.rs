@@ -687,10 +687,11 @@ impl Lowering {
                         );
                     }
                 } else if v.t() == T::Arreglo {
-                    // `variable x, y = f()`: las casillas del arreglo, con el tipo del
-                    // arreglo (un arreglo mixto no llega acá: el literal heterogéneo se
-                    // rechaza antes). Para un `-> auto` el tipo no se conoce: eso es el
-                    // encajado de escalares (plan §9, bloqueado por producto).
+                    // `variable x, y = f()`: las casillas del arreglo, con el tipo
+                    // del arreglo. Un `-> auto` devuelve los bits y el tipo por
+                    // casilla se pierde: eso necesita el modelo de valores
+                    // dinámicos (leer la casilla con su tag), así que sigue sin
+                    // soportarse en vez de adivinar.
                     let arr = self.como(&v, T::Arreglo);
                     let t_elemento = if self.arreglo_de_texto(valor) {
                         T::Texto

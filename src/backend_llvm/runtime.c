@@ -1589,6 +1589,43 @@ int64_t forja_socket_tcp_conectar(const char *direccion, int64_t puerto) {
     return handle;
 }
 
+/* `_socket_tcp_escuchar(puerto, backlog)`: listener en 0.0.0.0. Devuelve el
+ * handle (>=1) o -1 si el puerto está ocupado o no se puede abrir. */
+int64_t forja_socket_tcp_escuchar(int64_t puerto, int64_t backlog) {
+    forja_socket_init();
+    if (puerto < 1 || puerto > 65535) return -1;
+    ForjaDescriptor fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd == FORJA_DESCRIPTOR_INVALIDO) return -1;
+    /* Sin SO_REUSEADDR: la VM (TcpListener::bind de Rust) tampoco lo pone en
+     * Windows, así que un puerto ocupado falla igual en las dos rutas. */
+    struct sockaddr_in dir;
+    memset(&dir, 0, sizeof dir);
+    dir.sin_family = AF_INET;
+    dir.sin_addr.s_addr = htonl(INADDR_ANY);
+    dir.sin_port = htons((unsigned short)puerto);
+    if (bind(fd, (struct sockaddr *)&dir, (int)sizeof dir) != 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    if (listen(fd, (int)(backlog > 0 ? backlog : 128)) != 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    int64_t libre = forja_socket_libre();
+    if (libre < 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    ForjaSocket *s = &forja_sockets[libre - 1];
+    s->fd = fd;
+    /* Un listener cuenta como «activo» para `cerrar`/`activo`; `enviar` sobre
+     * él falla con error de socket, como en la VM. */
+    s->conectado = 1;
+    forja_socket_direccion(fd, 0, s->local);
+    s->remota[0] = '\0';
+    return libre;
+}
+
 /* `_socket_enviar`: bytes escritos, -1 si falla. Escribe todo (`write_all`). */
 int64_t forja_socket_enviar(int64_t handle, const char *datos) {
     ForjaSocket *s = forja_socket_de(handle);
@@ -3418,6 +3455,100 @@ void *forja_url_parsear(const char *url) {
         forja_mapa_fijar_texto(m, clave, (int64_t)(intptr_t)valor, 1);
     }
     return m;
+}
+
+/* `_url_codificar`: percent-encoding con `+` para el espacio y `-._~`
+ * reservados, igual que `nativo_url_codificar`. */
+char *forja_url_codificar(const char *s) {
+    const char *t = s ? s : "";
+    size_t n = strlen(t);
+    char *r = forja_texto_alloc((int64_t)(n * 3 + 1));
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char b = (unsigned char)t[i];
+        if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+            || b == '-' || b == '.' || b == '_' || b == '~') {
+            r[j++] = (char)b;
+        } else if (b == ' ') {
+            r[j++] = '+';
+        } else {
+            r[j++] = '%';
+            r[j++] = "0123456789ABCDEF"[b >> 4];
+            r[j++] = "0123456789ABCDEF"[b & 0x0F];
+        }
+    }
+    r[j] = '\0';
+    return r;
+}
+
+/* `_url_decodificar`: `+` es espacio y `%XX` un byte; un `%` suelto queda tal
+ * cual, como en `nativo_url_decodificar`. */
+char *forja_url_decodificar(const char *s) {
+    const char *t = s ? s : "";
+    size_t n = strlen(t);
+    char *r = forja_texto_alloc((int64_t)(n + 1));
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char b = (unsigned char)t[i];
+        if (b == '+') {
+            r[j++] = ' ';
+        } else if (b == '%' && i + 2 < n && isxdigit((unsigned char)t[i + 1])
+                   && isxdigit((unsigned char)t[i + 2])) {
+            char par[3] = {t[i + 1], t[i + 2], '\0'};
+            r[j++] = (char)strtol(par, NULL, 16);
+            i += 2;
+        } else {
+            r[j++] = (char)b;
+        }
+    }
+    r[j] = '\0';
+    return r;
+}
+
+/* `_query_parsear("a=1&b=2")`: mapa clave→valor (clave sin valor → ""). */
+void *forja_query_parsear(const char *query) {
+    const char *q = query ? query : "";
+    void *m = forja_mapa_nuevo();
+    const char *inicio = q;
+    while (1) {
+        const char *fin = strchr(inicio, '&');
+        size_t largo = fin ? (size_t)(fin - inicio) : strlen(inicio);
+        if (largo > 0) {
+            const char *igual = memchr(inicio, '=', largo);
+            size_t l_clave = igual ? (size_t)(igual - inicio) : largo;
+            size_t l_valor = igual ? largo - l_clave - 1 : 0;
+            char *cruda = forja_texto_alloc((int64_t)l_clave + 1);
+            memcpy(cruda, inicio, l_clave);
+            cruda[l_clave] = '\0';
+            char *valor_crudo = forja_texto_alloc((int64_t)l_valor + 1);
+            if (l_valor) memcpy(valor_crudo, inicio + l_clave + 1, l_valor);
+            valor_crudo[l_valor] = '\0';
+            /* Clave y valor se decodifican (`+` es espacio, `%XX` un byte). */
+            char *clave = forja_url_decodificar(cruda);
+            char *valor = forja_url_decodificar(valor_crudo);
+            forja_mapa_fijar_texto(m, clave, (int64_t)(intptr_t)valor, 1);
+        }
+        if (!fin) break;
+        inicio = fin + 1;
+    }
+    return m;
+}
+
+/* `_url_construir(esquema, host, puerto, ruta, query)`: inverso del parser
+ * (puerto 0 = sin puerto, query vacía = sin `?`), como `nativo_url_construir`. */
+char *forja_url_construir(const char *esq, const char *host, int64_t puerto,
+                          const char *ruta, const char *query) {
+    const char *e = esq ? esq : "";
+    const char *h = host ? host : "";
+    const char *r = ruta ? ruta : "";
+    const char *q = query ? query : "";
+    char puerto_txt[32];
+    puerto_txt[0] = '\0';
+    if (puerto > 0) snprintf(puerto_txt, sizeof puerto_txt, ":%lld", (long long)puerto);
+    size_t n = strlen(e) + 3 + strlen(h) + strlen(puerto_txt) + strlen(r) + strlen(q) + 2;
+    char *salida = forja_texto_alloc((int64_t)n);
+    snprintf(salida, n, "%s://%s%s%s%s%s", e, h, puerto_txt, r, q[0] ? "?" : "", q);
+    return salida;
 }
 
 /* ── fechas (`std/fecha`) ─────────────────────────────────────────────── */

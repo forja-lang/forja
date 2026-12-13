@@ -76,6 +76,8 @@ impl T {
             // como la dirección.
             Tipo::Clase(n) if n == "Mapa" => T::Mapa,
             Tipo::Clase(n) if n == "Arreglo" => T::Arreglo,
+            // `-> auto` (retorno inferido) es el comodín, no una clase.
+            Tipo::Clase(n) if n == "auto" => T::Int,
             // `Logico` es el alias de `Booleano` que usa la stdlib: sin esto se
             // tomaba por una clase y la función devolvía `ret ptr 0`.
             Tipo::Clase(n) if n == "Logico" => T::Bool,
@@ -438,6 +440,10 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_env_todos", "ptr ()"),
     ("forja_env_cargar_desde_texto", "void (ptr)"),
     ("forja_url_parsear", "ptr (ptr)"),
+    ("forja_url_construir", "ptr (ptr, ptr, i64, ptr, ptr)"),
+    ("forja_url_codificar", "ptr (ptr)"),
+    ("forja_query_parsear", "ptr (ptr)"),
+    ("forja_url_decodificar", "ptr (ptr)"),
     (
         "forja_fecha_a_timestamp",
         "i64 (i64, i64, i64, i64, i64, i64)",
@@ -510,6 +516,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_socket_direccion_local", "ptr (i64)"),
     ("forja_socket_direccion_remota", "ptr (i64)"),
     ("forja_socket_udp_escuchar", "i64 (i64)"),
+    ("forja_socket_tcp_escuchar", "i64 (i64, i64)"),
     ("forja_socket_udp_enviar", "i64 (i64, ptr, ptr, i64)"),
     ("forja_socket_udp_recibir", "ptr (i64, i64)"),
     // `std/cliente_http`: mismo contrato que `forja-native` (mapa textual
