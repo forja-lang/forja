@@ -255,6 +255,15 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     // `std/url`: mapa con esquema/host/puerto/ruta/query.
     ("_url_parsear", "forja_url_parsear", &[T::Texto], T::Mapa),
+    ("_url_codificar", "forja_url_codificar", &[T::Texto], T::Texto),
+    ("_query_parsear", "forja_query_parsear", &[T::Texto], T::Mapa),
+    ("_url_decodificar", "forja_url_decodificar", &[T::Texto], T::Texto),
+    (
+        "_url_construir",
+        "forja_url_construir",
+        &[T::Texto, T::Texto, T::Int, T::Texto, T::Texto],
+        T::Texto,
+    ),
     // `std/fecha`.
     (
         "_fecha_a_timestamp",
@@ -474,6 +483,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         "forja_socket_recibir",
         &[T::Int, T::Int],
         T::Texto,
+    ),
+    (
+        "_socket_tcp_escuchar",
+        "forja_socket_tcp_escuchar",
+        &[T::Int, T::Int],
+        T::Int,
     ),
     ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
     ("_socket_activo", "forja_socket_activo", &[T::Int], T::Bool),
@@ -732,7 +747,31 @@ impl Lowering {
             } => self.llamada_metodo(objeto, metodo, argumentos),
             // Llamada a un valor guardado (`m["k"](args)`): el backend nativo
             // sólo llama por nombre.
-            Expresion::Invocar { .. } => {
+            // `modulo.fn(x)` / `obj.metodo(x)`: el parser lo entrega como
+            // `Invocar` sobre un `AccesoMiembro` (no como `LlamadaMetodo`), así
+            // que acá se resuelve igual: módulo (función plana, sin receptor) o
+            // método real.
+            Expresion::Invocar {
+                destinatario,
+                argumentos,
+            } => {
+                if let Expresion::AccesoMiembro { objeto, miembro } = destinatario.as_ref() {
+                    let es_modulo = match objeto.as_ref() {
+                        Expresion::Identificador { nombre, .. } => {
+                            !self.vars.contains_key(nombre)
+                                && !self.firmas.contains_key(nombre)
+                                && !self.clases.contains_key(nombre)
+                                && !self.variantes.contains_key(nombre)
+                        }
+                        _ => false,
+                    };
+                    if es_modulo
+                        && (self.firmas.contains_key(miembro) || es_builtin(miembro))
+                    {
+                        return self.llamada(miembro, argumentos);
+                    }
+                    return self.llamada_metodo(objeto, miembro, argumentos);
+                }
                 Err("llamada a un valor guardado no soportada en el backend nativo".to_string())
             }
             Expresion::AccesoMiembro { objeto, miembro } => {
@@ -4124,6 +4163,26 @@ impl Lowering {
         metodo: &str,
         argumentos: &[Expresion],
     ) -> Result<V, String> {
+        // `modulo.fn(args)`: un módulo no es un valor. Sus funciones viven
+        // planas en `firmas` (el loader las inlinea sin prefijo), así que la
+        // llamada es a `metodo` con los argumentos tal cual: sin receptor.
+        if let Expresion::Identificador { nombre, .. } = objeto {
+            let es_valor = self.vars.contains_key(nombre)
+                || self.firmas.contains_key(nombre)
+                || self.clases.contains_key(nombre)
+                || self.variantes.contains_key(nombre);
+            if !es_valor {
+                if self.firmas.contains_key(metodo) || es_builtin(metodo) {
+                    return self.llamada(metodo, argumentos);
+                }
+                // `modulo.metodo(obj, args)` con el método de una clase (la
+                // stdlib expone así `websocket.enviar_texto(ws, "hola")`): el
+                // primer argumento es el receptor.
+                if let Some((primero, resto)) = argumentos.split_first() {
+                    return self.llamada_metodo(primero, metodo, resto);
+                }
+            }
+        }
         // `self.encapsulado.enviar(x)` llega del parser como el método
         // "encapsulado.enviar" sobre `self`: se reescribe como el acceso al
         // campo y la llamada real sobre él.
