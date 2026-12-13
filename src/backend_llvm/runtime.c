@@ -1077,6 +1077,31 @@ static void forja_imprimir_valor(int64_t valor, int64_t tag) {
 
 /* `c[k] = v` sin saber si `c` es mapa o arreglo (receptor sin tipo estático):
  * lo decide el tag del contenedor. */
+/* `a == b` cuando uno de los lados no tiene tipo estático: en runtime puede ser
+ * un texto (la casilla de un mapa) o un número. Texto contra texto compara el
+ * contenido; texto contra número da falso, como la VM. */
+int64_t forja_igual_dinamico(int64_t a, int64_t b) {
+    int texto_a = forja_tag_de((void *)(intptr_t)a) == FORJA_T_TEXTO;
+    int texto_b = forja_tag_de((void *)(intptr_t)b) == FORJA_T_TEXTO;
+    if (texto_a && texto_b) {
+        return forja_texto_igual((const char *)(intptr_t)a, (const char *)(intptr_t)b);
+    }
+    if (!texto_a && !texto_b) return a == b;
+    return 0;
+}
+
+/* `a < b` cuando un lado no tiene tipo estático: -1/0/1 si son comparables
+ * (dos textos, o dos números); 2 si no (texto contra número: la VM da falso). */
+int64_t forja_comparar_dinamico(int64_t a, int64_t b) {
+    int texto_a = forja_tag_de((void *)(intptr_t)a) == FORJA_T_TEXTO;
+    int texto_b = forja_tag_de((void *)(intptr_t)b) == FORJA_T_TEXTO;
+    if (texto_a && texto_b) {
+        return forja_texto_orden((const char *)(intptr_t)a, (const char *)(intptr_t)b);
+    }
+    if (!texto_a && !texto_b) return a < b ? -1 : (a > b ? 1 : 0);
+    return 2;
+}
+
 void forja_contenedor_fijar(void *c, int64_t clave, int64_t valor, int64_t tag) {
     if (forja_tag_de(c) == FORJA_T_MAPA) {
         forja_mapa_fijar_dinamico(c, clave, valor, tag);
@@ -3748,6 +3773,18 @@ static int forja_bytes_iguales(const unsigned char *a, const unsigned char *b, s
     unsigned char dif = 0;
     for (size_t i = 0; i < n; i++) dif |= (unsigned char)(a[i] ^ b[i]);
     return dif == 0;
+}
+
+static void forja_hmac_sha256(const unsigned char *clave, size_t nclave,
+                              const unsigned char *datos, size_t ndatos,
+                              unsigned char *salida);
+
+/* `_hmac_sha256(clave, datos)` de la stdlib: hex de 64 caracteres, como la VM. */
+char *forja_hmac_sha256_texto(const char *clave, const char *datos) {
+    unsigned char salida[32];
+    forja_hmac_sha256((const unsigned char *)clave, strlen(clave),
+                      (const unsigned char *)datos, strlen(datos), salida);
+    return forja_hex_codificar_bytes(salida, sizeof salida);
 }
 
 /* HMAC-SHA256 (RFC 2104), como `hmac_sha256` de `forja-native/src/hash.rs`. */

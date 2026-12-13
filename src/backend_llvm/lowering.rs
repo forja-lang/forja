@@ -267,6 +267,9 @@ pub struct Lowering {
     /// `{funcion}:{i}` de los parámetros sin tipo ni evidencia de uso: la
     /// casilla puede guardar `nulo` (centinela) y hay que pasarlo tal cual.
     params_dudosos: std::collections::HashSet<String>,
+    /// `{funcion}:{i}` de los parámetros que el cuerpo indexa o mide como texto:
+    /// si además son dudosos, un texto se pasa como puntero (no `atoi`).
+    params_lectura: std::collections::HashSet<String>,
     /// Funciones sin anotación de retorno: lo que devuelven es el valor que
     /// entró (o nada), así que una caja de parámetro no rompe aritmética.
     ret_abierto: std::collections::HashSet<String>,
@@ -373,6 +376,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_mapa_obtener_texto", "i64 (ptr, ptr)"),
     ("forja_mapa_fijar_dinamico", "void (ptr, i64, i64, i64)"),
     ("forja_contenedor_fijar", "void (ptr, i64, i64, i64)"),
+    ("forja_igual_dinamico", "i64 (i64, i64)"),
+    ("forja_comparar_dinamico", "i64 (i64, i64)"),
     ("forja_mapa_obtener_dinamico", "i64 (ptr, i64)"),
     ("forja_mapa_valor_a_texto_i64", "ptr (ptr, i64)"),
     ("forja_mapa_valor_a_texto_texto", "ptr (ptr, ptr)"),
@@ -395,6 +400,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_archivo_copiar", "i64 (ptr, ptr)"),
     ("forja_fecha_desde_timestamp", "ptr (i64)"),
     ("forja_sha256", "ptr (ptr)"),
+    ("forja_hmac_sha256_texto", "ptr (ptr, ptr)"),
     ("forja_base64_decodificar", "ptr (ptr)"),
     ("forja_archivo_escribir", "i64 (ptr, ptr)"),
     ("forja_archivo_agregar", "i64 (ptr, ptr)"),
@@ -548,6 +554,7 @@ impl Lowering {
             anteriores: HashMap::new(),
             params_dinamicos: std::collections::HashSet::new(),
             params_dudosos: std::collections::HashSet::new(),
+            params_lectura: std::collections::HashSet::new(),
             ret_abierto: std::collections::HashSet::new(),
             ret_dinamico: false,
             ret_dudoso: false,
@@ -987,6 +994,10 @@ impl Lowering {
                         // `nulo`: se pasa el centinela, no 0.
                         if self.param_dudoso(None, nombre, i, p, cuerpo) {
                             self.params_dudosos.insert(format!("{nombre}:{i}"));
+                        }
+                        let uso = uso_de_parametro(&p.nombre, cuerpo);
+                        if uso.arreglo_lectura || uso.texto {
+                            self.params_lectura.insert(format!("{nombre}:{i}"));
                         }
                     }
                     if tipo_retorno.is_none() {
@@ -1558,8 +1569,30 @@ impl Lowering {
                 _ => return None,
             })
         }
-        fn en_expr(e: &Expresion, campo: &str, pistas: &HashMap<String, T>, out: &mut Vec<T>) {
+        fn en_expr(
+            e: &Expresion,
+            campo: &str,
+            pistas: &HashMap<String, T>,
+            out: &mut Vec<T>,
+            clase_objetivo: &str,
+        ) {
             match e {
+                // `nuevo Caja { campo: valor }`: el tipo del campo también se
+                // aprende de ahí (antes quedaba `Entero` y `p.nombre` daba 0).
+                Expresion::Instanciacion { clase, argumentos } if clase == clase_objetivo => {
+                    if let Some(Expresion::Mapa(pares)) = argumentos.first() {
+                        for (k, v) in pares {
+                            if matches!(k, Expresion::LiteralTexto(n) if n == campo) {
+                                if let Some(t) = tipo_valor(v, pistas) {
+                                    out.push(t);
+                                }
+                            } else {
+                                en_expr(k, campo, pistas, out, clase_objetivo);
+                            }
+                            en_expr(v, campo, pistas, out, clase_objetivo);
+                        }
+                    }
+                }
                 Expresion::AsignacionCampo {
                     campo: c, valor, ..
                 } => {
@@ -1568,44 +1601,44 @@ impl Lowering {
                             out.push(t);
                         }
                     }
-                    en_expr(valor, campo, pistas, out);
+                    en_expr(valor, campo, pistas, out, clase_objetivo);
                 }
                 Expresion::Binaria {
                     izquierda, derecha, ..
                 } => {
-                    en_expr(izquierda, campo, pistas, out);
-                    en_expr(derecha, campo, pistas, out);
+                    en_expr(izquierda, campo, pistas, out, clase_objetivo);
+                    en_expr(derecha, campo, pistas, out, clase_objetivo);
                 }
                 Expresion::Unaria { expr, .. } | Expresion::Grupo(expr) => {
-                    en_expr(expr, campo, pistas, out)
+                    en_expr(expr, campo, pistas, out, clase_objetivo)
                 }
                 Expresion::Ternario {
                     condicion,
                     si_verdadero,
                     si_falso,
                 } => {
-                    en_expr(condicion, campo, pistas, out);
-                    en_expr(si_verdadero, campo, pistas, out);
-                    en_expr(si_falso, campo, pistas, out);
+                    en_expr(condicion, campo, pistas, out, clase_objetivo);
+                    en_expr(si_verdadero, campo, pistas, out, clase_objetivo);
+                    en_expr(si_falso, campo, pistas, out, clase_objetivo);
                 }
                 Expresion::Index { objeto, indice } => {
-                    en_expr(objeto, campo, pistas, out);
-                    en_expr(indice, campo, pistas, out);
+                    en_expr(objeto, campo, pistas, out, clase_objetivo);
+                    en_expr(indice, campo, pistas, out, clase_objetivo);
                 }
                 Expresion::LlamadaFuncion { argumentos, .. } => {
                     for a in argumentos {
-                        en_expr(a, campo, pistas, out);
+                        en_expr(a, campo, pistas, out, clase_objetivo);
                     }
                 }
                 Expresion::LlamadaMetodo {
                     objeto, argumentos, ..
                 } => {
-                    en_expr(objeto, campo, pistas, out);
+                    en_expr(objeto, campo, pistas, out, clase_objetivo);
                     for a in argumentos {
-                        en_expr(a, campo, pistas, out);
+                        en_expr(a, campo, pistas, out, clase_objetivo);
                     }
                 }
-                Expresion::AccesoMiembro { objeto, .. } => en_expr(objeto, campo, pistas, out),
+                Expresion::AccesoMiembro { objeto, .. } => en_expr(objeto, campo, pistas, out, clase_objetivo),
                 _ => {}
             }
         }
@@ -1614,6 +1647,7 @@ impl Lowering {
             campo: &str,
             pistas: &HashMap<String, T>,
             out: &mut Vec<T>,
+            clase_objetivo: &str,
         ) {
             for d in cuerpo {
                 match d {
@@ -1623,36 +1657,36 @@ impl Lowering {
                                 out.push(t);
                             }
                         }
-                        en_expr(valor, campo, pistas, out);
+                        en_expr(valor, campo, pistas, out, clase_objetivo);
                     }
-                    Declaracion::Variable { valor: Some(v), .. } => en_expr(v, campo, pistas, out),
+                    Declaracion::Variable { valor: Some(v), .. } => en_expr(v, campo, pistas, out, clase_objetivo),
                     Declaracion::Asignacion { valor, .. }
                     | Declaracion::AsignacionIndex { valor, .. } => {
-                        en_expr(valor, campo, pistas, out)
+                        en_expr(valor, campo, pistas, out, clase_objetivo)
                     }
                     Declaracion::Si {
                         condicion,
                         bloque_verdadero,
                         bloque_falso,
                     } => {
-                        en_expr(condicion, campo, pistas, out);
-                        en_sentencias(bloque_verdadero, campo, pistas, out);
+                        en_expr(condicion, campo, pistas, out, clase_objetivo);
+                        en_sentencias(bloque_verdadero, campo, pistas, out, clase_objetivo);
                         if let Some(b) = bloque_falso {
-                            en_sentencias(b, campo, pistas, out);
+                            en_sentencias(b, campo, pistas, out, clase_objetivo);
                         }
                     }
                     Declaracion::Mientras { condicion, bloque } => {
-                        en_expr(condicion, campo, pistas, out);
-                        en_sentencias(bloque, campo, pistas, out);
+                        en_expr(condicion, campo, pistas, out, clase_objetivo);
+                        en_sentencias(bloque, campo, pistas, out, clase_objetivo);
                     }
                     Declaracion::Para { bloque, .. } | Declaracion::Repetir { bloque, .. } => {
-                        en_sentencias(bloque, campo, pistas, out)
+                        en_sentencias(bloque, campo, pistas, out, clase_objetivo)
                     }
-                    Declaracion::Retornar { valor: Some(v) } => en_expr(v, campo, pistas, out),
-                    Declaracion::Expresion(e) => en_expr(e, campo, pistas, out),
+                    Declaracion::Retornar { valor: Some(v) } => en_expr(v, campo, pistas, out, clase_objetivo),
+                    Declaracion::Expresion(e) => en_expr(e, campo, pistas, out, clase_objetivo),
                     Declaracion::LlamadaFuncion { argumentos, .. } => {
                         for a in argumentos {
-                            en_expr(a, campo, pistas, out)
+                            en_expr(a, campo, pistas, out, clase_objetivo)
                         }
                     }
                     _ => {}
@@ -1676,7 +1710,7 @@ impl Lowering {
                             m.nombre.clone()
                         };
                         let pistas = self.pistas_de(nombre, &clave, &m.parametros, &m.cuerpo);
-                        en_sentencias(&m.cuerpo, campo, &pistas, &mut tipos);
+                        en_sentencias(&m.cuerpo, campo, &pistas, &mut tipos, clase);
                     }
                 }
                 Declaracion::Implementacion {
@@ -1691,14 +1725,21 @@ impl Lowering {
                             m.nombre.clone()
                         };
                         let pistas = self.pistas_de(clase_nombre, &clave, &m.parametros, &m.cuerpo);
-                        en_sentencias(&m.cuerpo, campo, &pistas, &mut tipos);
+                        en_sentencias(&m.cuerpo, campo, &pistas, &mut tipos, clase);
                     }
                 }
                 // El campo también se llena desde fuera (`p.nombre = "Rex"`).
                 Declaracion::Funcion { cuerpo, .. } => {
-                    en_sentencias(cuerpo, campo, &HashMap::new(), &mut tipos)
+                    en_sentencias(cuerpo, campo, &HashMap::new(), &mut tipos, clase)
                 }
-                _ => {}
+                // Y desde el nivel superior (`variable p = nuevo P { c: v }`).
+                otro => en_sentencias(
+                    std::slice::from_ref(otro),
+                    campo,
+                    &HashMap::new(),
+                    &mut tipos,
+                    clase,
+                ),
             }
         }
         // Sólo interesa un tipo distinto de Entero, y que todas las asignaciones
@@ -2483,6 +2524,10 @@ mod sentencias;
 fn tipo_por_forma(e: &Expresion) -> Option<T> {
     Some(match e {
         Expresion::LiteralTexto(_) => T::Texto,
+        // Un literal numérico también es evidencia: si un sitio pasa un texto y
+        // otro un número, el parámetro queda dudoso (antes ganaba el texto y
+        // `ver(0)` recibía "0", así que `valor == 0` daba falso).
+        Expresion::LiteralNumero(_) => T::Int,
         Expresion::LiteralDecimal(_) => T::Dec,
         Expresion::LiteralExacto(..) => T::Exacto,
         Expresion::Arreglo(_) => T::Arreglo,
@@ -3288,198 +3333,215 @@ fn unificar_retorno(tipos: &[T]) -> Option<T> {
 /// Tipo de un parámetro sin anotar, deducido de cómo lo usa el cuerpo: si lo
 /// indexa (`p[i]`, `p[i] = v`) o le empuja elementos, es un arreglo., deducido de cómo lo usa el cuerpo: si lo
 /// indexa (`p[i]`, `p[i] = v`) o le empuja elementos, es un arreglo.
-fn inferir_parametro(nombre: &str, cuerpo: &[Declaracion]) -> Option<T> {
-    #[derive(Default)]
-    struct Uso {
-        arreglo: bool,
-        /// `p["clave"]`: indexar con un texto es un mapa (los arreglos se
-        /// indexan con enteros). Sin esto `p` quedaba como arreglo y la casilla
-        /// del mapa se leía como `%ForjaArreglo` (segfault).
-        mapa: bool,
-        texto: bool,
-        /// El parámetro se usa en aritmética: no puede ser `Texto` aunque además
-        /// se concatene (`escribir("x" + n)` y `n * 2` en la misma función).
-        numerico: bool,
-    }
-    fn es(e: &Expresion, nombre: &str) -> bool {
-        matches!(e, Expresion::Identificador { nombre: n, .. } if n == nombre)
-    }
-    fn escapa(cuerpo: &[Declaracion], nombre: &str) -> bool {
-        cuerpo.iter().any(|d| match d {
-            Declaracion::Retornar { valor: Some(v) } => es(v, nombre),
-            Declaracion::Variable { valor: Some(v), .. } => es(v, nombre),
-            Declaracion::Asignacion { valor: v, .. }
-            | Declaracion::AsignacionMiembro { valor: v, .. }
-            | Declaracion::AsignacionIndex { valor: v, .. } => es(v, nombre),
-            Declaracion::Si {
-                bloque_verdadero,
-                bloque_falso,
-                ..
-            } => {
-                escapa(bloque_verdadero, nombre)
-                    || bloque_falso
-                        .as_ref()
-                        .map(|b| escapa(b, nombre))
-                        .unwrap_or(false)
-            }
-            Declaracion::Mientras { bloque, .. }
-            | Declaracion::Para { bloque, .. }
-            | Declaracion::Repetir { bloque, .. } => escapa(bloque, nombre),
-            _ => false,
-        })
-    }
-    fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
-        match e {
-            Expresion::Index { objeto, indice } => {
-                if es(objeto, nombre) {
-                    if matches!(indice.as_ref(), Expresion::LiteralTexto(_)) {
-                        uso.mapa = true;
-                    } else {
-                        uso.arreglo = true;
-                    }
-                }
-                en_expr(objeto, nombre, uso);
-                en_expr(indice, nombre, uso);
-            }
-            Expresion::LlamadaMetodo {
-                objeto,
-                metodo,
-                argumentos,
-            } => {
-                if (metodo == "empujar" || metodo == "reservar") && es(objeto, nombre) {
-                    uso.arreglo = true;
-                }
-                en_expr(objeto, nombre, uso);
-                for a in argumentos {
-                    en_expr(a, nombre, uso);
+#[derive(Default)]
+struct Uso {
+    /// `empujar`/`reservar`/`p[i] = v`: sólo un arreglo se modifica así.
+    arreglo: bool,
+    /// `p[i]` de lectura: también vale para un texto, así que por sí solo no
+    /// decide el tipo (queda dudoso y lo resuelve el tag en runtime).
+    arreglo_lectura: bool,
+    /// `p["clave"]`: indexar con un texto es un mapa (los arreglos se
+    /// indexan con enteros). Sin esto `p` quedaba como arreglo y la casilla
+    /// del mapa se leía como `%ForjaArreglo` (segfault).
+    mapa: bool,
+    texto: bool,
+    /// El parámetro se usa en aritmética: no puede ser `Texto` aunque además
+    /// se concatene (`escribir("x" + n)` y `n * 2` en la misma función).
+    numerico: bool,
+}
+fn es(e: &Expresion, nombre: &str) -> bool {
+    matches!(e, Expresion::Identificador { nombre: n, .. } if n == nombre)
+}
+fn escapa(cuerpo: &[Declaracion], nombre: &str) -> bool {
+    cuerpo.iter().any(|d| match d {
+        Declaracion::Retornar { valor: Some(v) } => es(v, nombre),
+        Declaracion::Variable { valor: Some(v), .. } => es(v, nombre),
+        Declaracion::Asignacion { valor: v, .. }
+        | Declaracion::AsignacionMiembro { valor: v, .. }
+        | Declaracion::AsignacionIndex { valor: v, .. } => es(v, nombre),
+        Declaracion::Si {
+            bloque_verdadero,
+            bloque_falso,
+            ..
+        } => {
+            escapa(bloque_verdadero, nombre)
+                || bloque_falso
+                    .as_ref()
+                    .map(|b| escapa(b, nombre))
+                    .unwrap_or(false)
+        }
+        Declaracion::Mientras { bloque, .. }
+        | Declaracion::Para { bloque, .. }
+        | Declaracion::Repetir { bloque, .. } => escapa(bloque, nombre),
+        _ => false,
+    })
+}
+fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
+    match e {
+        Expresion::Index { objeto, indice } => {
+            if es(objeto, nombre) {
+                if matches!(indice.as_ref(), Expresion::LiteralTexto(_)) {
+                    uso.mapa = true;
+                } else {
+                    uso.arreglo_lectura = true;
                 }
             }
-            Expresion::LlamadaFuncion {
-                nombre: f,
-                argumentos,
-            } => {
-                if (f == "empujar" || f == "reservar")
-                    && argumentos.first().map(|a| es(a, nombre)).unwrap_or(false)
-                {
-                    uso.arreglo = true;
-                }
-                // `contiene("0123456789", ch)`: la aguja es Texto. Sin esto un
-                // parámetro que sólo se usa así quedaba `Entero` y el texto
-                // llegaba como número (`_es_digito` → segfault, `709`).
-                if f == "contiene" && argumentos.get(1).map(|a| es(a, nombre)).unwrap_or(false) {
-                    uso.texto = true;
-                }
-                for a in argumentos {
-                    en_expr(a, nombre, uso);
-                }
+            en_expr(objeto, nombre, uso);
+            en_expr(indice, nombre, uso);
+        }
+        Expresion::LlamadaMetodo {
+            objeto,
+            metodo,
+            argumentos,
+        } => {
+            if (metodo == "empujar" || metodo == "reservar") && es(objeto, nombre) {
+                uso.arreglo = true;
             }
-            // `"" + parametro` / `parametro + "..."`: el parámetro es Texto; pero
-            // si además se usa en aritmética es numérico (`2 * a` con `a`
-            // concatenado en un `escribir`).
-            Expresion::Binaria {
-                izquierda,
-                derecha,
-                operador,
-            } => {
-                use forja_syntax::ast::Operador;
-                let es_texto = |e: &Expresion| matches!(e, Expresion::LiteralTexto(_));
-                if (es(izquierda, nombre) && es_texto(derecha))
-                    || (es(derecha, nombre) && es_texto(izquierda))
-                {
-                    uso.texto = true;
-                }
-                match operador {
-                    Operador::Resta
-                    | Operador::Multiplicacion
-                    | Operador::Division
-                    | Operador::Modulo => {
-                        if es(izquierda, nombre) || es(derecha, nombre) {
-                            uso.numerico = true;
-                        }
-                    }
-                    Operador::Suma
-                        if (es(izquierda, nombre) && !es_texto(derecha))
-                            || (es(derecha, nombre) && !es_texto(izquierda)) =>
-                    {
+            en_expr(objeto, nombre, uso);
+            for a in argumentos {
+                en_expr(a, nombre, uso);
+            }
+        }
+        Expresion::LlamadaFuncion {
+            nombre: f,
+            argumentos,
+        } => {
+            if (f == "empujar" || f == "reservar")
+                && argumentos.first().map(|a| es(a, nombre)).unwrap_or(false)
+            {
+                uso.arreglo = true;
+            }
+            // `contiene("0123456789", ch)`: la aguja es Texto. Sin esto un
+            // parámetro que sólo se usa así quedaba `Entero` y el texto
+            // llegaba como número (`_es_digito` → segfault, `709`).
+            if f == "contiene" && argumentos.get(1).map(|a| es(a, nombre)).unwrap_or(false) {
+                uso.texto = true;
+            }
+            for a in argumentos {
+                en_expr(a, nombre, uso);
+            }
+        }
+        // `"" + parametro` / `parametro + "..."`: el parámetro es Texto; pero
+        // si además se usa en aritmética es numérico (`2 * a` con `a`
+        // concatenado en un `escribir`).
+        Expresion::Binaria {
+            izquierda,
+            derecha,
+            operador,
+        } => {
+            use forja_syntax::ast::Operador;
+            let es_texto = |e: &Expresion| matches!(e, Expresion::LiteralTexto(_));
+            // Sólo concatenar con un texto lo vuelve texto: compararlo con
+            // uno (`valor == ""`) no dice nada. Sin esto un valor genérico
+            // (`_verdadero(valor)`) se tipaba Texto y el `nulo` llegaba como
+            // el texto "nulo", que ya no es igual a `nulo`.
+            if matches!(operador, Operador::Suma)
+                && ((es(izquierda, nombre) && es_texto(derecha))
+                    || (es(derecha, nombre) && es_texto(izquierda)))
+            {
+                uso.texto = true;
+            }
+            match operador {
+                Operador::Resta
+                | Operador::Multiplicacion
+                | Operador::Division
+                | Operador::Modulo => {
+                    if es(izquierda, nombre) || es(derecha, nombre) {
                         uso.numerico = true;
                     }
-                    _ => {}
                 }
-                en_expr(izquierda, nombre, uso);
-                en_expr(derecha, nombre, uso);
-            }
-            Expresion::Unaria { expr, .. } | Expresion::Grupo(expr) => en_expr(expr, nombre, uso),
-            Expresion::Ternario {
-                condicion,
-                si_verdadero,
-                si_falso,
-            } => {
-                en_expr(condicion, nombre, uso);
-                en_expr(si_verdadero, nombre, uso);
-                en_expr(si_falso, nombre, uso);
-            }
-            Expresion::Asignacion { valor, .. }
-            | Expresion::AsignacionCampo { valor, .. }
-            | Expresion::AsignacionCompuesta { valor, .. } => en_expr(valor, nombre, uso),
-            Expresion::AccesoMiembro { objeto, .. } => en_expr(objeto, nombre, uso),
-            _ => {}
-        }
-    }
-    fn en_sentencias(cuerpo: &[Declaracion], nombre: &str, uso: &mut Uso) {
-        for d in cuerpo {
-            match d {
-                Declaracion::Variable { valor: Some(v), .. } => en_expr(v, nombre, uso),
-                Declaracion::Asignacion { valor, .. }
-                | Declaracion::AsignacionMiembro { valor, .. } => en_expr(valor, nombre, uso),
-                Declaracion::AsignacionIndex {
-                    nombre: n,
-                    indice,
-                    valor,
-                    ..
-                } => {
-                    if n == nombre {
-                        uso.arreglo = true;
-                    }
-                    en_expr(indice, nombre, uso);
-                    en_expr(valor, nombre, uso);
-                }
-                Declaracion::Si {
-                    condicion,
-                    bloque_verdadero,
-                    bloque_falso,
-                } => {
-                    en_expr(condicion, nombre, uso);
-                    en_sentencias(bloque_verdadero, nombre, uso);
-                    if let Some(b) = bloque_falso {
-                        en_sentencias(b, nombre, uso);
-                    }
-                }
-                Declaracion::Mientras { condicion, bloque } => {
-                    en_expr(condicion, nombre, uso);
-                    en_sentencias(bloque, nombre, uso);
-                }
-                Declaracion::Para {
-                    condicion, bloque, ..
-                } => {
-                    if let Some(c) = condicion {
-                        en_expr(c, nombre, uso);
-                    }
-                    en_sentencias(bloque, nombre, uso);
-                }
-                Declaracion::Repetir { bloque, .. } => en_sentencias(bloque, nombre, uso),
-                Declaracion::Retornar { valor: Some(v) } => en_expr(v, nombre, uso),
-                Declaracion::Expresion(e) => en_expr(e, nombre, uso),
-                Declaracion::LlamadaFuncion { argumentos, .. } => {
-                    for a in argumentos {
-                        en_expr(a, nombre, uso)
-                    }
+                Operador::Suma
+                    if (es(izquierda, nombre) && !es_texto(derecha))
+                        || (es(derecha, nombre) && !es_texto(izquierda)) =>
+                {
+                    uso.numerico = true;
                 }
                 _ => {}
             }
+            en_expr(izquierda, nombre, uso);
+            en_expr(derecha, nombre, uso);
+        }
+        Expresion::Unaria { expr, .. } | Expresion::Grupo(expr) => en_expr(expr, nombre, uso),
+        Expresion::Ternario {
+            condicion,
+            si_verdadero,
+            si_falso,
+        } => {
+            en_expr(condicion, nombre, uso);
+            en_expr(si_verdadero, nombre, uso);
+            en_expr(si_falso, nombre, uso);
+        }
+        Expresion::Asignacion { valor, .. }
+        | Expresion::AsignacionCampo { valor, .. }
+        | Expresion::AsignacionCompuesta { valor, .. } => en_expr(valor, nombre, uso),
+        Expresion::AccesoMiembro { objeto, .. } => en_expr(objeto, nombre, uso),
+        _ => {}
+    }
+}
+fn en_sentencias(cuerpo: &[Declaracion], nombre: &str, uso: &mut Uso) {
+    for d in cuerpo {
+        match d {
+            Declaracion::Variable { valor: Some(v), .. } => en_expr(v, nombre, uso),
+            Declaracion::Asignacion { valor, .. }
+            | Declaracion::AsignacionMiembro { valor, .. } => en_expr(valor, nombre, uso),
+            Declaracion::AsignacionIndex {
+                nombre: n,
+                indice,
+                valor,
+                ..
+            } => {
+                if n == nombre {
+                    uso.arreglo = true;
+                }
+                en_expr(indice, nombre, uso);
+                en_expr(valor, nombre, uso);
+            }
+            Declaracion::Si {
+                condicion,
+                bloque_verdadero,
+                bloque_falso,
+            } => {
+                en_expr(condicion, nombre, uso);
+                en_sentencias(bloque_verdadero, nombre, uso);
+                if let Some(b) = bloque_falso {
+                    en_sentencias(b, nombre, uso);
+                }
+            }
+            Declaracion::Mientras { condicion, bloque } => {
+                en_expr(condicion, nombre, uso);
+                en_sentencias(bloque, nombre, uso);
+            }
+            Declaracion::Para {
+                condicion, bloque, ..
+            } => {
+                if let Some(c) = condicion {
+                    en_expr(c, nombre, uso);
+                }
+                en_sentencias(bloque, nombre, uso);
+            }
+            Declaracion::Repetir { bloque, .. } => en_sentencias(bloque, nombre, uso),
+            Declaracion::Retornar { valor: Some(v) } => en_expr(v, nombre, uso),
+            Declaracion::Expresion(e) => en_expr(e, nombre, uso),
+            Declaracion::LlamadaFuncion { argumentos, .. } => {
+                for a in argumentos {
+                    en_expr(a, nombre, uso)
+                }
+            }
+            _ => {}
         }
     }
+}
+
+/// Cómo se usa un parámetro sin tipo dentro del cuerpo (lo que se puede
+/// deducir del código, sin evidencia de las llamadas).
+fn uso_de_parametro(nombre: &str, cuerpo: &[Declaracion]) -> Uso {
     let mut uso = Uso::default();
     en_sentencias(cuerpo, nombre, &mut uso);
+    uso
+}
+
+fn inferir_parametro(nombre: &str, cuerpo: &[Declaracion]) -> Option<T> {
+    let uso = uso_de_parametro(nombre, cuerpo);
     if uso.arreglo {
         Some(T::Arreglo)
     } else if uso.mapa && !uso.texto && !uso.numerico {

@@ -2042,6 +2042,57 @@ fn a6_parametro_sin_tipo_conserva_booleano_y_decimal() {
 }
 
 #[test]
+fn a6_azucar_de_punto_y_struct_literal_igual_que_la_vm() {
+    // `mapa.campo` (azúcar de `mapa["campo"]`) y `nuevo Clase { campo: valor }`
+    // (el parser lo entrega como un mapa): 721_azucar_sintactica.
+    let fuente = "clase Persona {\n\
+                      nombre\n\
+                      edad\n\
+                  }\n\
+                  variable config = {\"host\": \"localhost\", \"puerto\": 8080}\n\
+                  escribir(config.host + \":\" + config.puerto)\n\
+                  variable p = nuevo Persona { nombre: \"Ana\", edad: 25 }\n\
+                  escribir(p.nombre + \" (\" + p.edad + \")\")\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_azucar") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
+fn a6_retorno_de_nulo_compara_y_concatena_igual_que_la_vm() {
+    // `retornar nulo` en una función con puntero devuelve `null` (no el texto
+    // "nulo"): `f() == nulo` era falso en nativo. Imprimir y concatenar siguen
+    // dando "nulo", como la VM.
+    let fuente = "funcion f() -> Texto { retornar nulo }\n\
+                  escribir(a_texto(f() == nulo))\n\
+                  escribir(\"[\" + f() + \"]\")\n\
+                  escribir(a_texto(longitud(nulo)))\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_nulo_ret") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
+fn a6_plantillas_comparan_texto_dinamico_igual_que_la_vm() {
+    // `variable tipo = nodo["tipo"]` (casilla sin tipo) + `tipo == "texto"`:
+    // antes la comparación se plegaba a una constante falsa y el motor de
+    // plantillas rendía vacío (708).
+    let fuente = "importar \"std/plantillas\"\n\
+                  escribir(plantillas.interpolar(\"hola {{nombre}}\", {\"nombre\": \"Ana\"}))\n\
+                  escribir(plantillas.interpolar(\"{% si activo %}si{% sino %}no{% fin %}\", {\"activo\": falso}))\n\
+                  escribir(plantillas.interpolar(\"{% si activo %}si{% sino %}no{% fin %}\", {\"activo\": verdadero}))\n";
+    let Some(nativo) = salida_nativa_desde(fuente, "a6_plantillas") else {
+        return;
+    };
+    let vm = salida_vm_desde(fuente);
+    assert_eq!(nativo, vm, "nativo:\n{nativo}\nVM:\n{vm}");
+}
+
+#[test]
 fn a6_mapa_en_campo_de_receptor_sin_tipo_igual_que_la_vm() {
     // `c._datos[k] = v` con `c` sin tipo estático: la lectura distinguía Mapa de
     // Arreglo, pero la escritura bajaba siempre a `forja_arreglo_fijar` y un

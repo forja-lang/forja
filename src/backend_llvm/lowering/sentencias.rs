@@ -57,6 +57,9 @@ impl Lowering {
         for (i, p) in parametros.iter().enumerate() {
             let t = tipos.get(i).cloned().unwrap_or(T::Int);
             let dudoso = self.param_dudoso(None, nombre, i, p, cuerpo);
+            if dudoso {
+                self.inciertos.insert(p.nombre.clone());
+            }
             let slot = self.alloca(&t, &p.nombre);
             self.guardar(&slot, valor_param(&t, i), &t);
             self.vars.insert(p.nombre.clone(), Var { slot, t, dudoso });
@@ -179,6 +182,9 @@ impl Lowering {
         for (i, p) in m.parametros.iter().enumerate() {
             let t = tipos.get(i).cloned().unwrap_or(T::Int);
             let dudoso = self.param_dudoso(Some(clase), &clave, i, p, &m.cuerpo);
+            if dudoso {
+                self.inciertos.insert(p.nombre.clone());
+            }
             let slot = self.alloca(&t, &p.nombre);
             self.guardar(&slot, valor_param(&t, i), &t);
             self.vars.insert(p.nombre.clone(), Var { slot, t, dudoso });
@@ -581,6 +587,25 @@ impl Lowering {
                         // anotación `nulo` va con centinela (el 0 es el entero 0).
                         let r = if self.ret_dinamico {
                             self.como_slot(&v)
+                        } else if matches!(v, V::Nulo)
+                            && matches!(
+                                ret,
+                                T::Texto
+                                    | T::Arreglo
+                                    | T::Mapa
+                                    | T::Clase(_)
+                                    | T::Enum(_)
+                                    | T::Canal
+                                    | T::Closure
+                                    | T::Funcion
+                            )
+                        {
+                            // `retornar nulo` de algo con puntero: `null`, no el
+                            // texto "nulo". `forja_texto_nulo()` servía para
+                            // imprimir, pero rompía `f() == nulo` (el texto no es
+                            // nulo). La impresión y la concatenación ya tratan el
+                            // puntero nulo como "nulo" (como la VM).
+                            "null".to_string()
                         } else if self.ret_dudoso && matches!(v, V::Nulo) {
                             self.como_dudoso(&v)
                         } else {

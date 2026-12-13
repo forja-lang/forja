@@ -89,6 +89,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Texto,
     ),
     ("_sha256", "forja_sha256", &[T::Texto], T::Texto),
+    (
+        "_hmac_sha256",
+        "forja_hmac_sha256_texto",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
     ("_sistema_argumentos", "forja_argumentos", &[], T::Arreglo),
     ("_archivo_leer", "forja_archivo_leer", &[T::Texto], T::Int),
     (
@@ -776,8 +782,25 @@ impl Lowering {
                         }
                     }
                 }
+                // `mapa.campo` es azúcar de `mapa["campo"]` (la VM lo trata así).
+                if self.tipo_estatico(objeto) == T::Mapa {
+                    let indice = Expresion::LiteralTexto(miembro.clone());
+                    return self.expr(&Expresion::Index {
+                        objeto: objeto.clone(),
+                        indice: Box::new(indice),
+                    });
+                }
                 match self.expr(objeto)? {
                     V::Clase(obj, clase) => self.campo_obtener(&obj, &clase, miembro),
+                    V::Mapa(m) => {
+                        let ks = self.texto_constante(miembro);
+                        let r = self.r();
+                        self.linea(&format!(
+                            "{} = call i64 @forja_mapa_obtener_texto(ptr {}, ptr {})",
+                            r, m, ks
+                        ));
+                        Ok(V::Int(r))
+                    }
                     otro => self.despacho_campo_obtener(&otro, miembro),
                 }
             }
@@ -1184,6 +1207,121 @@ impl Lowering {
         operador: &Operador,
         derecha: &Expresion,
     ) -> Result<V, String> {
+        // `x == nulo`: el 0 de un número no es nulo (la VM da falso). Sólo los
+        // punteros nulos (o el centinela de un slot sin tipo) cuentan.
+        if matches!(operador, Operador::IgualIgual | Operador::Diferente) {
+            let es_nulo = |e: &Expresion| matches!(e, Expresion::LiteralNulo);
+            if es_nulo(izquierda) || es_nulo(derecha) {
+                let otra = if es_nulo(izquierda) {
+                    derecha
+                } else {
+                    izquierda
+                };
+                let v = self.expr(otra)?;
+                let bits = self.como_slot(&v);
+                // El 0 es a la vez el entero 0 y el puntero nulo (una casilla de
+                // mapa sin clave, `leer()` en EOF): se aceptan los dos, más el
+                // centinela de un slot sin tipo. Ser estricto rompía
+                // `grupo = res[clave]` + `grupo == nulo` (732, 141).
+                let puntero = matches!(
+                    v.t(),
+                    T::Texto
+                        | T::Arreglo
+                        | T::Mapa
+                        | T::Clase(_)
+                        | T::Enum(_)
+                        | T::Closure
+                        | T::Canal
+                        | T::Funcion
+                        | T::Int
+                );
+                // `nulo == nulo` es verdadero (los dos literales).
+                if matches!(v, V::Nulo) {
+                    let z = self.r();
+                    let uno = matches!(operador, Operador::IgualIgual);
+                    self.linea(&format!("{} = add i64 0, {}", z, if uno { 1 } else { 0 }));
+                    return Ok(V::Bool(z));
+                }
+                let centinela = self.r();
+                self.linea(&format!(
+                    "{} = icmp eq i64 {}, {}",
+                    centinela, bits, NULO_CENTINELA
+                ));
+                let igual = if puntero {
+                    let cero = self.r();
+                    self.linea(&format!("{} = icmp eq i64 {}, 0", cero, bits));
+                    let o = self.r();
+                    self.linea(&format!("{} = or i1 {}, {}", o, cero, centinela));
+                    o
+                } else {
+                    centinela
+                };
+                let neg = if matches!(operador, Operador::Diferente) {
+                    let n = self.r();
+                    self.linea(&format!("{} = xor i1 {}, true", n, igual));
+                    n
+                } else {
+                    igual
+                };
+                let z = self.r();
+                self.linea(&format!("{} = zext i1 {} to i64", z, neg));
+                return Ok(V::Bool(z));
+            }
+        }
+        // `a == b` con un lado sin tipo estático: en runtime puede ser un texto
+        // (`c_pat != c_text`, dos textos de un carácter) y comparar los bits
+        // daba falso siempre. Lo decide el tag.
+        if matches!(operador, Operador::IgualIgual | Operador::Diferente)
+            && (self.incierto(izquierda) || self.incierto(derecha))
+        {
+            let a = self.expr(izquierda)?;
+            let b = self.expr(derecha)?;
+            let x = self.como_slot(&a);
+            let y = self.como_slot(&b);
+            let eq = self.r();
+            self.linea(&format!(
+                "{} = call i64 @forja_igual_dinamico(i64 {}, i64 {})",
+                eq, x, y
+            ));
+            if matches!(operador, Operador::Diferente) {
+                let neg = self.r();
+                self.linea(&format!("{} = xor i64 {}, 1", neg, eq));
+                return Ok(V::Bool(neg));
+            }
+            return Ok(V::Bool(eq));
+        }
+        // `a < b` con un lado sin tipo: `c >= "0"` sobre un carácter de un texto
+        // se plegaba a una constante falsa (la regla "texto contra número").
+        if matches!(
+            operador,
+            Operador::Mayor | Operador::Menor | Operador::MayorIgual | Operador::MenorIgual
+        ) && (self.incierto(izquierda) || self.incierto(derecha))
+        {
+            let a = self.expr(izquierda)?;
+            let b = self.expr(derecha)?;
+            let x = self.como_slot(&a);
+            let y = self.como_slot(&b);
+            let c = self.r();
+            self.linea(&format!(
+                "{} = call i64 @forja_comparar_dinamico(i64 {}, i64 {})",
+                c, x, y
+            ));
+            let comparable = self.r();
+            self.linea(&format!("{} = icmp ne i64 {}, 2", comparable, c));
+            let cmp = self.r();
+            let op = match operador {
+                Operador::Mayor => "sgt",
+                Operador::Menor => "slt",
+                Operador::MayorIgual => "sge",
+                _ => "sle",
+            };
+            self.linea(&format!("{} = icmp {} i64 {}, 0", cmp, op, c));
+            let r = self.r();
+            self.linea(&format!("{} = and i1 {}, {}", r, comparable, cmp));
+            let z = self.r();
+            self.linea(&format!("{} = zext i1 {} to i64", z, r));
+            return Ok(V::Bool(z));
+        }
         // `"x" + m[clave]`: la casilla del mapa lleva su tag (booleano, decimal,
         // nulo o texto) y el slot del índice dice Entero, así que el texto lo
         // arma el runtime. Se resuelve antes de evaluar para no repetir efectos.
@@ -1397,6 +1535,29 @@ impl Lowering {
             )
             && !(a.t() == T::Texto && b.t() == T::Texto)
         {
+            // El otro lado puede ser el comodín `Entero`, que en runtime es un
+            // texto (`variable tipo = nodo["tipo"]` + `tipo == "texto"`): ahí la
+            // respuesta constante era un `icmp` de 0 y la comparación mentía.
+            let ambiguo = if a.t() == T::Texto {
+                b.t() == T::Int
+            } else {
+                a.t() == T::Int
+            };
+            if ambiguo && matches!(operador, IgualIgual | Diferente) {
+                let x = self.como_slot(&a);
+                let y = self.como_slot(&b);
+                let eq = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @forja_igual_dinamico(i64 {}, i64 {})",
+                    eq, x, y
+                ));
+                if matches!(operador, Diferente) {
+                    let neg = self.r();
+                    self.linea(&format!("{} = xor i64 {}, 1", neg, eq));
+                    return Ok(V::Bool(neg));
+                }
+                return Ok(V::Bool(eq));
+            }
             let r = matches!(operador, Diferente);
             return Ok(V::Bool(if r { "1" } else { "0" }.to_string()));
         }
@@ -1707,6 +1868,13 @@ impl Lowering {
                     // con el centinela; booleano y decimal, en una caja
                     // `{tag, bits}` (el i64 solo no distingue `verdadero` de 1).
                     self.caja_dudosa(&v)?
+                } else if dudoso
+                    && v.t() == T::Texto
+                    && self.params_lectura.contains(&format!("{nombre}:{i}"))
+                {
+                    // El cuerpo indexa o mide el parámetro como texto: el puntero
+                    // viaja tal cual (con `atoi` llegaba 0, `194`).
+                    self.como_slot(&v)
                 } else {
                     // (`dividir(texto, sep)` comparte nombre con el del usuario:
                     // pasar el puntero por un entero imprimía una dirección.)
@@ -2071,6 +2239,11 @@ impl Lowering {
             }
             "longitud" | "len" | "largo" => {
                 let v = self.arg(nombre, args, 0)?;
+                // `longitud(nulo)` es 0 en la VM; sin esto se pasaba el 0 como
+                // puntero y contaba basura.
+                if matches!(v, V::Nulo) {
+                    return Ok(Some(V::Int("0".into())));
+                }
                 let incierto_arg = args.first().map(|a| self.incierto(a)).unwrap_or(false);
                 if incierto_arg {
                     // Mismo caso que `Index`: si la casilla no guarda un arreglo,
@@ -2218,7 +2391,9 @@ impl Lowering {
                     "{} = call i64 @forja_{}(ptr {}, ptr {})",
                     r, nombre, s, sub
                 ));
-                V::Int(r)
+                // Devuelven booleano: con `V::Int` un `a_texto` decía "0" donde
+                // la VM dice "falso" (`_condicion` de las plantillas).
+                V::Bool(r)
             }
             "repetir_arreglo" | "arreglo_relleno" => {
                 let v = self.arg(nombre, args, 0)?;
@@ -3810,6 +3985,18 @@ impl Lowering {
                 self.linea(&format!("store {} {}, ptr {}", t.llvm().to_llvm_ir(), r, p));
                 Ok(())
             }
+            // `mapa.campo = v` es azúcar de `mapa["campo"] = v`.
+            V::Mapa(m) => {
+                let m = m.clone();
+                let ks = self.texto_constante(campo);
+                let x = self.como_casilla(valor, valor.t() == T::Dec);
+                let tag = tag_de_casilla(valor);
+                self.linea(&format!(
+                    "call void @forja_mapa_fijar_texto(ptr {}, ptr {}, i64 {}, i64 {})",
+                    m, ks, x, tag
+                ));
+                Ok(())
+            }
             otro => self.despacho_campo_fijar(otro, campo, valor),
         }
     }
@@ -3874,6 +4061,37 @@ impl Lowering {
         // Palabra 0: tag de la clase (lo consulta el despacho dinámico).
         let tag = self.clases.get(clase).map(|c| c.tag).unwrap_or(0);
         self.linea(&format!("store i64 {}, ptr {}", tag, r));
+        // `nuevo Caja { campo: valor }`: el parser lo entrega como un mapa con
+        // los campos por nombre (sin constructor). Antes se ignoraba y los
+        // campos quedaban en cero (`721`: `persona = 0 (0)`).
+        if let Some(Expresion::Mapa(pares)) = args.first().filter(|_| args.len() == 1) {
+            for (clave, valor) in pares {
+                let campo = match clave {
+                    Expresion::LiteralTexto(s) => s.clone(),
+                    _ => {
+                        return Err(
+                            "`nuevo Clase { … }` necesita nombres de campo literales".into()
+                        )
+                    }
+                };
+                let idx = self.indice_campo(clase, &campo)?;
+                let t = self.tipo_campo(clase, &campo)?;
+                let v = self.expr(valor)?;
+                let x = self.como(&v, t.clone());
+                let p = self.r();
+                self.linea(&format!(
+                    "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
+                    p, clase, r, idx
+                ));
+                self.linea(&format!(
+                    "store {} {}, ptr {}",
+                    t.llvm().to_llvm_ir(),
+                    x,
+                    p
+                ));
+            }
+            return Ok(V::Clase(r, clase.to_string()));
+        }
         if let Some((ctor, params)) = ctor {
             let mut lista = vec![format!("ptr {}", r)];
             for (i, a) in args.iter().enumerate() {
@@ -4234,11 +4452,23 @@ impl Lowering {
     fn despacho_campo_obtener(&mut self, receptor: &V, campo: &str) -> Result<V, String> {
         let mut candidatas = self.campos_candidatos(campo);
         candidatas.sort_by_key(|(t, ..)| *t);
-        let Some(_) = candidatas.first() else {
-            return Err(format!(
-                "`{campo}` no es campo de ninguna clase y el receptor no tiene tipo estático: anotá el tipo concreto o compilá con la VM"
+        if candidatas.is_empty() {
+            // Ninguna clase declara `campo`: es el azúcar de punto sobre un mapa
+            // (`solicitud.tipo_contenido`). Se resuelve por tag en runtime, como
+            // `solicitud["tipo_contenido"]`.
+            let p = self.como_slot(receptor);
+            let ptr = self.r();
+            self.linea(&format!("{} = inttoptr i64 {} to ptr", ptr, p));
+            let ks = self.texto_constante(campo);
+            let k = self.r();
+            self.linea(&format!("{} = ptrtoint ptr {} to i64", k, ks));
+            let r = self.r();
+            self.linea(&format!(
+                "{} = call i64 @forja_indice_dinamico(ptr {}, i64 {})",
+                r, ptr, k
             ));
-        };
+            return Ok(V::Int(r));
+        }
         let tipos: Vec<T> = candidatas.iter().map(|(_, _, _, t)| t.clone()).collect();
         let Some(ret) = unificar_retorno(&tipos) else {
             return Err(format!(
@@ -4277,9 +4507,20 @@ impl Lowering {
         let mut candidatas = self.campos_candidatos(campo);
         candidatas.sort_by_key(|(t, ..)| *t);
         if candidatas.is_empty() {
-            return Err(format!(
-                "`{campo}` no es campo de ninguna clase y el receptor no tiene tipo estático: anotá el tipo concreto o compilá con la VM"
+            // Azúcar de punto sobre un mapa: `c[k] = v` por tag.
+            let c = self.como_slot(receptor);
+            let ptr = self.r();
+            self.linea(&format!("{} = inttoptr i64 {} to ptr", ptr, c));
+            let ks = self.texto_constante(campo);
+            let k = self.r();
+            self.linea(&format!("{} = ptrtoint ptr {} to i64", k, ks));
+            let x = self.como_casilla(valor, valor.t() == T::Dec);
+            let tag = tag_de_casilla(valor);
+            self.linea(&format!(
+                "call void @forja_contenedor_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                ptr, k, x, tag
             ));
+            return Ok(());
         }
         let tags: Vec<u64> = candidatas.iter().map(|(t, ..)| *t).collect();
         let d = self.abrir_despacho(
