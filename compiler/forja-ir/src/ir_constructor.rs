@@ -473,6 +473,20 @@ impl ConstructorDesdeAst {
                 // el objeto puede ser una cadena de campos
                 // (`self.encapsulado.enviar(...)`).
                 if let Some((objeto, metodo)) = nombre.rsplit_once('.') {
+                    // `modulo.fn(args)` como sentencia: el módulo no es un valor
+                    // y sus funciones viven planas, así que es una llamada
+                    // directa a `fn` (mismo criterio que la ruta canónica).
+                    let es_alias = objeto.chars().all(|c| c.is_alphanumeric() || c == '_')
+                        && self.objeto_de_nombre(constructor_ir, objeto).is_none()
+                        && !self.funciones_definidas.contains(objeto);
+                    if es_alias {
+                        let args: Vec<IdValor> = argumentos
+                            .iter()
+                            .map(|a| self.expresion_a_ir(constructor_ir, a))
+                            .collect();
+                        let f = constructor_ir.simbolos.internar(metodo);
+                        return constructor_ir.emitir_llamada(f, args);
+                    }
                     if let Some(obj) = self.objeto_de_nombre(constructor_ir, objeto) {
                         let args: Vec<IdValor> = argumentos
                             .iter()
@@ -656,6 +670,32 @@ impl ConstructorDesdeAst {
                 metodo,
                 argumentos,
             } => {
+                // `modulo.fn(args)` / `modulo.metodo(obj, args)`: el módulo no
+                // es un valor. Se resuelve como llamada plana a `fn`, o como
+                // método del primer argumento (así expone la stdlib
+                // `websocket.enviar_texto(ws, "hola")`).
+                if let Expresion::Identificador { nombre, .. } = objeto.as_ref() {
+                    let es_valor = self.obtener_memoria(nombre).is_some()
+                        || self.funciones_definidas.contains(nombre.as_str());
+                    if !es_valor {
+                        let args: Vec<IdValor> = argumentos
+                            .iter()
+                            .map(|a| self.expresion_a_ir(constructor_ir, a))
+                            .collect();
+                        if self.funciones_definidas.contains(metodo.as_str()) {
+                            let f = constructor_ir.simbolos.internar(metodo);
+                            return constructor_ir.emitir_llamada(f, args);
+                        }
+                        if let Some((primero, resto)) = args.split_first() {
+                            let met = constructor_ir.simbolos.internar(metodo);
+                            return constructor_ir.emitir_llamada_metodo(
+                                *primero,
+                                met,
+                                resto.to_vec(),
+                            );
+                        }
+                    }
+                }
                 let obj = self.expresion_a_ir(constructor_ir, objeto);
                 let args: Vec<IdValor> = argumentos
                     .iter()
@@ -670,6 +710,26 @@ impl ConstructorDesdeAst {
                 destinatario,
                 argumentos,
             } => {
+                // `modulo.fn(args)`: el módulo no es un valor; sus funciones
+                // viven planas (el loader las inlinea). Se compila como llamada
+                // directa a `fn`, igual que la ruta canónica.
+                if let Expresion::AccesoMiembro { objeto, miembro } = destinatario.as_ref() {
+                    if let Expresion::Identificador { nombre, .. } = objeto.as_ref() {
+                        // Un identificador desnudo que no es variable ni
+                        // función es un alias de módulo (el TypeChecker lo
+                        // valida): sus funciones viven planas, sin receptor.
+                        let es_valor = self.obtener_memoria(nombre).is_some()
+                            || self.funciones_definidas.contains(nombre.as_str());
+                        if !es_valor {
+                            let args: Vec<IdValor> = argumentos
+                                .iter()
+                                .map(|a| self.expresion_a_ir(constructor_ir, a))
+                                .collect();
+                            let f = constructor_ir.simbolos.internar(miembro);
+                            return constructor_ir.emitir_llamada(f, args);
+                        }
+                    }
+                }
                 let callee = self.expresion_a_ir(constructor_ir, destinatario);
                 let args: Vec<IdValor> = argumentos
                     .iter()
