@@ -686,24 +686,53 @@ impl Lowering {
                             },
                         );
                     }
-                } else if v.t() == T::Arreglo {
-                    // `variable x, y = f()`: las casillas del arreglo, con el tipo
-                    // del arreglo. Un `-> auto` devuelve los bits y el tipo por
-                    // casilla se pierde: eso necesita el modelo de valores
-                    // dinámicos (leer la casilla con su tag), así que sigue sin
-                    // soportarse en vez de adivinar.
-                    let arr = self.como(&v, T::Arreglo);
-                    let t_elemento = if self.arreglo_de_texto(valor) {
+                } else if matches!(v.t(), T::Arreglo | T::Int) {
+                    // `variable x, y = f()` con `-> auto`: `f` devuelve los bits
+                    // del arreglo y el tipo por casilla. Cada nombre queda
+                    // incierto y, si la casilla no es un escalar (booleano,
+                    // decimal, texto, nulo), se lee como caja para no perder el
+                    // tag al imprimir (`intercambiar("Activo", falso)`).
+                    let incierto = v.t() == T::Int;
+                    let arr = if incierto {
+                        let bits = self.como_slot(&v);
+                        let p = self.r();
+                        self.linea(&format!("{} = inttoptr i64 {} to ptr", p, bits));
+                        p
+                    } else {
+                        self.como(&v, T::Arreglo)
+                    };
+                    let t_elemento = if !incierto && self.arreglo_de_texto(valor) {
                         T::Texto
                     } else {
                         T::Int
                     };
                     for (i, nombre) in variables.iter().enumerate() {
                         let el = self.r();
-                        self.linea(&format!(
-                            "{} = call i64 @forja_arreglo_obtener(ptr {}, i64 {})",
-                            el, arr, i
-                        ));
+                        if incierto {
+                            let caja = self.r();
+                            self.linea(&format!(
+                                "{} = call ptr @forja_arreglo_caja(ptr {}, i64 {})",
+                                caja, arr, i
+                            ));
+                            let hay = self.r();
+                            self.linea(&format!("{} = icmp ne ptr {}, null", hay, caja));
+                            let bits_caja = self.r();
+                            self.linea(&format!("{} = ptrtoint ptr {} to i64", bits_caja, caja));
+                            let crudo = self.r();
+                            self.linea(&format!(
+                                "{} = call i64 @forja_arreglo_obtener(ptr {}, i64 {})",
+                                crudo, arr, i
+                            ));
+                            self.linea(&format!(
+                                "{} = select i1 {}, i64 {}, i64 {}",
+                                el, hay, bits_caja, crudo
+                            ));
+                        } else {
+                            self.linea(&format!(
+                                "{} = call i64 @forja_arreglo_obtener(ptr {}, i64 {})",
+                                el, arr, i
+                            ));
+                        }
                         let slot = self.alloca(&t_elemento, nombre);
                         let valor_el = self.desde_slot(&el, &t_elemento);
                         self.guardar(&slot, valor_el, &t_elemento);
@@ -712,9 +741,12 @@ impl Lowering {
                             Var {
                                 slot,
                                 t: t_elemento.clone(),
-                                dudoso: false,
+                                dudoso: incierto,
                             },
                         );
+                        if incierto {
+                            self.inciertos.insert(nombre.clone());
+                        }
                     }
                 } else {
                     return Err(

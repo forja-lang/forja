@@ -89,6 +89,10 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Texto,
     ),
     ("_sha256", "forja_sha256", &[T::Texto], T::Texto),
+    ("_sha224", "forja_sha224", &[T::Texto], T::Texto),
+    ("_json_parsear", "forja_json_parsear", &[T::Texto], T::Arreglo),
+    ("_sha384", "forja_sha384", &[T::Texto], T::Texto),
+    ("_sha512", "forja_sha512", &[T::Texto], T::Texto),
     (
         "_hmac_sha256",
         "forja_hmac_sha256_texto",
@@ -256,6 +260,16 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     // `std/url`: mapa con esquema/host/puerto/ruta/query.
     ("_url_parsear", "forja_url_parsear", &[T::Texto], T::Mapa),
     ("_url_codificar", "forja_url_codificar", &[T::Texto], T::Texto),
+    ("_ws_handshake_aceptar", "forja_ws_handshake_aceptar", &[T::Texto], T::Texto),
+    (
+        "_ws_frame_codificar",
+        "forja_ws_frame_codificar",
+        &[T::Texto, T::Int, T::Bool],
+        T::Texto,
+    ),
+    ("_ws_frame_decodificar", "forja_ws_frame_decodificar", &[T::Texto], T::Texto),
+    ("_proceso_pid_actual", "forja_proceso_pid_actual", &[], T::Int),
+    ("_proceso_esta_ejecutando", "forja_proceso_esta_ejecutando", &[T::Int], T::Bool),
     ("_query_parsear", "forja_query_parsear", &[T::Texto], T::Mapa),
     ("_url_decodificar", "forja_url_decodificar", &[T::Texto], T::Texto),
     (
@@ -563,6 +577,13 @@ const NATIVAS_OBJETO: &[(&str, &str, &str, bool, &[T])] = &[
         &[T::Int],
     ),
     (
+        "_proceso_ejecutar",
+        "forja_proceso_ejecutar",
+        "SalidaProceso",
+        false,
+        &[T::Texto, T::Texto, T::Texto],
+    ),
+    (
         "_perfilado_detener",
         "forja_perfilado_detener",
         "ReportePerfilado",
@@ -848,15 +869,13 @@ impl Lowering {
                 let n = items.len().to_string();
                 // tag: 1 si los elementos son texto (para `escribir`), 0 si no.
                 let con_texto = items.iter().any(|e| self.tipo_estatico(e) == T::Texto);
-                // El runtime guarda un solo `tipo` por arreglo: mezclar textos y
-                // números guardaría el puntero en una casilla de entero.
-                if con_texto && items.iter().any(|e| self.tipo_estatico(e) != T::Texto) {
-                    return Err(
-                        "arreglo heterogéneo (textos y números en el mismo literal): la ruta nativa guarda un solo tipo por arreglo. Usá un arreglo de textos o de números, o compilá con la VM"
-                            .to_string(),
-                    );
-                }
-                let tag = if con_texto { "1" } else { "0" };
+                // Arreglo heterogéneo (`[1, "tres", verdadero, nulo]`): cada
+                // casilla viaja con su tag (ver `como_casilla`/`tag_casilla`), así
+                // que se puede guardar mezclado. El `tipo` del arreglo queda en 0
+                // (casillas crudas) y la variable se marca incierta para que las
+                // lecturas vayan por `forja_indice_dinamico`.
+                let heterogeneo = con_texto && items.iter().any(|e| self.tipo_estatico(e) != T::Texto);
+                let tag = if con_texto && !heterogeneo { "1" } else { "0" };
                 let decimales = items.iter().any(|e| self.tipo_estatico(e) == T::Dec);
                 let r = self.r();
                 self.linea(&format!(
@@ -875,6 +894,26 @@ impl Lowering {
                 Ok(V::Arreglo(r))
             }
             Expresion::Index { objeto, indice } => {
+                // `obj["clave"]` con `obj` tipado Texto por la firma: el valor
+                // real puede ser un mapa (el payload de `Ok(...)` de
+                // `json.parsear`, que declara `Resultado<Texto, ErrorJSON>`). Un
+                // índice de texto no existe en un texto, así que decide el tag.
+                if self.tipo_estatico(objeto) == T::Texto
+                    && self.tipo_estatico(indice) == T::Texto
+                {
+                    let txt = self.expr(objeto)?;
+                    let p = self.como_slot(&txt);
+                    let ptr = self.r();
+                    self.linea(&format!("{} = inttoptr i64 {} to ptr", ptr, p));
+                    let kv = self.expr(indice)?;
+                    let k = self.como_slot(&kv);
+                    let r = self.r();
+                    self.linea(&format!(
+                        "{} = call i64 @forja_indice_dinamico(ptr {}, i64 {})",
+                        r, ptr, k
+                    ));
+                    return Ok(self.casilla_a_valor(&r, objeto));
+                }
                 if self.tipo_estatico(objeto) == T::Texto {
                     // `s[i]`: un texto de un carácter (nulo si se pasa).
                     let txt = self.expr(objeto)?;
@@ -1900,8 +1939,15 @@ impl Lowering {
                 let crudo = self.params_dinamicos.contains(&format!("{nombre}:{i}"));
                 let dudoso = self.params_dudosos.contains(&format!("{nombre}:{i}"));
                 let x = if crudo {
-                    self.como_slot(&v)
-                } else if dudoso && self.ret_abierto.contains(nombre) {
+                    // Parámetro genérico (`a: T`): un booleano o un decimal viaja
+                    // en caja para que el tipo sobreviva al genérico
+                    // (`intercambiar("Activo", falso)` → `[falso, "Activo"]`);
+                    // enteros, textos y arreglos van con sus bits.
+                    self.caja_dudosa(&v)?
+                } else if dudoso
+                    && (self.ret_abierto.contains(nombre)
+                        || self.params_valor.contains(&format!("{nombre}:{i}")))
+                {
                     // Parámetro sin tipo en una función que devuelve lo que le
                     // pasan: el valor tiene que conservar su tipo. `nulo` va
                     // con el centinela; booleano y decimal, en una caja
@@ -2297,9 +2343,15 @@ impl Lowering {
                 }
                 match v.t() {
                     T::Texto => {
+                        // Por tag: un valor tipado Texto puede ser el payload de
+                        // un `Resultado<Texto, E>` que en realidad trae un
+                        // arreglo o un mapa (`json.parsear`).
                         let s = self.como(&v, T::Texto);
                         let r = self.r();
-                        self.linea(&format!("{} = call i64 @forja_longitud(ptr {})", r, s));
+                        self.linea(&format!(
+                            "{} = call i64 @forja_longitud_dinamica(ptr {})",
+                            r, s
+                        ));
                         V::Int(r)
                     }
                     T::Mapa => {
@@ -2334,6 +2386,12 @@ impl Lowering {
                 }
             }
             "a_texto" => {
+                // `a_texto(m[clave])`: la casilla lleva su tag (booleano, decimal,
+                // nulo o texto) y el slot del índice dice Entero, así que el
+                // texto lo arma el runtime como en `escribir(m[clave])`.
+                if let Some(r) = self.mapa_index_a_texto(args.first().unwrap_or(&Expresion::LiteralNulo))? {
+                    return Ok(Some(V::Texto(r)));
+                }
                 let v = self.arg(nombre, args, 0)?;
                 if v.t() == T::Exacto {
                     let e = self.como(&v, T::Exacto);
@@ -4780,6 +4838,12 @@ impl Lowering {
     pub(super) fn incierto(&self, e: &Expresion) -> bool {
         match e {
             Expresion::Identificador { nombre, .. } => self.inciertos.contains(nombre),
+            // Un literal heterogéneo tiene casillas de tipos distintos: sus
+            // lecturas no pueden decidir el tipo por la posición.
+            Expresion::Arreglo(items) => {
+                let texto = items.iter().any(|i| self.tipo_estatico(i) == T::Texto);
+                texto && items.iter().any(|i| self.tipo_estatico(i) != T::Texto)
+            }
             Expresion::Grupo(g) => self.incierto(g),
             // Elemento de un arreglo de un campo, o algo que salió de ahí.
             Expresion::Index { objeto, .. } => {
@@ -4820,13 +4884,35 @@ impl Lowering {
     /// o texto): el slot del índice dice `Entero` y no alcanza. `None` si la
     /// expresión no es un índice sobre un mapa.
     fn mapa_index_a_texto(&mut self, e: &Expresion) -> Result<Option<String>, String> {
-        let (objeto, indice) = match e {
+        let (objeto, indice, dinamico) = match e {
             Expresion::Index { objeto, indice } if self.tipo_estatico(objeto) == T::Mapa => {
-                (objeto, indice)
+                (objeto, indice, false)
+            }
+            // Contenedor sin tipo estático (el payload de `Ok(...)` de
+            // `json.parsear`, que declara `Resultado<Texto, …>`): decide el tag
+            // en runtime, con la casilla y su tag.
+            Expresion::Index { objeto, indice }
+                if matches!(self.tipo_estatico(objeto), T::Texto | T::Int)
+                    && self.tipo_estatico(indice) == T::Texto =>
+            {
+                (objeto, indice, true)
             }
             _ => return Ok(None),
         };
         let mapa = self.expr(objeto)?;
+        if dinamico {
+            let p = self.como_slot(&mapa);
+            let ptr = self.r();
+            self.linea(&format!("{} = inttoptr i64 {} to ptr", ptr, p));
+            let iv = self.expr(indice)?;
+            let k = self.como_slot(&iv);
+            let r = self.r();
+            self.linea(&format!(
+                "{} = call ptr @forja_indice_a_texto_dinamico(ptr {}, i64 {})",
+                r, ptr, k
+            ));
+            return Ok(Some(r));
+        }
         let m = self.como(&mapa, T::Mapa);
         let iv = self.expr(indice)?;
         let r = self.r();

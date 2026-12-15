@@ -272,6 +272,10 @@ pub struct Lowering {
     /// `{funcion}:{i}` de los parámetros que el cuerpo indexa o mide como texto:
     /// si además son dudosos, un texto se pasa como puntero (no `atoi`).
     params_lectura: std::collections::HashSet<String>,
+    /// `{funcion}:{i}` de los parámetros que se pasan tal cual a un builtin que
+    /// respeta el valor (`_json_stringificar`, `tipo`): un booleano o decimal
+    /// viaja en caja para no perder el tipo.
+    params_valor: std::collections::HashSet<String>,
     /// Funciones sin anotación de retorno: lo que devuelven es el valor que
     /// entró (o nada), así que una caja de parámetro no rompe aritmética.
     ret_abierto: std::collections::HashSet<String>,
@@ -346,6 +350,11 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_a_texto_dinamico", "ptr (ptr)"),
     ("forja_arreglo_longitud", "i64 (ptr)"),
     ("forja_indice_dinamico", "i64 (ptr, i64)"),
+    ("forja_arreglo_caja", "ptr (ptr, i64)"),
+    ("forja_proceso_ejecutar", "ptr (ptr, ptr, ptr, i64)"),
+    ("forja_proceso_pid_actual", "i64 ()"),
+    ("forja_proceso_esta_ejecutando", "i64 (i64)"),
+    ("forja_indice_a_texto_dinamico", "ptr (ptr, i64)"),
     ("forja_longitud_dinamica", "i64 (ptr)"),
     ("forja_arreglo_rellenar", "ptr (i64, i64, i64)"),
     ("forja_arreglo_a_texto", "ptr (ptr)"),
@@ -402,7 +411,13 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_archivo_copiar", "i64 (ptr, ptr)"),
     ("forja_fecha_desde_timestamp", "ptr (i64)"),
     ("forja_sha256", "ptr (ptr)"),
+    ("forja_sha224", "ptr (ptr)"),
+    ("forja_sha384", "ptr (ptr)"),
+    ("forja_sha512", "ptr (ptr)"),
     ("forja_hmac_sha256_texto", "ptr (ptr, ptr)"),
+    ("forja_ws_handshake_aceptar", "ptr (ptr)"),
+    ("forja_ws_frame_codificar", "ptr (ptr, i64, i64)"),
+    ("forja_ws_frame_decodificar", "ptr (ptr)"),
     ("forja_base64_decodificar", "ptr (ptr)"),
     ("forja_archivo_escribir", "i64 (ptr, ptr)"),
     ("forja_archivo_agregar", "i64 (ptr, ptr)"),
@@ -458,6 +473,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_random_bytes", "ptr (i64)"),
     ("forja_sha1", "ptr (ptr)"),
     ("forja_json_stringificar", "ptr (i64, i64)"),
+    ("forja_json_parsear", "ptr (ptr)"),
     ("forja_csv_parsear", "ptr (ptr)"),
     ("forja_csv_parsear_con_cabeceras", "ptr (ptr)"),
     ("forja_csv_generar", "ptr (ptr)"),
@@ -562,6 +578,7 @@ impl Lowering {
             params_dinamicos: std::collections::HashSet::new(),
             params_dudosos: std::collections::HashSet::new(),
             params_lectura: std::collections::HashSet::new(),
+            params_valor: std::collections::HashSet::new(),
             ret_abierto: std::collections::HashSet::new(),
             ret_dinamico: false,
             ret_dudoso: false,
@@ -1003,8 +1020,11 @@ impl Lowering {
                             self.params_dudosos.insert(format!("{nombre}:{i}"));
                         }
                         let uso = uso_de_parametro(&p.nombre, cuerpo);
-                        if uso.arreglo_lectura || uso.texto {
+                        if uso.arreglo_lectura || uso.texto || uso.valor {
                             self.params_lectura.insert(format!("{nombre}:{i}"));
+                        }
+                        if uso.valor {
+                            self.params_valor.insert(format!("{nombre}:{i}"));
                         }
                     }
                     if tipo_retorno.is_none() {
@@ -2785,26 +2805,49 @@ fn evidencia_de_llamadas(
             // `nuevo Clase(args)`: la evidencia de un constructor es por clase
             // (todos los constructores se llaman "constructor").
             Expresion::Instanciacion { clase, argumentos } => {
-                anotar(
-                    mapa,
-                    en_conflicto,
-                    vars,
-                    args_por_llamada,
-                    cadenas_texto,
-                    &format!("constructor@{clase}"),
-                    argumentos,
-                    retornos,
-                );
-                for a in argumentos {
-                    en_expr(
-                        a,
+                // `nuevo Clase { campo: valor }` (struct-literal): el parser lo
+                // entrega como un único mapa, no como argumentos posicionales.
+                // No es evidencia del constructor (contaminaba el tipo de sus
+                // parámetros: `Persona("Ana", 30)` + `Persona { … }` dejaban
+                // `nombre` en Entero y guardaba 0).
+                let es_struct_literal = argumentos.len() == 1
+                    && matches!(argumentos.first(), Some(Expresion::Mapa(_)));
+                if es_struct_literal {
+                    if let Some(Expresion::Mapa(pares)) = argumentos.first() {
+                        for (_, valor) in pares {
+                            en_expr(
+                                valor,
+                                mapa,
+                                en_conflicto,
+                                args_por_llamada,
+                                cadenas_texto,
+                                vars,
+                                retornos,
+                            );
+                        }
+                    }
+                } else {
+                    anotar(
                         mapa,
                         en_conflicto,
+                        vars,
                         args_por_llamada,
                         cadenas_texto,
-                        vars,
+                        &format!("constructor@{clase}"),
+                        argumentos,
                         retornos,
                     );
+                    for a in argumentos {
+                        en_expr(
+                            a,
+                            mapa,
+                            en_conflicto,
+                            args_por_llamada,
+                            cadenas_texto,
+                            vars,
+                            retornos,
+                        );
+                    }
                 }
             }
             Expresion::Closure { parametros, cuerpo } => {
@@ -3355,6 +3398,9 @@ struct Uso {
     /// El parámetro se usa en aritmética: no puede ser `Texto` aunque además
     /// se concatene (`escribir("x" + n)` y `n * 2` en la misma función).
     numerico: bool,
+    /// Se pasa a un builtin que respeta el valor tal cual (`_json_stringificar`,
+    /// `tipo`, `longitud`): un texto tiene que llegar como puntero.
+    valor: bool,
 }
 fn es(e: &Expresion, nombre: &str) -> bool {
     matches!(e, Expresion::Identificador { nombre: n, .. } if n == nombre)
@@ -3423,6 +3469,11 @@ fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
             // llegaba como número (`_es_digito` → segfault, `709`).
             if f == "contiene" && argumentos.get(1).map(|a| es(a, nombre)).unwrap_or(false) {
                 uso.texto = true;
+            }
+            if matches!(f.as_str(), "_json_stringificar" | "tipo" | "longitud" | "a_texto")
+                && argumentos.iter().any(|a| es(a, nombre))
+            {
+                uso.valor = true;
             }
             for a in argumentos {
                 en_expr(a, nombre, uso);
