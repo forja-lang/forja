@@ -673,6 +673,17 @@ int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave);
 /* `v[i]`: arreglo → su casilla, mapa → su entrada, texto → el carácter, otra
  * cosa → `nulo`. La clave viaja en el i64: el registro de tags dice si es un
  * Texto (un mapa que devuelve un nativo se indexa con `datos["clave"]`). */
+/* Caja `{tag, bits}` de la casilla `i` de un arreglo, o NULL si la casilla es un
+ * escalar (así el llamador usa los bits crudos y la aritmética sigue andando).
+ * Lo usa `variable a, b = f()` cuando `f` devuelve `-> auto`. */
+void *forja_arreglo_caja(void *pv, int64_t i) {
+    ForjaArreglo *a = (ForjaArreglo *)pv;
+    if (!a || i < 0 || i >= a->len) return NULL;
+    int64_t tag = a->tags ? a->tags[i] : 0;
+    if (tag == FORJA_VALOR_ESCALAR) return NULL;
+    return forja_caja_nueva(tag, a->datos[i]);
+}
+
 int64_t forja_indice_dinamico(void *v, int64_t i) {
     switch (forja_tag_de(v)) {
         case FORJA_T_ARREGLO:
@@ -1130,6 +1141,27 @@ char *forja_mapa_valor_a_texto_texto(void *pm, const char *clave) {
     ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_texto(clave), -1, clave) : NULL;
     if (!p || !p->usado) return forja_dup("nulo");
     return forja_valor_a_texto(p->valor, p->valor_tag);
+}
+
+/* `c[k]` como texto cuando el contenedor no tiene tipo estático (mapa por
+ * tag, arreglo, texto): es lo que imprime la VM, con el tag de la casilla. */
+char *forja_indice_a_texto_dinamico(void *v, int64_t i) {
+    switch (forja_tag_de(v)) {
+        case FORJA_T_MAPA:
+            if (forja_tag_de((void *)(intptr_t)i) == FORJA_T_TEXTO) {
+                return forja_mapa_valor_a_texto_texto(v, (const char *)(intptr_t)i);
+            }
+            return forja_mapa_valor_a_texto_i64(v, i);
+        case FORJA_T_ARREGLO: {
+            ForjaArreglo *a = (ForjaArreglo *)v;
+            if (!a || i < 0 || i >= a->len) return forja_dup("nulo");
+            return forja_valor_a_texto(a->datos[i], a->tags ? a->tags[i] : 0);
+        }
+        case FORJA_T_TEXTO:
+            return forja_dup(forja_texto_indice((const char *)v, i));
+        default:
+            return forja_dup("nulo");
+    }
 }
 
 /* ── canales e hilos ──────────────────────────────────────────────────── */
@@ -2617,9 +2649,10 @@ static void forja_sha256_bloque(uint32_t h[8], const unsigned char *p) {
 }
 
 /* SHA-256 de bytes arbitrarios (FIPS 180-4): lo usan `_sha256` y HMAC. */
-static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned char salida[32]) {
-    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+static void forja_sha256_bytes_iv(const unsigned char *datos, size_t n,
+                                  const uint32_t iv[8], unsigned char salida[32]) {
+    uint32_t h[8];
+    for (int i = 0; i < 8; i++) h[i] = iv[i];
     size_t bloques = n / 64;
     for (size_t i = 0; i < bloques; i++) forja_sha256_bloque(h, datos + i * 64);
     /* Relleno: 0x80, ceros y la longitud en bits (big endian), en 1 o 2 bloques. */
@@ -2638,6 +2671,12 @@ static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned ch
     }
 }
 
+static void forja_sha256_bytes(const unsigned char *datos, size_t n, unsigned char salida[32]) {
+    static const uint32_t IV256[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    forja_sha256_bytes_iv(datos, n, IV256, salida);
+}
+
 /* `_sha256(texto)`: el hash en hexadecimal minúsculas (64 caracteres). */
 char *forja_sha256(const char *s) {
     unsigned char d[32];
@@ -2646,6 +2685,126 @@ char *forja_sha256(const char *s) {
     for (int i = 0; i < 32; i++) sprintf(r + i * 2, "%02x", d[i]);
     r[64] = '\0';
     return r;
+}
+
+/* ── SHA-512 / SHA-384 / SHA-224 (FIPS 180-4) ──────────────────────────── */
+/* Mismas constantes que `forja-native/src/hash.rs`. */
+static const uint64_t FORJA_K512[80] = {
+    0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
+    0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,
+    0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,
+    0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,
+    0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
+    0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,
+    0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,
+    0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,
+    0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,
+    0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
+    0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,
+    0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,
+    0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,
+    0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,
+    0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
+    0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,
+    0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,
+    0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,
+    0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,
+    0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL
+};
+
+static uint64_t forja_ror64(uint64_t x, int n) { return (x >> n) | (x << (64 - n)); }
+
+static void forja_sha512_bloque(uint64_t h[8], const unsigned char *b) {
+    uint64_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint64_t)b[i * 8] << 56) | ((uint64_t)b[i * 8 + 1] << 48)
+             | ((uint64_t)b[i * 8 + 2] << 40) | ((uint64_t)b[i * 8 + 3] << 32)
+             | ((uint64_t)b[i * 8 + 4] << 24) | ((uint64_t)b[i * 8 + 5] << 16)
+             | ((uint64_t)b[i * 8 + 6] << 8) | (uint64_t)b[i * 8 + 7];
+    }
+    for (int i = 16; i < 80; i++) {
+        uint64_t s0 = forja_ror64(w[i - 15], 1) ^ forja_ror64(w[i - 15], 8) ^ (w[i - 15] >> 7);
+        uint64_t s1 = forja_ror64(w[i - 2], 19) ^ forja_ror64(w[i - 2], 61) ^ (w[i - 2] >> 6);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint64_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 80; i++) {
+        uint64_t S1 = forja_ror64(e, 14) ^ forja_ror64(e, 18) ^ forja_ror64(e, 41);
+        uint64_t ch = (e & f) ^ (~e & g);
+        uint64_t t1 = hh + S1 + ch + FORJA_K512[i] + w[i];
+        uint64_t S0 = forja_ror64(a, 28) ^ forja_ror64(a, 34) ^ forja_ror64(a, 39);
+        uint64_t maj = (a & bb) ^ (a & c) ^ (bb & c);
+        uint64_t t2 = S0 + maj;
+        hh = g; g = f; f = e; e = d + t1;
+        d = c; c = bb; bb = a; a = t1 + t2;
+    }
+    h[0] += a; h[1] += bb; h[2] += c; h[3] += d;
+    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+}
+
+/* SHA-512/384 de bytes arbitrarios. `iv384` elige el IV de SHA-384. */
+static void forja_sha512_bytes(const unsigned char *datos, size_t n, int iv384,
+                               unsigned char salida[64]) {
+    static const uint64_t IV512[8] = {
+        0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL,
+        0xa54ff53a5f1d36f1ULL, 0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL,
+        0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL};
+    static const uint64_t IV384[8] = {
+        0xcbbb9d5dc1059ed8ULL, 0x629a292a367cd507ULL, 0x9159015a3070dd17ULL,
+        0x152fecd8f70e5939ULL, 0x67332667ffc00b31ULL, 0x8eb44a8768581511ULL,
+        0xdb0c2e0d64f98fa7ULL, 0x47b5481dbefa4fa4ULL};
+    uint64_t h[8];
+    for (int i = 0; i < 8; i++) h[i] = iv384 ? IV384[i] : IV512[i];
+    size_t bloques = n / 128;
+    for (size_t i = 0; i < bloques; i++) forja_sha512_bloque(h, datos + i * 128);
+    /* Relleno: 0x80, ceros y la longitud en bits en 128 bits (16 bytes BE). */
+    unsigned char resto[256];
+    size_t sobra = n - bloques * 128;
+    memset(resto, 0, sizeof resto);
+    if (sobra) memcpy(resto, datos + bloques * 128, sobra);
+    resto[sobra] = 0x80;
+    size_t total = (sobra + 1 + 16 <= 128) ? 128 : 256;
+    uint64_t bits_altos = (uint64_t)n >> 61;
+    uint64_t bits = (uint64_t)n * 8;
+    for (int i = 0; i < 8; i++) {
+        resto[total - 1 - (size_t)i] = (unsigned char)(bits >> (8 * i));
+        resto[total - 9 - (size_t)i] = (unsigned char)(bits_altos >> (8 * i));
+    }
+    forja_sha512_bloque(h, resto);
+    if (total == 256) forja_sha512_bloque(h, resto + 128);
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) salida[i * 8 + j] = (unsigned char)(h[i] >> (56 - 8 * j));
+    }
+}
+
+static char *forja_hex_de(const unsigned char *d, size_t n) {
+    char *r = forja_texto_alloc((int64_t)(n * 2 + 1));
+    for (size_t i = 0; i < n; i++) sprintf(r + i * 2, "%02x", d[i]);
+    r[n * 2] = '\0';
+    return r;
+}
+
+/* `_sha224`: SHA-256 con el IV de SHA-224, truncado a 28 bytes. */
+char *forja_sha224(const char *s) {
+    static const uint32_t IV224[8] = {
+        0xc1059ed8, 0x367cd507, 0x3070dd17, 0xf70e5939,
+        0xffc00b31, 0x68581511, 0x64f98fa7, 0xbefa4fa4};
+    unsigned char d[32];
+    forja_sha256_bytes_iv((const unsigned char *)(s ? s : ""), s ? strlen(s) : 0, IV224, d);
+    return forja_hex_de(d, 28);
+}
+
+/* `_sha384` / `_sha512`: hex de 96 / 128 caracteres. */
+char *forja_sha384(const char *s) {
+    unsigned char d[64];
+    forja_sha512_bytes((const unsigned char *)(s ? s : ""), s ? strlen(s) : 0, 1, d);
+    return forja_hex_de(d, 48);
+}
+
+char *forja_sha512(const char *s) {
+    unsigned char d[64];
+    forja_sha512_bytes((const unsigned char *)(s ? s : ""), s ? strlen(s) : 0, 0, d);
+    return forja_hex_de(d, 64);
 }
 
 /* ── base64 (RFC 4648, igual que `forja-native/src/base64.rs`) ────────── */
@@ -3767,7 +3926,10 @@ int64_t forja_aleatorio_entero(int64_t max) {
     if (max <= 0) return 0; /* la VM aborta con error */
     uint32_t e = forja_aleatorio_estado;
     e ^= e << 13;
-    e ^= e >> 17;
+    /* La VM usa `i32 >> 17` (aritmético): con el estado negativo el bit de
+     * signo entra en el desplazamiento. Con `>>` lógico la secuencia divergía
+     * a partir del tercer número (`entero_entre(5, 7)` daba 6 en vez de 5). */
+    e ^= (uint32_t)((int32_t)e >> 17);
     e ^= e << 5;
     forja_aleatorio_estado = e;
     int64_t valor = ((int32_t)e) < 0 ? -(int64_t)(int32_t)e : (int64_t)(int32_t)e;
@@ -4589,7 +4751,376 @@ static void forja_json_celda(ForjaTextoBuf *b, int64_t valor, int64_t tag) {
     }
 }
 
+/* ── JSON (`_json_parsear`), con los errores de serde_json ─────────────── */
+typedef struct {
+    const char *s;
+    size_t n;
+    size_t pos;
+    int error;
+    char mensaje[160];
+} ForjaJson;
+
+typedef struct {
+    int64_t tag; /* FORJA_VALOR_* */
+    int64_t bits;
+} ForjaValorJson;
+
+static void forja_json_err(ForjaJson *j, const char *msg, size_t pos) {
+    int linea = 1;
+    size_t ultimo = 0;
+    for (size_t i = 0; i < pos && i < j->n; i++) {
+        if (j->s[i] == '\n') { linea++; ultimo = i + 1; }
+    }
+    int col = (pos >= j->n) ? (int)(j->n - ultimo) : (int)(pos - ultimo + 1);
+    snprintf(j->mensaje, sizeof j->mensaje, "%s at line %d column %d", msg, linea, col);
+    j->error = 1;
+}
+
+static void forja_json_espacios(ForjaJson *j) {
+    while (j->pos < j->n) {
+        char c = j->s[j->pos];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') j->pos++;
+        else break;
+    }
+}
+
+static int forja_json_hex4(ForjaJson *j, unsigned *valor) {
+    if (j->pos + 4 > j->n) { forja_json_err(j, "EOF while parsing a string", j->n); return 0; }
+    unsigned v = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned char c = (unsigned char)j->s[j->pos + (size_t)i];
+        int d;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        else { forja_json_err(j, "invalid escape", j->pos + (size_t)i); return 0; }
+        v = v * 16u + (unsigned)d;
+    }
+    j->pos += 4;
+    *valor = v;
+    return 1;
+}
+
+/* Lee una cadena JSON y la devuelve en la arena (texto Forja). */
+static char *forja_json_cadena(ForjaJson *j) {
+    size_t ini = j->pos; /* apunta a la comilla */
+    j->pos++;
+    size_t cap = 32, len = 0;
+    char *tmp = (char *)malloc(cap);
+    int bien = 1;
+    while (bien) {
+        if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing a string", j->n); bien = 0; break; }
+        unsigned char c = (unsigned char)j->s[j->pos];
+        if (c == '"') { j->pos++; break; }
+        if (len + 8 > cap) { cap *= 2; tmp = (char *)realloc(tmp, cap); }
+        if (c == '\\') {
+            j->pos++;
+            if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing a string", j->n); bien = 0; break; }
+            char e = j->s[j->pos];
+            j->pos++;
+            switch (e) {
+                case '"': tmp[len++] = '"'; break;
+                case '\\': tmp[len++] = '\\'; break;
+                case '/': tmp[len++] = '/'; break;
+                case 'b': tmp[len++] = '\b'; break;
+                case 'f': tmp[len++] = '\f'; break;
+                case 'n': tmp[len++] = '\n'; break;
+                case 'r': tmp[len++] = '\r'; break;
+                case 't': tmp[len++] = '\t'; break;
+                case 'u': {
+                    unsigned u1 = 0;
+                    if (!forja_json_hex4(j, &u1)) { bien = 0; break; }
+                    unsigned cp = u1;
+                    if (u1 >= 0xD800 && u1 <= 0xDBFF) {
+                        if (j->pos + 1 < j->n && j->s[j->pos] == '\\' && j->s[j->pos + 1] == 'u') {
+                            j->pos += 2;
+                            unsigned u2 = 0;
+                            if (!forja_json_hex4(j, &u2)) { bien = 0; break; }
+                            cp = 0x10000u + ((u1 - 0xD800u) << 10) + (u2 - 0xDC00u);
+                        } else {
+                            forja_json_err(j, "lone leading surrogate in hex escape", j->pos);
+                            bien = 0;
+                            break;
+                        }
+                    }
+                    if (cp < 0x80) tmp[len++] = (char)cp;
+                    else if (cp < 0x800) {
+                        tmp[len++] = (char)(0xC0 | (cp >> 6));
+                        tmp[len++] = (char)(0x80 | (cp & 0x3F));
+                    } else if (cp < 0x10000) {
+                        tmp[len++] = (char)(0xE0 | (cp >> 12));
+                        tmp[len++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                        tmp[len++] = (char)(0x80 | (cp & 0x3F));
+                    } else {
+                        tmp[len++] = (char)(0xF0 | (cp >> 18));
+                        tmp[len++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+                        tmp[len++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                        tmp[len++] = (char)(0x80 | (cp & 0x3F));
+                    }
+                    break;
+                }
+                default:
+                    forja_json_err(j, "invalid escape", j->pos - 1);
+                    bien = 0;
+            }
+            continue;
+        }
+        if (c < 0x20) {
+            forja_json_err(j, "control character (\\u0000-\\u001F) found while parsing a string", j->pos);
+            bien = 0;
+            break;
+        }
+        tmp[len++] = (char)c;
+        j->pos++;
+    }
+    (void)ini;
+    if (!bien) { free(tmp); return NULL; }
+    char *out = forja_texto_alloc((int64_t)len + 1);
+    memcpy(out, tmp, len);
+    out[len] = '\0';
+    free(tmp);
+    return out;
+}
+
+static int forja_json_leer_valor(ForjaJson *j, ForjaValorJson *out);
+
+static int forja_json_ident(ForjaJson *j, const char *lit) {
+    size_t largo = strlen(lit);
+    for (size_t i = 0; i < largo; i++) {
+        if (j->pos >= j->n) {
+            forja_json_err(j, "EOF while parsing a value", j->n);
+            return 0;
+        }
+        if (j->s[j->pos] != lit[i]) {
+            forja_json_err(j, "expected ident", j->pos);
+            return 0;
+        }
+        j->pos++;
+    }
+    return 1;
+}
+
+static int forja_json_numero(ForjaJson *j, ForjaValorJson *out) {
+    size_t ini = j->pos;
+    int decimal = 0;
+    if (j->s[j->pos] == '-') j->pos++;
+    if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing a value", j->n); return 0; }
+    if (j->s[j->pos] == '0') {
+        j->pos++;
+        if (j->pos < j->n && j->s[j->pos] >= '0' && j->s[j->pos] <= '9') {
+            forja_json_err(j, "invalid number", j->pos);
+            return 0;
+        }
+    } else if (j->s[j->pos] >= '1' && j->s[j->pos] <= '9') {
+        while (j->pos < j->n && j->s[j->pos] >= '0' && j->s[j->pos] <= '9') j->pos++;
+    } else {
+        forja_json_err(j, "invalid number", j->pos);
+        return 0;
+    }
+    if (j->pos < j->n && j->s[j->pos] == '.') {
+        decimal = 1;
+        j->pos++;
+        if (j->pos >= j->n || j->s[j->pos] < '0' || j->s[j->pos] > '9') {
+            forja_json_err(j, j->pos >= j->n ? "EOF while parsing a value" : "invalid number",
+                           j->pos >= j->n ? j->n : j->pos);
+            return 0;
+        }
+        while (j->pos < j->n && j->s[j->pos] >= '0' && j->s[j->pos] <= '9') j->pos++;
+    }
+    if (j->pos < j->n && (j->s[j->pos] == 'e' || j->s[j->pos] == 'E')) {
+        decimal = 1;
+        j->pos++;
+        if (j->pos < j->n && (j->s[j->pos] == '+' || j->s[j->pos] == '-')) j->pos++;
+        if (j->pos >= j->n || j->s[j->pos] < '0' || j->s[j->pos] > '9') {
+            forja_json_err(j, j->pos >= j->n ? "EOF while parsing a value" : "invalid number",
+                           j->pos >= j->n ? j->n : j->pos);
+            return 0;
+        }
+        while (j->pos < j->n && j->s[j->pos] >= '0' && j->s[j->pos] <= '9') j->pos++;
+    }
+    size_t largo = j->pos - ini;
+    char *tok = (char *)malloc(largo + 1);
+    memcpy(tok, j->s + ini, largo);
+    tok[largo] = '\0';
+    if (decimal) {
+        double d = strtod(tok, NULL);
+        int64_t bits = 0;
+        memcpy(&bits, &d, sizeof d);
+        out->tag = FORJA_VALOR_DEC;
+        out->bits = bits;
+    } else {
+        errno = 0;
+        char *fin = NULL;
+        long long v = strtoll(tok, &fin, 10);
+        if (errno == ERANGE) {
+            double d = strtod(tok, NULL);
+            int64_t bits = 0;
+            memcpy(&bits, &d, sizeof d);
+            out->tag = FORJA_VALOR_DEC;
+            out->bits = bits;
+        } else {
+            out->tag = FORJA_VALOR_ESCALAR;
+            out->bits = (int64_t)v;
+        }
+    }
+    free(tok);
+    return 1;
+}
+
+static int forja_json_leer_valor(ForjaJson *j, ForjaValorJson *out) {
+    forja_json_espacios(j);
+    if (j->pos >= j->n) {
+        forja_json_err(j, "EOF while parsing a value", j->n);
+        return 0;
+    }
+    char c = j->s[j->pos];
+    if (c == '{') {
+        j->pos++;
+        void *m = forja_mapa_nuevo();
+        forja_json_espacios(j);
+        if (j->pos < j->n && j->s[j->pos] == '}') {
+            j->pos++;
+            out->tag = FORJA_VALOR_ESCALAR;
+            out->bits = (int64_t)(intptr_t)m;
+            return 1;
+        }
+        for (;;) {
+            forja_json_espacios(j);
+            if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing an object", j->n); return 0; }
+            if (j->s[j->pos] != '"') { forja_json_err(j, "key must be a string", j->pos); return 0; }
+            char *clave = forja_json_cadena(j);
+            if (!clave) return 0;
+            forja_json_espacios(j);
+            if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing an object", j->n); return 0; }
+            if (j->s[j->pos] != ':') { forja_json_err(j, "expected `:`", j->pos); return 0; }
+            j->pos++;
+            ForjaValorJson v;
+            if (!forja_json_leer_valor(j, &v)) return 0;
+            forja_mapa_fijar_texto(m, clave, v.bits, v.tag);
+            forja_json_espacios(j);
+            if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing an object", j->n); return 0; }
+            if (j->s[j->pos] == ',') {
+                j->pos++;
+                forja_json_espacios(j);
+                if (j->pos < j->n && j->s[j->pos] == '}') {
+                    forja_json_err(j, "trailing comma", j->pos);
+                    return 0;
+                }
+                continue;
+            }
+            if (j->s[j->pos] == '}') { j->pos++; break; }
+            forja_json_err(j, "expected `,` or `}`", j->pos);
+            return 0;
+        }
+        out->tag = FORJA_VALOR_ESCALAR;
+        out->bits = (int64_t)(intptr_t)m;
+        return 1;
+    }
+    if (c == '[') {
+        j->pos++;
+        void *a = forja_arreglo_nuevo(0, 0);
+        int64_t i = 0;
+        forja_json_espacios(j);
+        if (j->pos < j->n && j->s[j->pos] == ']') {
+            j->pos++;
+            out->tag = FORJA_VALOR_ESCALAR;
+            out->bits = (int64_t)(intptr_t)a;
+            return 1;
+        }
+        for (;;) {
+            ForjaValorJson v;
+            if (!forja_json_leer_valor(j, &v)) return 0;
+            forja_arreglo_fijar(a, i++, v.bits, v.tag);
+            forja_json_espacios(j);
+            if (j->pos >= j->n) { forja_json_err(j, "EOF while parsing a list", j->n); return 0; }
+            if (j->s[j->pos] == ',') {
+                j->pos++;
+                forja_json_espacios(j);
+                if (j->pos < j->n && j->s[j->pos] == ']') {
+                    forja_json_err(j, "trailing comma", j->pos);
+                    return 0;
+                }
+                continue;
+            }
+            if (j->s[j->pos] == ']') { j->pos++; break; }
+            forja_json_err(j, "expected `,` or `]`", j->pos);
+            return 0;
+        }
+        out->tag = FORJA_VALOR_ESCALAR;
+        out->bits = (int64_t)(intptr_t)a;
+        return 1;
+    }
+    if (c == '"') {
+        char *t = forja_json_cadena(j);
+        if (!t) return 0;
+        out->tag = FORJA_VALOR_TEXTO;
+        out->bits = (int64_t)(intptr_t)t;
+        return 1;
+    }
+    if (c == 't') {
+        if (!forja_json_ident(j, "true")) return 0;
+        out->tag = FORJA_VALOR_BOOL;
+        out->bits = 1;
+        return 1;
+    }
+    if (c == 'f') {
+        if (!forja_json_ident(j, "false")) return 0;
+        out->tag = FORJA_VALOR_BOOL;
+        out->bits = 0;
+        return 1;
+    }
+    if (c == 'n') {
+        if (!forja_json_ident(j, "null")) return 0;
+        out->tag = FORJA_VALOR_NULO;
+        out->bits = 0;
+        return 1;
+    }
+    if (c == '-' || (c >= '0' && c <= '9')) return forja_json_numero(j, out);
+    forja_json_err(j, "expected value", j->pos);
+    return 0;
+}
+
+/* `_json_parsear(texto)` → `[0, valor]` o `[1, "error"]`. */
+void *forja_json_parsear(const char *texto) {
+    ForjaJson j;
+    j.s = texto ? texto : "";
+    j.n = strlen(j.s);
+    j.pos = 0;
+    j.error = 0;
+    j.mensaje[0] = '\0';
+    ForjaValorJson v = {0, 0};
+    int ok = forja_json_leer_valor(&j, &v);
+    if (ok) {
+        forja_json_espacios(&j);
+        if (j.pos < j.n) {
+            forja_json_err(&j, "trailing characters", j.pos);
+            ok = 0;
+        }
+    }
+    void *r = forja_arreglo_nuevo(2, 0);
+    if (ok) {
+        forja_arreglo_fijar(r, 0, 0, FORJA_VALOR_ESCALAR);
+        forja_arreglo_fijar(r, 1, v.bits, v.tag);
+    } else {
+        char *msg = forja_dup(j.mensaje);
+        forja_arreglo_fijar(r, 0, 1, FORJA_VALOR_ESCALAR);
+        forja_arreglo_fijar(r, 1, (int64_t)(intptr_t)msg, FORJA_VALOR_TEXTO);
+    }
+    return r;
+}
+
 static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
+    /* Caja de un valor sin tipo (`FORJA_VALOR_*`): se despacha por su tag. */
+    if (tipo == FORJA_JSON_TAG && valor && forja_tag_de((void *)(intptr_t)valor) == FORJA_T_CAJA) {
+        const int64_t *c = (const int64_t *)(intptr_t)valor;
+        switch (c[0]) {
+            case FORJA_VALOR_BOOL: forja_buf_texto(b, c[1] ? "true" : "false"); return;
+            case FORJA_VALOR_NULO: forja_buf_texto(b, "null"); return;
+            case FORJA_VALOR_DEC: forja_buf_texto(b, forja_valor_a_texto(c[1], c[0])); return;
+            case FORJA_VALOR_TEXTO: forja_buf_json_texto(b, (const char *)(intptr_t)c[1]); return;
+            default: break;
+        }
+    }
     if (tipo == FORJA_JSON_BOOL) {
         forja_buf_texto(b, valor ? "true" : "false");
         return;
@@ -4805,6 +5336,359 @@ void *forja_temporizador_nuevo(int64_t duracion_ms, int64_t tag) {
     obj[2] = duracion_ms;
     obj[3] = 1;
     return obj;
+}
+
+/* ── WebSocket (`std/websocket`, RFC 6455) ────────────────────────────── */
+/* `_ws_handshake_aceptar(key)`: igual que `forja-native` (usa SHA-256 del
+ * key recortado + GUID y lo pasa a base64). */
+char *forja_ws_handshake_aceptar(const char *clave) {
+    static const char *GUID = "258EAFA5-E914-47DA-95CA-5AB9DC11B85B";
+    const char *k = clave ? clave : "";
+    while (*k == ' ' || *k == '\t' || *k == '\n' || *k == '\r') k++;
+    size_t largo = strlen(k);
+    while (largo > 0 && (k[largo - 1] == ' ' || k[largo - 1] == '\t' || k[largo - 1] == '\n'
+                         || k[largo - 1] == '\r')) {
+        largo--;
+    }
+    size_t largo_guid = strlen(GUID);
+    char *concat = (char *)malloc(largo + largo_guid + 1);
+    memcpy(concat, k, largo);
+    memcpy(concat + largo, GUID, largo_guid + 1);
+    unsigned char hash[32];
+    forja_sha256_bytes((const unsigned char *)concat, largo + largo_guid, hash);
+    free(concat);
+    /* base64 de los 32 bytes */
+    static const char *B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char *r = forja_texto_alloc(64);
+    char *o = r;
+    for (size_t i = 0; i < 32; i += 3) {
+        unsigned b0 = hash[i];
+        unsigned b1 = i + 1 < 32 ? hash[i + 1] : 0;
+        unsigned b2 = i + 2 < 32 ? hash[i + 2] : 0;
+        unsigned v = (b0 << 16) | (b1 << 8) | b2;
+        *o++ = B64[(v >> 18) & 0x3F];
+        *o++ = B64[(v >> 12) & 0x3F];
+        *o++ = (i + 1 < 32) ? B64[(v >> 6) & 0x3F] : '=';
+        *o++ = (i + 2 < 32) ? B64[v & 0x3F] : '=';
+    }
+    *o = '\0';
+    return r;
+}
+
+/* Copia `b` (largo n) a un texto Forja como lo hace `String::from_utf8_lossy`:
+ * un byte inválido es U+FFFD (EF BF BD), igual que la referencia en Rust. */
+static char *forja_texto_lossy(const unsigned char *b, size_t n) {
+    char *r = forja_texto_alloc((int64_t)(n * 3 + 1));
+    size_t j = 0;
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = b[i];
+        size_t larg = 0;
+        unsigned cp = 0;
+        if (c < 0x80) { larg = 1; cp = c; }
+        else if ((c & 0xE0) == 0xC0) { larg = 2; cp = c & 0x1F; }
+        else if ((c & 0xF0) == 0xE0) { larg = 3; cp = c & 0x0F; }
+        else if ((c & 0xF8) == 0xF0) { larg = 4; cp = c & 0x07; }
+        int valido = larg > 0 && i + larg <= n;
+        for (size_t k = 1; valido && k < larg; k++) {
+            if ((b[i + k] & 0xC0) != 0x80) valido = 0;
+            else cp = (cp << 6) | (b[i + k] & 0x3F);
+        }
+        if (valido) {
+            if (larg == 2 && (cp < 0x80 || (cp >= 0xD800 && cp <= 0xDFFF))) valido = 0;
+            if (larg == 3 && cp < 0x800) valido = 0;
+            if (larg == 4 && (cp < 0x10000 || cp > 0x10FFFF)) valido = 0;
+        }
+        if (!valido) {
+            r[j++] = (char)0xEF;
+            r[j++] = (char)0xBF;
+            r[j++] = (char)0xBD;
+            i++;
+            continue;
+        }
+        for (size_t k = 0; k < larg; k++) r[j++] = (char)b[i + k];
+        i += larg;
+    }
+    r[j] = '\0';
+    return r;
+}
+
+/* `_ws_frame_codificar(datos, opcode, enmascarado)`: frame binario en un texto
+ * (con la conversión lossy de la referencia). */
+char *forja_ws_frame_codificar(const char *datos, int64_t opcode, int64_t enmascarado) {
+    const unsigned char *payload = (const unsigned char *)(datos ? datos : "");
+    size_t largo = strlen((const char *)payload);
+    unsigned char *frame = (unsigned char *)malloc(largo + 16);
+    size_t n = 0;
+    frame[n++] = (unsigned char)(0x80 | (opcode & 0x0F));
+    if (largo < 126) {
+        frame[n++] = (unsigned char)((enmascarado ? 0x80 : 0) | (unsigned)largo);
+    } else if (largo <= 65535) {
+        frame[n++] = (unsigned char)(enmascarado ? 0xFE : 126);
+        frame[n++] = (unsigned char)(largo >> 8);
+        frame[n++] = (unsigned char)(largo & 0xFF);
+    } else {
+        frame[n++] = (unsigned char)(enmascarado ? 0xFF : 127);
+        for (int i = 7; i >= 0; i--) frame[n++] = (unsigned char)((uint64_t)largo >> (8 * i));
+    }
+    unsigned char clave[4] = {0, 0, 0, 0};
+    if (enmascarado) {
+        /* La referencia usa los nanosegundos actuales en el primer byte. */
+#ifdef _WIN32
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        uint64_t ns = ((uint64_t)ft.dwHighDateTime << 32 | ft.dwLowDateTime) * 100ULL;
+#else
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        uint64_t ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+#endif
+        clave[0] = (unsigned char)(ns & 0xFF);
+        clave[1] = 0xFA;
+        clave[2] = 0x5E;
+        clave[3] = 0x2B;
+        frame[n++] = clave[0]; frame[n++] = clave[1]; frame[n++] = clave[2]; frame[n++] = clave[3];
+    }
+    for (size_t i = 0; i < largo; i++) {
+        frame[n++] = enmascarado ? (unsigned char)(payload[i] ^ clave[i % 4]) : payload[i];
+    }
+    char *r = forja_texto_lossy(frame, n);
+    free(frame);
+    return r;
+}
+
+/* `_ws_frame_decodificar(frame)`: texto plano `clave|valor|...` con opcode,
+ * datos, fin ("true"/"false") y longitud. `NULL` si el frame es inválido. */
+char *forja_ws_frame_decodificar(const char *frame_txt) {
+    const unsigned char *f = (const unsigned char *)(frame_txt ? frame_txt : "");
+    size_t n = strlen((const char *)f);
+    if (n < 2) return NULL;
+    int fin = (f[0] & 0x80) != 0;
+    int opcode = f[0] & 0x0F;
+    int enmascarado = (f[1] & 0x80) != 0;
+    size_t off = 2;
+    uint64_t largo = f[1] & 0x7F;
+    if (largo == 126) {
+        if (n < 4) return NULL;
+        largo = ((uint64_t)f[2] << 8) | f[3];
+        off += 2;
+    } else if (largo == 127) {
+        if (n < 10) return NULL;
+        largo = 0;
+        for (int i = 0; i < 8; i++) largo = (largo << 8) | f[2 + i];
+        off += 8;
+    }
+    unsigned char clave[4] = {0, 0, 0, 0};
+    if (enmascarado) {
+        if (n < off + 4) return NULL;
+        for (int i = 0; i < 4; i++) clave[i] = f[off + i];
+        off += 4;
+    }
+    if (n < off + largo) return NULL;
+    unsigned char *payload = (unsigned char *)malloc((size_t)largo + 1);
+    for (size_t i = 0; i < (size_t)largo; i++) {
+        payload[i] = enmascarado ? (unsigned char)(f[off + i] ^ clave[i % 4]) : f[off + i];
+    }
+    char *datos = forja_texto_lossy(payload, (size_t)largo);
+    free(payload);
+    char *r = forja_texto_alloc((int64_t)strlen(datos) + 128);
+    sprintf(r, "opcode|%d|datos|%s|fin|%s|longitud|%llu", opcode, datos,
+            fin ? "true" : "false", (unsigned long long)largo);
+    return r;
+}
+
+/* ── procesos (`std/proceso`) ─────────────────────────────────────────── */
+/* `_proceso_ejecutar(cmd, entrada, dir)` → objeto `SalidaProceso`
+ * {stdout, stderr, codigo_salida}. `tag` es el de la clase (lo pasa el
+ * lowering). Los pipes se leen uno después del otro: con salidas muy grandes
+ * (más que el buffer del pipe) se podría bloquear; `shortcut`, alcanza para
+ * comandos cortos. */
+#ifdef _WIN32
+static void forja_leer_pipe(HANDLE h, char **salida, size_t *largo) {
+    size_t cap = 256, n = 0;
+    char *buf = (char *)malloc(cap);
+    for (;;) {
+        DWORD leidos = 0;
+        char tmp[1024];
+        if (!ReadFile(h, tmp, sizeof tmp, &leidos, NULL) || leidos == 0) break;
+        if (n + leidos + 1 > cap) { while (n + leidos + 1 > cap) cap *= 2; buf = (char *)realloc(buf, cap); }
+        memcpy(buf + n, tmp, leidos);
+        n += leidos;
+    }
+    buf[n] = '\0';
+    *salida = buf;
+    *largo = n;
+}
+void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *dir, int64_t tag) {
+    const char *comando = cmd ? cmd : "";
+    const char *stdin_txt = entrada ? entrada : "";
+    const char *directorio = dir ? dir : "";
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof sa);
+    sa.nLength = (DWORD)sizeof sa;
+    sa.bInheritHandle = TRUE;
+    HANDLE out_r = NULL, out_w = NULL, err_r = NULL, err_w = NULL, in_r = NULL, in_w = NULL;
+    if (!CreatePipe(&out_r, &out_w, &sa, 0) || !CreatePipe(&err_r, &err_w, &sa, 0)
+        || !CreatePipe(&in_r, &in_w, &sa, 0)) {
+        if (out_r) CloseHandle(out_r); if (out_w) CloseHandle(out_w);
+        if (err_r) CloseHandle(err_r); if (err_w) CloseHandle(err_w);
+        if (in_r) CloseHandle(in_r); if (in_w) CloseHandle(in_w);
+        int64_t *obj = (int64_t *)forja_alloc(4 * 8);
+        obj[0] = tag;
+        obj[1] = (int64_t)(intptr_t)forja_dup("");
+        obj[2] = (int64_t)(intptr_t)forja_dup("no se pudo crear el proceso");
+        obj[3] = -1;
+        return obj;
+    }
+    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOA si;
+    memset(&si, 0, sizeof si);
+    si.cb = (DWORD)sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = out_w;
+    si.hStdError = err_w;
+    si.hStdInput = in_r;
+    size_t largo_cmd = strlen(comando) + 16;
+    char *linea = (char *)malloc(largo_cmd);
+    snprintf(linea, largo_cmd, "cmd /C %s", comando);
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof pi);
+    BOOL ok = CreateProcessA(NULL, linea, NULL, NULL, TRUE, 0, NULL,
+                             directorio[0] ? directorio : NULL, &si, &pi);
+    free(linea);
+    CloseHandle(out_w);
+    CloseHandle(err_w);
+    CloseHandle(in_r);
+    int64_t codigo = -1;
+    char *salida_out = NULL, *salida_err = NULL;
+    size_t n_out = 0, n_err = 0;
+    if (ok) {
+        /* La VM (y `forja-native`) no escriben la entrada: crean el pipe y
+         * llaman a `output()`, así que el hijo ve EOF de inmediato. Se copia
+         * ese comportamiento (con `cat` el resultado es vacío en las dos). */
+        (void)stdin_txt;
+        CloseHandle(in_w);
+        forja_leer_pipe(out_r, &salida_out, &n_out);
+        forja_leer_pipe(err_r, &salida_err, &n_err);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD cod = 0;
+        if (GetExitCodeProcess(pi.hProcess, &cod)) codigo = (int64_t)cod;
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    } else {
+        CloseHandle(in_w);
+        salida_out = (char *)malloc(1);
+        salida_out[0] = '\0';
+        salida_err = (char *)malloc(64);
+        snprintf(salida_err, 64, "no se pudo iniciar el proceso");
+        n_err = strlen(salida_err);
+    }
+    CloseHandle(out_r);
+    CloseHandle(err_r);
+    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
+    obj[0] = tag;
+    char *t_out = forja_texto_alloc((int64_t)n_out + 1);
+    memcpy(t_out, salida_out, n_out + 1);
+    char *t_err = forja_texto_alloc((int64_t)n_err + 1);
+    memcpy(t_err, salida_err, n_err + 1);
+    free(salida_out);
+    free(salida_err);
+    obj[1] = (int64_t)(intptr_t)t_out;
+    obj[2] = (int64_t)(intptr_t)t_err;
+    obj[3] = codigo;
+    return obj;
+}
+#else
+void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *dir, int64_t tag) {
+    const char *comando = cmd ? cmd : "";
+    const char *stdin_txt = entrada ? entrada : "";
+    const char *directorio = dir ? dir : "";
+    int out_p[2], err_p[2], in_p[2];
+    int64_t codigo = -1;
+    char *salida_out = (char *)malloc(1), *salida_err = (char *)malloc(1);
+    salida_out[0] = '\0';
+    salida_err[0] = '\0';
+    if (pipe(out_p) == 0 && pipe(err_p) == 0 && pipe(in_p) == 0) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            dup2(in_p[0], 0);
+            dup2(out_p[1], 1);
+            dup2(err_p[1], 2);
+            close(in_p[0]); close(in_p[1]);
+            close(out_p[0]); close(out_p[1]);
+            close(err_p[0]); close(err_p[1]);
+            if (directorio[0] && chdir(directorio) != 0) _exit(127);
+            execl("/bin/sh", "sh", "-c", comando, (char *)NULL);
+            _exit(127);
+        }
+        close(in_p[0]); close(out_p[1]); close(err_p[1]);
+        if (stdin_txt[0]) {
+            ssize_t _ = write(in_p[1], stdin_txt, strlen(stdin_txt));
+            (void)_;
+        }
+        close(in_p[1]);
+        size_t cap = 256, n = 0;
+        salida_out = (char *)realloc(salida_out, cap);
+        while (1) {
+            if (n + 1024 + 1 > cap) { cap *= 2; salida_out = (char *)realloc(salida_out, cap); }
+            ssize_t k = read(out_p[0], salida_out + n, 1024);
+            if (k <= 0) break;
+            n += (size_t)k;
+        }
+        salida_out[n] = '\0';
+        size_t cap2 = 256, n2 = 0;
+        salida_err = (char *)realloc(salida_err, cap2);
+        while (1) {
+            if (n2 + 1024 + 1 > cap2) { cap2 *= 2; salida_err = (char *)realloc(salida_err, cap2); }
+            ssize_t k = read(err_p[0], salida_err + n2, 1024);
+            if (k <= 0) break;
+            n2 += (size_t)k;
+        }
+        salida_err[n2] = '\0';
+        close(out_p[0]);
+        close(err_p[0]);
+        int estado = 0;
+        waitpid(pid, &estado, 0);
+        codigo = WIFEXITED(estado) ? WEXITSTATUS(estado) : -1;
+        (void)n2;
+    }
+    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
+    obj[0] = tag;
+    char *t_out = forja_texto_alloc((int64_t)strlen(salida_out) + 1);
+    strcpy(t_out, salida_out);
+    char *t_err = forja_texto_alloc((int64_t)strlen(salida_err) + 1);
+    strcpy(t_err, salida_err);
+    free(salida_out);
+    free(salida_err);
+    obj[1] = (int64_t)(intptr_t)t_out;
+    obj[2] = (int64_t)(intptr_t)t_err;
+    obj[3] = codigo;
+    return obj;
+}
+#endif
+
+int64_t forja_proceso_pid_actual(void) {
+#ifdef _WIN32
+    return (int64_t)GetCurrentProcessId();
+#else
+    return (int64_t)getpid();
+#endif
+}
+
+int64_t forja_proceso_esta_ejecutando(int64_t pid) {
+    if (pid <= 0) return 0;
+#ifdef _WIN32
+    HANDLE h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, (DWORD)pid);
+    if (!h) return 0;
+    DWORD cod = 0;
+    int ok = GetExitCodeProcess(h, &cod) != 0;
+    CloseHandle(h);
+    return (ok && cod == 259 /* STILL_ACTIVE */) ? 1 : 0;
+#else
+    return kill((pid_t)pid, 0) == 0 ? 1 : 0;
+#endif
 }
 
 /* ── compartido (`std/compartido`) ────────────────────────────────────── */
