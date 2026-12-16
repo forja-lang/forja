@@ -1,6 +1,8 @@
-// Todos los widgets de la UI inmediata nativa (AOT), con pestañas y temas.
-// Correr:  forja aot demos/ui/widgets.fa widgets.exe  &&  ./widgets.exe
-// Headless: FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=5 FORJA_UI_CAPTURA=captura.bmp
+// Todos los widgets de la UI inmediata nativa (AOT), con pestañas, temas,
+// grilla responsiva y columna centrada.
+//
+//   forja aot demos/ui/widgets.fa widgets.exe  &&  .\widgets.exe
+//   .\ui.ps1                                   (captura sin ventana)
 importar "std/ui"
 importar "std/matematica"
 
@@ -18,7 +20,6 @@ funcion main() {
     variable frecuencia = ["Diaria", "Semanal", "Mensual"]
     variable freq = 0
     variable tamano = 1
-    variable sabor = 2
     variable edad = 30.0
     variable activo = verdadero
     variable noticias = falso
@@ -27,49 +28,73 @@ funcion main() {
     variable tema_actual = "oscuro"
     variable estado = "sin enviar"
 
-    si (!ui.iniciar("Forja UI - Widgets", 660, 1020)) {
+    si (!ui.iniciar("Forja UI - Widgets", 920, 960)) {
         escribir("no se pudo iniciar la UI")
         retornar
     }
 
     mientras (ui.abierta()) {
         ui.cuadro()
-        ui.limitar_ancho(620.0)
+        ui.centrar_columna(760.0)
 
         ui.titulo_ventana("Catálogo de widgets")
         ui.etiqueta("cuadro " + a_texto(ui.frames()) +
             "  ·  último: " + dos_d(ui.latencia_ms()) + " ms" +
-            "  ·  promedio: " + dos_d(ui.latencia_promedio_ms()) + " ms")
+            "  ·  promedio: " + dos_d(ui.latencia_promedio_ms()) + " ms" +
+            "  ·  ventana " + a_texto(ui.ancho()) + "x" + a_texto(ui.alto()))
         ui.separador()
 
         pestaña = ui.pestanas(["Formulario", "Datos", "Estilo"], pestaña)
 
         si (pestaña == 0) {
             ui.tarjeta("Alta de usuario", 0)
+            // Grilla responsiva: 2 columnas si entran (>= 300 px cada una),
+            // 1 si la ventana es angosta.
+            ui.fila_responsiva(300.0)
             nombre = ui.campo_texto("Nombre", nombre)
             correo = ui.campo_texto("Correo", correo)
             clave = ui.contrasena("Contraseña", clave)
-            notas = ui.texto_largo("Notas", notas)
             plan = ui.selector("Plan", planes, plan)
-            ui.sub_titulo("Frecuencia")
-            freq = ui.grupo_radio(frecuencia, freq)
-            ui.sub_titulo("Tamaño")
-            sabor = ui.grupo_radio(["Chico", "Mediano", "Grande"], sabor)
+            ui.fin_fila()
+
+            ui.fila_responsiva(300.0)
+            notas = ui.texto_largo("Notas", notas)
             edad = ui.deslizador("Edad", edad, 0.0, 100.0)
+            ui.fin_fila()
+
+            ui.sub_titulo("Frecuencia")
+            ui.fila()
+            freq = ui.grupo_radio(frecuencia, freq)
+            ui.fin_fila()
+
+            ui.sub_titulo("Tamaño")
+            ui.fila()
+            tamano = ui.grupo_radio(["Chico", "Mediano", "Grande"], tamano)
+            ui.fin_fila()
+
             ui.fila()
             activo = ui.interruptor("Activo", activo)
             noticias = ui.casilla("Noticias", noticias)
-            ui.fin_fila()
+            ui.espacio(20.0)
             cantidad = ui.numero("Cantidad", cantidad, 1.0, 0.0, 20.0)
+            ui.fin_fila()
             ui.fin_tarjeta()
 
+            ui.fila()
             ui.empujar_estilo()
             ui.tema("verde")
             si (ui.boton_clic("Guardar")) {
                 estado = "guardado: " + nombre + " <" + correo + "> · plan=" +
-                    a_texto(plan) + " · freq=" + a_texto(freq) + " · cantidad=" + a_texto(cantidad)
+                    a_texto(plan) + " · freq=" + a_texto(freq) + " · cant=" + a_texto(cantidad)
             }
             ui.quitar_estilo()
+            si (ui.boton_clic("Enviar")) { estado = "enviado" }
+            si (ui.boton_clic("Limpiar")) {
+                nombre = ""
+                correo = ""
+                estado = "limpio"
+            }
+            ui.fin_fila()
         }
 
         si (pestaña == 1) {
@@ -87,11 +112,14 @@ funcion main() {
             ui.sub_titulo("Gráfico de barras")
             ui.grafico_barras([3, 7, 5, 9, 6, 8], 0.0)
             ui.fila()
-            ui.progreso_circular(0.72, 72)
+            ui.progreso_circular(0.72, 76)
             ui.espacio(16.0)
-            ui.etiqueta("72% completado")
+            ui.progreso_circular(0.45, 76)
+            ui.espacio(16.0)
+            ui.etiqueta("anillos de progreso")
             ui.fin_fila()
             ui.progreso(0.4)
+            ui.etiqueta("barra de progreso")
         }
 
         si (pestaña == 2) {
@@ -114,7 +142,8 @@ funcion main() {
             si (ui.boton_clic("Botón con estilo propio")) { estado = "estilo propio" }
             ui.quitar_estilo()
             ui.tarjeta("Tarjeta de ejemplo", 0)
-            ui.etiqueta("Contenido dentro de una tarjeta.")
+            ui.etiqueta("Contenido dentro de una tarjeta con alto automático.")
+            ui.insignia("tarjeta", 4)
             ui.fin_tarjeta()
         }
 

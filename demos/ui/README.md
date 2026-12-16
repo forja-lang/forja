@@ -5,8 +5,11 @@ en orden y el runtime los dibuja con el estado del cuadro anterior (hover, foco,
 arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 
 - **AOT nativo**: `forja aot` genera el ejecutable; el runtime de UI
-  (`src/backend_llvm/ui.c`) se compila junto con el IR con GDI sobre un DIB de
-  32 bits (doble buffer). No hay intérpretes en el medio.
+  (`src/backend_llvm/ui.c`) se compila junto con el IR. Dibuja sobre un DIB de
+  32 bits (doble buffer) con un rasterizador propio con antialiasing para
+  rectángulos redondeados, círculos, anillos y líneas; GDI sólo interviene para
+  el texto (`ExtTextOutA` con fuentes cacheadas por tamaño y peso). No hay
+  intérpretes en el medio.
 - **Modular y personalizable**: todo widget se re-estiliza con la pila de
   estilo (`ui.empujar_estilo()`, `ui.color_estilo(...)`, `ui.medida(...)`,
   `ui.quitar_estilo()`): colores (fondo, panel, texto, texto suave, acento,
@@ -51,6 +54,25 @@ Widgets: `titulo`, `etiqueta`, `boton` (devuelve si se soltó el clic adentro),
 `campo` (devuelve el texto editado), `progreso`, `separador`, contenedores
 `panel`/`fin_panel` y `fila`/`fin_fila`.
 
+## Layout: columnas, grilla y responsividad
+
+- `ui.limitar_ancho(px)` acota el borde derecho de la columna a `px` desde el
+  cursor actual; `ui.centrar_columna(ancho)` centra en la ventana una columna de
+  `ancho` px (se reinicia cada cuadro).
+- `ui.fila()` / `ui.fin_fila()`: fila de flujo natural. Los widgets naturales
+  (botones, radios, casillas, insignias…) van a su ancho y **envuelven solos**
+  cuando ya no entran; los widgets anchos (campos, selector, texto largo,
+  deslizador, progreso, gráfico, alerta, separador) ocupan lo que queda de la
+  fila.
+- `ui.fila_celdas(n)` / `ui.fin_fila()`: grilla de `n` columnas iguales.
+- `ui.fila_responsiva(minimo)` / `ui.fin_fila()`: grilla responsiva; las
+  columnas miden al menos `minimo` px y la fila se reacomoda sola (2, 3… o 1
+  columna según el ancho de la ventana) y envuelve a la fila siguiente.
+- `ui.espacio(px)` agrega aire horizontal dentro de una fila (vertical fuera).
+- Los widgets con etiqueta (`campo_texto`, `contrasena`, `texto_largo`,
+  `selector`, `deslizador`, `numero`) dibujan la etiqueta arriba del control y
+  se pueden poner en celdas sin desalinear la fila.
+
 Estilo: `color(ranura, r, g, b)` y `medida(ranura, valor)` sobre el estilo
 actual; `empujar_estilo()`/`quitar_estilo()` apilan un estilo para una región.
 
@@ -67,7 +89,8 @@ Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 | entrada | `campo_texto`, `contrasena`, `texto_largo` (multilínea), `deslizador`, `numero(etq, v, paso, min, max)` |
 | datos | `progreso`, `progreso_circular(v, tam)`, `grafico_barras(valores, max)`, `insignia(texto, tipo)` |
 | feedback | `alerta(texto, tipo)` (0 info, 1 éxito, 2 aviso, 3 error), `insignia` con los mismos tipos |
-| contenedores | `fila`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` |
+| contenedores | `fila`/`fin_fila`, `fila_celdas(n)`/`fin_fila`, `fila_responsiva(min)`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` |
+| layout | `centrar_columna(ancho)`, `limitar_ancho(px)` |
 
 Estilo: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto, 3 texto
 suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
@@ -104,18 +127,29 @@ Revisar el diseño sin ventana (compila, captura y convierte a PNG):
 
 `ui.limitar_ancho(620.0)` acota el ancho de la columna del cuadro (un formulario
 de 560–620 px dentro de una ventana más ancha queda alineado; se reinicia cada
-cuadro).
+cuadro) y `ui.centrar_columna(760.0)` la centra.
 
-Medición en una máquina de desarrollo (headless, GDI incluido): el primer cuadro
-~3 ms (creación de la fuente) y después ~0.36–0.43 ms por cuadro; 600 cuadros
-promedian ~0.38 ms.
+Medición en una máquina de desarrollo (headless, 300 cuadros): `widgets.fa`
+(catálogo completo en 920x960, más de 40 textos y 40 formas) promedia ~1.85 ms
+por cuadro; `formulario.fa` (860x640) ~1.0 ms y `main.fa` ~0.9 ms. El primer
+cuadro es algo más caro porque crea las fuentes GDI. Antes de la reescritura
+del dibujo (GDI con `RoundRect`/pluma por widget) el catálogo costaba ~2 ms
+**por cuadro sólo de formas** y sin antialiasing; con el rasterizador propio,
+la caché de fuentes y `ExtTextOutA` bajó a ~1.85 ms el cuadro completo.
 
 ## Cómo está hecho
 
-- `src/backend_llvm/ui.c` — estado de la UI, layout en columna/fila, widgets
-  inmediatos, pila de estilo, cronómetro y dibujo GDI (`CreateDIBSection`,
-  `RoundRect`, `FillRect`, `TextOutA`, `BitBlt`). En Linux sólo corre headless
-  (la lógica y el cronómetro, sin dibujo).
+- `src/backend_llvm/ui.c` — estado de la UI, layout en columna/fila/celdas con
+  `fila_responsiva`, widgets inmediatos, pila de estilo, cronómetro y dibujo:
+  rasterizador software con cobertura fraccional sobre el DIB (SDF de rect
+  redondeado con `sqrt` sólo en las esquinas, anillos, líneas), copia directa
+  del interior pleno y sincronización única GDI/DIB (`GdiFlush` sólo al volcar
+  el lote de texto); el texto va con `ExtTextOutA`. `WM_SIZE` recrea el
+  backbuffer. En Linux sólo corre headless (la lógica y el cronómetro, sin
+  dibujo).
 - `library/std/ui.fa` — API pública en Forja sobre las primitivas `_ui_*`.
-- `tests/native_ui.rs` — clic, casilla, deslizador y campo con entrada guionada
-  en headless, más el tope de latencia.
+- `tests/native_ui.rs` — clic, casilla, deslizador, campo, contraseña, área de
+  texto, pestañas, selector y número con entrada guionada en headless, layout
+  en grilla/centrado, el tope de latencia y una captura BMP que verifica que
+  los rectángulos redondeados pintan los 4 bordes y dejan la esquina fuera del
+  radio.
