@@ -44,6 +44,7 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     #[cfg(windows)]
     orden.arg("-lws2_32");
     orden.arg("-lgdi32");
+    orden.arg("-lgdiplus");
     let out = orden
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;

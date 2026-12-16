@@ -34,6 +34,7 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
+        cmd.arg("-lgdiplus");
     }
     if !cfg!(windows) {
         cmd.arg("-pthread");
@@ -414,6 +415,7 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
+        cmd.arg("-lgdiplus");
     } else {
         cmd.arg("-pthread");
     }

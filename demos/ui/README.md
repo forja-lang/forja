@@ -92,7 +92,8 @@ Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 | entrada | `campo_texto`, `contrasena`, `texto_largo` (multilínea), `deslizador`, `numero(etq, v, paso, min, max)` |
 | datos | `progreso`, `progreso_circular(v, tam)`, `grafico_barras(valores, max)`, `insignia(texto, tipo)` |
 | feedback | `alerta(texto, tipo)` (0 info, 1 éxito, 2 aviso, 3 error), `insignia` con los mismos tipos |
-| contenedores | `fila`/`fin_fila`, `fila_celdas(n)`/`fin_fila`, `fila_responsiva(min)`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` |
+| contenedores | `fila`/`fin_fila`, `fila_celdas(n)`/`fin_fila`, `fila_responsiva(min)`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` (las tarjetas y paneles se pueden poner dentro de celdas) |
+| imágenes | `imagen(ruta, ancho, alto)` — jpg/png/bmp decodificada con GDI+ (cacheada por ruta) y escalada bilineal; `ancho` 0 = ancho de celda/columna, `alto` 0 = proporcional; devuelve falso si falla |
 | layout | `centrar_columna(ancho)`, `limitar_ancho(px)` |
 
 Estilo: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto, 3 texto
@@ -101,8 +102,17 @@ suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
 `empujar_estilo()`/`quitar_estilo()` para re-estilizar una región, y temas
 prearmados con `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
 
-`demos/ui/widgets.fa` muestra todos en tres pestañas (Formulario, Datos, Estilo)
-con el cambio de tema en vivo.
+`demos/ui/widgets.fa` tiene dos pestañas:
+
+- **Todos los widgets**: todo el catálogo en una sola pantalla (1240x1020,
+  columna centrada de 1180) repartido en tres tarjetas en columnas (Controles,
+  Entrada, Datos y avisos), sin sub-pestañas.
+- **Fotos**: grilla responsiva (`fila_responsiva(260)`) con carga progresiva
+  de una fotografía por cuadro; la cabecera muestra los ms del cuadro (la
+  decodificación GDI+ + el escalado bilineal de la foto nueva incluidos). Las
+  fotos salen de `demos/ui/fotos/` (o `fotos/` si se corre desde ahí): se puede
+  soltar cualquier `.jpg/.jpeg/.png/.bmp` ahí. Botones Reiniciar / Cargar todas
+  y casilla para repetir la carga. `FORJA_UI_TAB=1` arranca en esta pestaña.
 
 ## Medir latencia y ver el formulario
 
@@ -139,7 +149,8 @@ crea el atlas de glifos y cuesta ~1.6–4.2 ms):
 |---|---|---|---|
 | `main.fa` | ~0.002 ms (los widgets no cambian) | **0.007 ms** | 0.16 ms |
 | `formulario.fa` (860x640) | ~0.01–0.02 ms | **0.02 ms** | 0.20 ms |
-| `widgets.fa` (920x960, >40 textos y formas) | ~0.015–0.03 ms | **0.03 ms** | 0.37 ms |
+| `widgets.fa` pestaña Todos (1240x1020, 3 columnas de tarjetas) | ~0.015–0.03 ms | **0.08 ms** | 0.4 ms |
+| `widgets.fa` pestaña Fotos cargando 12 fotos | 6–10 ms por foto nueva (decodificar + escalar) | **6.4 ms** (12 cuadros) | 5.6 ms (grilla completa) |
 
 `FORJA_UI_SIN_CACHE=1` desactiva la lista diferencial y repinta todo el cuadro
 cada vez: sirve para medir el peor caso (un cambio de pestaña o un tema nuevo).
@@ -149,6 +160,9 @@ rasterizado por spans y el repintado por rectángulos sucios lo bajaron ~60×.
 
 ## Cómo está hecho
 
+- Imágenes: `ui.imagen` decodifica con GDI+ (API plana) a 32bpp BGRA y guarda
+  el buffer en una caché por ruta (hasta 64 imágenes); pintar es un escalado
+  bilineal entero; un cuadro donde no cambia ninguna imagen no se repinta.
 - `src/backend_llvm/ui.c` — estado de la UI, layout en columna/fila/celdas con
   `fila_responsiva`, widgets inmediatos, pila de estilo, cronómetro y dibujo:
   lista de operaciones con comparación contra el cuadro anterior y repintado

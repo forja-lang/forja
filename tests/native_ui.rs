@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const LINK_RUNTIME: &[&str] = if cfg!(windows) {
-    &["-lws2_32", "-lgdi32"]
+    &["-lws2_32", "-lgdi32", "-lgdiplus"]
 } else {
     &[]
 };
@@ -524,5 +524,129 @@ ui.cerrar()
     // Casilla B debajo en (12,40)-(30,58): sigue con el fondo del campo (17,19,24).
     let (r, g, b) = px(14, 49);
     assert!(r < 40 && g < 40 && b < 40, "B cambio de color: {:?}", (r, g, b));
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}
+
+fn escribir_bmp32(ruta: &std::path::Path, w: usize, h: usize, r: u8, g: u8, b: u8) {
+    let mut d = vec![0u8; 54 + w * h * 4];
+    d[0] = b'B';
+    d[1] = b'M';
+    let total = d.len() as u32;
+    d[2..6].copy_from_slice(&total.to_le_bytes());
+    d[10..14].copy_from_slice(&54u32.to_le_bytes());
+    d[14..18].copy_from_slice(&40u32.to_le_bytes());
+    d[18..22].copy_from_slice(&(w as i32).to_le_bytes());
+    d[22..26].copy_from_slice(&(h as i32).to_le_bytes());
+    d[26..28].copy_from_slice(&1u16.to_le_bytes());
+    d[28..30].copy_from_slice(&32u16.to_le_bytes());
+    for i in 0..w * h {
+        let o = 54 + i * 4;
+        d[o] = b;
+        d[o + 1] = g;
+        d[o + 2] = r;
+        d[o + 3] = 255;
+    }
+    std::fs::write(ruta, d).unwrap();
+}
+
+/// `ui.imagen` decodifica un BMP (GDI+), lo escala y lo pinta en su rect;
+/// una ruta inexistente devuelve falso y no ocupa layout.
+#[test]
+fn ui_imagen_decodifica_escala_y_falla_limpio() {
+    if !hay_clang() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("forja_ui_img_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let ruta = dir.join("rojo.bmp");
+    escribir_bmp32(&ruta, 2, 2, 200, 40, 20);
+    let ruta_f = ruta.to_string_lossy().replace('\\', "/");
+    let fuente = format!(
+        r#"
+importar "std/ui"
+variable ok1 = falso
+variable ok2 = falso
+ui.iniciar("img", 120, 80)
+ui.cuadro()
+ok1 = ui.imagen("{ruta_f}", 40.0, 20.0)
+ok2 = ui.imagen("no_existe_esta_foto.jpg", 40.0, 20.0)
+ui.fin_cuadro()
+escribir("ok1=" + a_texto(ok1) + " ok2=" + a_texto(ok2))
+ui.cerrar()
+"#
+    );
+    let Some(exe) = compilar(&fuente, "img") else {
+        return;
+    };
+    let bmp = exe.parent().unwrap().join("img.bmp");
+    let salida = Command::new(&exe)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "1")
+        .env("FORJA_UI_CAPTURA", &bmp)
+        .output()
+        .expect("ejecutar");
+    assert!(salida.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&salida.stdout).replace("\r\n", "\n").trim(),
+        "ok1=verdadero ok2=falso"
+    );
+    let datos = std::fs::read(&bmp).expect("bmp");
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let i = 54 + (y * 120 + x) * 4;
+        (datos[i + 2], datos[i + 1], datos[i])
+    };
+    // Imagen en (12,12)-(52,32): color (200,40,20) en el centro.
+    assert_eq!(px(30, 20), (200, 40, 20));
+    // Fuera del rect (la segunda imagen falló y no avanzó) queda el fondo.
+    assert_eq!(px(70, 20), (14, 15, 19));
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Dos `tarjeta` dentro de `fila_celdas(2)` ocupan celdas distintas con el
+/// fondo de panel y el hueco entre celdas queda con el fondo de la ventana.
+#[test]
+fn ui_tarjetas_en_celdas_se_colocan_lado_a_lado() {
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("cards", 400, 200)
+mientras (ui.abierta()) {
+    ui.cuadro()
+    ui.centrar_columna(400.0)
+    ui.fila_celdas(2)
+    ui.tarjeta("A", 0)
+    ui.etiqueta("izq")
+    ui.fin_tarjeta()
+    ui.tarjeta("B", 0)
+    ui.etiqueta("der")
+    ui.fin_tarjeta()
+    ui.fin_fila()
+    ui.fin_cuadro()
+}
+ui.cerrar()
+"#;
+    if !hay_clang() {
+        return;
+    }
+    let Some(exe) = compilar(fuente, "cards") else {
+        return;
+    };
+    let bmp = exe.parent().unwrap().join("cards.bmp");
+    let salida = Command::new(&exe)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "2")
+        .env("FORJA_UI_CAPTURA", &bmp)
+        .output()
+        .expect("ejecutar");
+    assert!(salida.status.success());
+    let datos = std::fs::read(&bmp).expect("bmp");
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let i = 54 + (y * 400 + x) * 4;
+        (datos[i + 2], datos[i + 1], datos[i])
+    };
+    // Celdas: [12,195) y [205,388); fondo de panel (23,25,31).
+    assert_eq!(px(100, 40), (23, 25, 31), "tarjeta izquierda");
+    assert_eq!(px(300, 40), (23, 25, 31), "tarjeta derecha");
+    assert_eq!(px(200, 40), (14, 15, 19), "hueco entre celdas");
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
