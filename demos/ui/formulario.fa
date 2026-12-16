@@ -1,0 +1,103 @@
+// Formulario completo de la UI inmediata nativa (AOT).
+// La ventana muestra en vivo la latencia en ms de cada cuadro.
+//
+//   forja aot demos/ui/formulario.fa formulario.exe
+//   ./formulario.exe
+//
+// Sin display (CI): FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./formulario.exe
+importar "std/ui"
+importar "std/matematica"
+
+// Dos decimales: 0.33 -> "0.33", 12.5 -> "12.5".
+funcion ms(v: Decimal) -> Texto {
+    retornar a_texto(redondear_a(v, 2))
+}
+
+funcion main() {
+    variable nombre = "Ana Pérez"
+    variable correo = "ana@forja.dev"
+    variable edad = 30.0
+    variable suscripcion = verdadero
+    variable noticias = falso
+    variable enviado = falso
+    variable mensaje = "sin enviar"
+    variable ultimo_ms = 0.0
+
+    si (!ui.iniciar("Forja UI - Alta de usuario", 860, 640)) {
+        escribir("no se pudo iniciar la UI")
+        retornar
+    }
+
+    mientras (ui.abierta()) {
+        ui.cuadro()
+
+        // Cabecera con la latencia en vivo (se actualiza cada cuadro).
+        ui.titulo_ventana("Alta de usuario")
+        ui.etiqueta(
+            "cuadro " + a_texto(ui.frames()) +
+            "   ·   último: " + ms(ui.latencia_ms()) + " ms" +
+            "   ·   promedio: " + ms(ui.latencia_promedio_ms()) + " ms"
+        )
+        ui.separador()
+
+        ui.panel()
+        nombre = ui.campo_texto("Nombre", nombre)
+        correo = ui.campo_texto("Correo", correo)
+        edad = ui.deslizador("Edad", edad, 0.0, 100.0)
+        ui.fila()
+        suscripcion = ui.casilla("Suscripción", suscripcion)
+        noticias = ui.casilla("Noticias", noticias)
+        ui.fin_fila()
+        ui.fin_panel()
+
+        // Botones primarios con estilo propio (verde).
+        ui.empujar_estilo()
+        ui.color_estilo(4, 46, 125, 50)
+        ui.color_estilo(5, 76, 175, 80)
+        ui.color_estilo(6, 27, 94, 32)
+        ui.medida(0, 10)
+        ui.fila()
+        si (ui.boton_clic("Enviar")) {
+            enviado = verdadero
+            mensaje = "enviado: " + nombre + " <" + correo + "> , " + a_texto(redondear_a(edad, 0)) + " años" +
+                si_mensaje(suscripcion, noticias)
+        }
+        si (ui.boton_clic("Limpiar")) {
+            nombre = ""
+            correo = ""
+            edad = 0.0
+            suscripcion = falso
+            noticias = falso
+            enviado = falso
+            mensaje = "sin enviar"
+        }
+        ui.fin_fila()
+        ui.quitar_estilo()
+
+        ui.progreso(edad / 100.0)
+        ui.etiqueta("progreso de la edad: " + a_texto(redondear_a(edad, 0)) + "%")
+        ui.etiqueta("estado: " + mensaje)
+        ui.separador()
+        ui.etiqueta("ancho " + a_texto(ui.ancho()) + "  ·  alto " + a_texto(ui.alto()) +
+            "  ·  ratón " + ms(ui.raton_x()) + ", " + ms(ui.raton_y()) +
+            "  ·  pulsado=" + a_texto(ui.pulsado()))
+
+        ui.fin_cuadro()
+        ultimo_ms = ui.latencia_ms()
+    }
+
+    escribir("cuadros: " + a_texto(ui.frames()))
+    escribir("latencia promedio (ms): " + ms(ui.latencia_promedio_ms()))
+    escribir("último cuadro (ms): " + ms(ultimo_ms))
+    ui.cerrar()
+}
+
+// Sufijo del mensaje según las casillas.
+funcion si_mensaje(suscripcion, noticias) -> Texto {
+    variable s = ""
+    si (suscripcion) { s = s + " , suscripción" }
+    si (noticias) { s = s + " , noticias" }
+    retornar s
+}
+
+main()
