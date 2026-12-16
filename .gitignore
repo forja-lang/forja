@@ -11,15 +11,11 @@ test_inline_rs/
 .vscode/
 .cargo/
 .roo/
-.forja_gui_cache/
 .kilo/
 .opencode/
 opencode.json
 scratch/
 dist/
-temp_gui_project/
-temp_gui_android_project/
-ejemplos/android/
 fuzz/
 src/bin/fuzz_simple.rs
 main_rs/
@@ -90,11 +86,6 @@ dist/*.md
 !/LICENSE
 
 # ── Salidas de pruebas de transpilación (cargo projects generados a mano) ──
-gui_block_rs/
-gui_call_rs/
-gui_nuevo_sin_import_rs/
-gui_old_rs/
-gui_sin_import_rs/
 json_solo_import_rs/
 money_rs/
 
@@ -117,8 +108,6 @@ installer/bootstrapper/obj/
 forja-setup-x64.exe
 *.wixpdb
 
-# Paquete generado por scripts/servir-demo-dom.sh (no se versiona)
-demo-dom/pkg/
 
 # Artefactos de la demo (base y configuración local)
 demos/tareas-web/tareas.db

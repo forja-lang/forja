@@ -13,7 +13,7 @@ name: CD / Release
 #     merge a main recompilaba las 8 plataformas para reintentar publicar un
 #     tag ya publicado. Se saltea con `workflow_dispatch` + `forzar: true`
 #     (también es la salida si el tag existe pero el release se borró).
-#   - `build-wasm` y `build-aar-so` dependen de `gate`: nada se publica si la
+#   - `build-wasm` depende de `gate`: nada se publica si la
 #     puerta de build+test falló.
 #   - `concurrency` serializa por rama: dos pushes seguidos a main no firman el
 #     mismo tag a la vez.
@@ -32,9 +32,6 @@ on:
       - 'library/**'
       - 'crates/**'
       - 'build.rs'
-      - 'patches/**'
-      - 'scripts/build-aar.sh'
-      - 'scripts/toolchain-android.sh'
       - 'Cargo.lock'
       - 'Cargo.toml'
       - 'installer.wxs'
@@ -123,9 +120,7 @@ jobs:
       - name: Run tests
         run: cargo test --locked --verbose
 
-  # El build de Android para validación vive en `ci.yml` (job `android-check`),
-  # que usa `scripts/build-android.sh`. Acá sólo se entrega: `.so` + AAR
-  # (`build-aar-so` / `build-aar`) y el WASM del playground.
+  # y el WASM del playground.
 
   # matriz de compilación multiplataforma (x86_64 y aarch64).
   # Cada entrada produce un archivo comprimido autocontenido (binarios + stdlib)
@@ -182,11 +177,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      # La pila GUI (xilem/vello) enlaza fontconfig/freetype por pkg-config:
-      # ubuntu-latest los trae, los runners ARM no.
-      - name: Dependencias de sistema (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y libfontconfig1-dev libfreetype-dev pkg-config
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
         with:
@@ -202,17 +192,6 @@ jobs:
       - name: Compilar forja-rt
         shell: bash
         run: cargo build --locked -p forja-rt --release --target ${{ matrix.target }} --verbose
-      - name: Compilar forja-rt-gui (con GUI)
-        shell: bash
-        run: |
-          # `--profile rt` = release con thin LTO: ~3m40s en vez de ~8m
-          cargo build --locked -p forja-rt --profile rt --features gui \
-            --target ${{ matrix.target }} --target-dir target-gui --verbose
-          mkdir -p "target/${{ matrix.target }}/release"
-          cp "target-gui/${{ matrix.target }}/rt/forja-rt.exe" \
-             "target/${{ matrix.target }}/release/forja-rt-gui.exe" 2>/dev/null || \
-          cp "target-gui/${{ matrix.target }}/rt/forja-rt" \
-             "target/${{ matrix.target }}/release/forja-rt-gui"
       # Instalador: MSI (WiX v5, la última sin el EULA de OSMF de v6+) + bundle
       # de Burn con la UI propia (ForjaBA, WPF sobre .NET Framework 4.8).
       - name: Compilar instalador (Windows x64)
@@ -221,7 +200,7 @@ jobs:
         run: |
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force -Path target/release | Out-Null
-          foreach ($exe in 'forja','forja-lsp','forja-dap','forja-rt','forja-rt-gui') {
+          foreach ($exe in 'forja','forja-lsp','forja-dap','forja-rt') {
             Copy-Item "$bin/$exe.exe" target/release/ -Force
           }
           dotnet tool install --global wix --version 5.0.2
@@ -242,7 +221,7 @@ jobs:
           PKG="forja-${VERSION}-${{ matrix.name }}"
           BIN="target/${{ matrix.target }}/release"
           mkdir -p "pack/$PKG"
-          cp "$BIN/forja" "$BIN/forja-lsp" "$BIN/forja-dap" "$BIN/forja-rt" "$BIN/forja-rt-gui" "pack/$PKG/"
+          cp "$BIN/forja" "$BIN/forja-lsp" "$BIN/forja-dap" "$BIN/forja-rt" "pack/$PKG/"
           cp -r library/std "pack/$PKG/stdlib"
           # Modo portable: config, manifiesto y reportes al lado del ejecutable.
           : > "pack/$PKG/forja.portable"
@@ -260,7 +239,7 @@ jobs:
           $pkg = "forja-$version-${{ matrix.name }}"
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force -Path "pack/$pkg" | Out-Null
-          Copy-Item "$bin/forja.exe","$bin/forja-lsp.exe","$bin/forja-dap.exe","$bin/forja-rt.exe","$bin/forja-rt-gui.exe" "pack/$pkg/"
+          Copy-Item "$bin/forja.exe","$bin/forja-lsp.exe","$bin/forja-dap.exe","$bin/forja-rt.exe" "pack/$pkg/"
           Copy-Item -Recurse library/std "pack/$pkg/stdlib"
           # Modo portable: config, manifiesto y reportes al lado del ejecutable.
           New-Item -ItemType File -Path "pack/$pkg/forja.portable" -Force | Out-Null
@@ -279,79 +258,6 @@ jobs:
           name: forja-${{ matrix.name }}
           path: dist/*
           if-no-files-found: warn
-
-  # los 4 ABIs se compilan en paralelo (un runner por target) en vez de
-  # secuencialmente dentro de un solo job. El empaquetado del AAR es un job
-  # aparte que solo descarga los .so ya compilados.
-  build-aar-so:
-    name: Android .so (${{ matrix.abi }})
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    needs: [gate, version, elige-runner]
-    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-linux-android
-            abi: arm64-v8a
-          - target: x86_64-linux-android
-            abi: x86_64
-          - target: armv7-linux-androideabi
-            abi: armeabi-v7a
-          - target: i686-linux-android
-            abi: x86
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Rust Cache
-        uses: swatinem/rust-cache@v2
-        with:
-          key: android-aar-${{ matrix.target }}
-          cache-on-failure: true
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - name: Setup Android NDK
-        id: setup-ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: r27
-          add-to-path: false
-      - name: Compilar .so para ${{ matrix.abi }}
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: bash scripts/build-aar.sh --target ${{ matrix.target }} --build-only
-      - name: Upload .so
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-so-${{ matrix.abi }}
-          path: dist/jni/
-          if-no-files-found: error
-
-  build-aar:
-    name: Empaquetar Android AAR
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    needs: [build-aar-so, version, elige-runner]
-    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Descargar .so compilados
-        uses: actions/download-artifact@v4
-        with:
-          pattern: android-so-*
-          path: dist/jni
-          merge-multiple: true
-      - name: Empaquetar AAR
-        run: bash scripts/build-aar.sh --package-only
-      - name: Upload AAR artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: forja-android-aar
-          path: dist/forja-android-rt-*.aar
 
   build-wasm:
     name: Compilar WASM
@@ -389,25 +295,8 @@ jobs:
         run: sudo apt-get install -y binaryen
       - name: Optimize WASM with wasm-opt
         run: wasm-opt --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue -O3 wasm-output/forja_wasm_bg.wasm -o wasm-output/forja_wasm_bg.wasm
-      # El runtime GUI se genera con el MISMO camino que la VM base (cargo +
-      # wasm-bindgen pinneado). wasm-pack traía su propio wasm-bindgen y emitía
-      # un par glue/wasm desajustado que moría en la init del navegador
-      # ("Table.grow(): failed to grow table by 4") y dejaba el playground sin GUI.
-      - name: Compilar forja-wasm-gui
-        run: cargo build --locked -p forja-wasm-gui --target wasm32-unknown-unknown --release
-      - name: Generar bindings GUI
-        run: |
-          wasm-bindgen \
-            target/wasm32-unknown-unknown/release/forja_wasm_gui.wasm \
-            --out-dir wasm-output-gui \
-            --target web \
-            --out-name forja_wasm_gui
-      - name: Optimize GUI WASM with wasm-opt
-        run: wasm-opt --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue -O3 wasm-output-gui/forja_wasm_gui_bg.wasm -o wasm-output-gui/forja_wasm_gui_bg.wasm
-      - name: Copiar GUI al output y validar el par
-        run: |
-          cp wasm-output-gui/* wasm-output/
-          node scripts/check-wasm-playground.mjs wasm-output
+      - name: Validar el par WASM
+        run: node scripts/check-wasm-playground.mjs wasm-output
       - name: Upload WASM artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -417,7 +306,7 @@ jobs:
   release:
     name: Crear versión
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    needs: [version, build, build-wasm, build-aar, elige-runner]
+    needs: [version, build, build-wasm, elige-runner]
     permissions:
       contents: write
       attestations: write
@@ -444,17 +333,12 @@ jobs:
           if [ -d library/std ]; then
             mkdir -p pack-stdlib/forja-stdlib
             cp -r library/std pack-stdlib/forja-stdlib/std
-            if [ -d library/gui ]; then
-              cp -r library/gui pack-stdlib/forja-stdlib/gui
-            fi
             tar -C pack-stdlib -czf "dist/forja-${VERSION}-stdlib.tar.gz" forja-stdlib
           fi
-          # 3) WASM + GUI WASM (playground / web)
-          for f in forja_wasm.js forja_wasm_bg.wasm forja_wasm_gui.js forja_wasm_gui_bg.wasm; do
+          # 3) WASM (playground / web)
+          for f in forja_wasm.js forja_wasm_bg.wasm; do
             if [ -f "artifacts/forja-wasm/$f" ]; then cp -v "artifacts/forja-wasm/$f" dist/; fi
           done
-          # 4) AAR de Android
-          find artifacts/forja-android-aar -name '*.aar' -exec cp -v {} dist/ \; 2>/dev/null || true
           echo "── Assets del release ──"
           ls -la dist/
       # Manifiestos de Scoop y winget con la versión y el hash del release.
@@ -526,8 +410,6 @@ jobs:
               ([vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe)).
             - **Linux**: glibc 2.39 o posterior (Ubuntu 24.04+, Debian 13+).
             - **macOS**: Intel 10.12 o posterior; Apple Silicon 11 o posterior.
-            - La GUI (`forja-rt-gui`) necesita GPU con Direct3D 12 (Windows),
-              Vulkan (Linux) o Metal (macOS).
 
             Cada asset incluye un `.bundle` de **cosign** (firma keyless de
             Sigstore). Para verificar:

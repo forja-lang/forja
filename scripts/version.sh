@@ -3,7 +3,7 @@
 #
 # Única lectura de la fuente de verdad: `[workspace.package] version` del
 # `Cargo.toml` de la raíz. Lo usan los workflows y los scripts que necesitan la
-# versión (cd.yml, build-aar.sh, update-homebrew.sh, bump-version.sh) para no
+# versión (cd.yml, update-homebrew.sh, bump-version.sh) para no
 # copiarla a mano en ningún otro archivo.
 #
 #   bash scripts/version.sh        # 0.11.0

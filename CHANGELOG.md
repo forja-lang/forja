@@ -5,6 +5,101 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-16 (eliminación de la GUI anterior)
+
+### Eliminada la GUI retroalimentada (xilem/masonry) — la UI queda en `std/ui` + AOT
+
+La interfaz gráfica anterior (pila Material You sobre **xilem/masonry/winit/wgpu**
+y su runtime de intérprete) se elimina del repositorio: la única UI del proyecto
+es la UI inmediata nativa **`std/ui`** (`library/std/ui.fa` +
+`src/backend_llvm/ui.c`, AOT con GDI, sin GPU ni Cargo en runtime).
+
+**Submódulos y directorios eliminados** (gitlink + entrada en `.gitmodules`):
+
+- `library/gui-rt` (`forja-gui-rt`), `library/gui-core` (`forja-gui-core`),
+  `library/gui-theme` (`forja-theme`), `library/gui` (`std/gui` / `forja-stdlib-gui`).
+- `library/gui-dom` (`forja-gui-dom`), `library/wasm-gui` (`forja-wasm-gui`),
+  `library/android` (`forja-android-rt`), `patches/` (forks de `xilem` y
+  `masonry_winit`).
+- `demo-dom/` (demo HTML del DOM).
+- Scripts obsoletos: `build-aar.sh/.ps1`, `build-android.sh/.ps1`,
+  `build-apk.ps1`, `build-gui-android.ps1`, `build-rt-android.ps1`,
+  `forja-new-apk.ps1`, `setup-android.ps1`, `toolchain-android.sh/.ps1`,
+  `construir-demo-dom.sh`, `probar-demo-dom.sh`, `probar-dom.sh`,
+  `publicar-gui-dom.sh`, `servir-demo-dom.sh`.
+
+**Workspace y build**
+
+- `Cargo.toml` raíz: fuera los miembros de GUI/Android/WASM-GUI, fuera
+  `[patch."https://github.com/linebender/xilem"]` y los perfiles `rt` y
+  `dist-android` (ThinLTO para AAR); fuera `.forja_gui_cache` de `exclude`.
+  `Cargo.lock` se actualiza sin xilem/wgpu/masonry ni sus transitivas.
+- `compiler/forja/Cargo.toml`: fuera la feature `gui` y la dependencia
+  `forja-gui-rt`.
+- `library/rt` (`forja-rt`): fuera la feature `gui = ["forja/gui"]`; el crate
+  queda como stub de bytecode (FBC) únicamente.
+- `deny.toml`: fuera la fuente permitida de xilem.
+- `.gitignore`: fuera `demo-dom/pkg/`, `.forja_gui_cache/`, artefactos de
+  pruebas GUI (`gui_*_rs/`) y `ejemplos/android/`.
+- Instalador/packaging: fuera `forja-rt-gui.exe` del MSI (`installer/msi-comun.wxi`),
+  de la fórmula de Homebrew y de `scripts/install.sh`/`update-homebrew.sh`.
+- `scripts/actualizar.rs`: `binarios()` ya no emite `forja-rt-gui`.
+- CI/CD (`.github/workflows`): fuera el job `android-check` (`ci.yml`), los
+  jobs `build-aar-so`/`build-aar` y los pasos de `forja-wasm-gui`, `forja-rt-gui`
+  y `stdlib/gui` (`cd.yml`), como también las dependencias de GUI (winit/wayland/
+  fontconfig), los pasos de DOM (`probar-dom.sh`, `probar-demo-dom.sh`) y las
+  entradas de `crate-ci.yml` para los crates eliminados. `check-wasm-playground.mjs`
+  valida sólo el par `forja_wasm`; `validate-release-workflow.sh`/`version.sh`
+  ya no referencian `build-aar.sh`.
+
+**Compilador, CLI y runtime**
+
+- `compiler/forja-registry/src/stdlib_embedded.rs`: eliminado el módulo embebido
+  `gui`/`std/gui` y el campo `es_gui`; `obtener(nombre)` devuelve `Option<&str>`.
+  `importar gui` ahora falla como módulo inexistente.
+- `compiler/forja-driver/src/aot.rs`: eliminados los payloads `FBG`/`FBA`
+  (`FuenteGui`/`AstGui`) y `fijar_subsistema_pe` (la consola/GUI del stub); el
+  AOT incrusta siempre bytecode `FBC` con `forja-rt`.
+- `src/selfrun.rs`: el arranque autónomo reconoce sólo `FBC`; fuera
+  `ejecutar_gui`.
+- `src/aot.rs`: `AOTCompiler::compilar(entrada, salida)` sin parámetros `gui`/
+  `con_consola`.
+- `src/lib.rs`: fuera el caso especial de `importar gui` en `resolver_imports`,
+  el `es_gui` del resolvedor WASM embebido, y los helpers de la GUI vieja
+  `raiz_forja`/`ruta_para_toml` (con sus tests).
+- `src/transpiler.rs`: eliminado todo el modo GUI (campos `forzar_gui`,
+  `mantener_consola`, `variables_globales`, `usa_gui`, `con_consola`), la
+  generación de `Layout::*`/AST JSON para `forja-gui-rt` (`generar_layout_code`,
+  `generar_ast_*`, `extraer_*`) y sus 7 tests. El transpilador queda para
+  exportar código Rust normal.
+- CLI (`src/tools/forja-cli`):
+  - `ejecucion.rs`: fuera `ejecutar_nativo`, el modo `destino: nativo`/`gui`
+    (ahora da error explicando que esa GUI se eliminó y sugiere `forja aot`),
+    la rama de `importar gui` en `forja ejecutar`, el hot reload GUI
+    (`correr_gui_en_caliente`, `iniciar_watcher_hot_reload`, `ultimo_fa`).
+  - `consola.rs`: fuera `importa_gui` y la rama de proyecto Cargo con
+    `forja-gui-rt`/`masonry_winit` en `forja transpilar`; `forja compilar` usa
+    LLVM o el fallback de bytecode.
+  - `aot.rs`: sin rechazo especial de `importar gui` (falla el resolvedor).
+  - `web.rs`: usa `AOTCompiler::compilar`.
+  - `ayuda.rs`: sin textos de `forja-rt-gui`/Xilem; apunta a `std/ui` y
+    `forja aot`; sin claves `recarga`/`consola`; `destino` documenta `auto`.
+- `forja-session` (`Config`): eliminadas las claves `recarga`, `estado` y
+  `consola` (sólo tenían sentido en la GUI vieja) y de `tests/config_yaml.rs`.
+- `forja-vm` (`modulo.rs`): usa `stdlib_embedded::obtener(nombre)` con la nueva
+  firma.
+- Tests: `tests/codegen/ir_cobertura_corpus.rs` omite del corpus los ejemplos
+  con `importar gui`/`std/gui` (la GUI vieja ya no existe); `golden_runner` y
+  `playground_ejemplos` ya los excluían por contenido. Se agrega un test básico
+  del footer `FBC` en `forja-driver`.
+
+**Documentación**
+
+- README, COMANDOS y CONTRIBUTING: reemplazada la sección de la GUI
+  retroalimentada (Xilem/Material You/Android) por la UI inmediata nativa
+  (`std/ui`, `forja aot`, modo headless, capturas en `demos/ui/`), actualizadas
+  las tablas de submódulos, perfiles y claves de `forja.yaml`.
+
 ## [Sin publicar] - 2026-12-16
 
 ### UI inmediata nativa (`std/ui`) — rediseño visual, rendimiento y fotos

@@ -1,6 +1,6 @@
 // Forja — stdlib embebida en el binario del compilador
 //
-// Todas las librerías estándar (stdlib/std/*.fa y gui/gui.fa)
+// Todas las librerías estándar (stdlib/std/*.fa)
 // se compilan dentro del ejecutable mediante include_str!().
 // Esto elimina la dependencia del sistema de archivos en tiempo de ejecución.
 //
@@ -66,23 +66,17 @@ pub const VISTA: &str = include_str!("../../../library/std/vista.fa");
 pub const WEBSOCKET: &str = include_str!("../../../library/std/websocket.fa");
 pub const XHB: &str = include_str!("../../../library/std/xhb.fa");
 
-// ═════════════════════════════════════════════════════════════════════════
-pub const GUI: &str = include_str!("../../../library/gui/gui.fa");
-
-/// Mapa descriptor: asocia cada nombre de importación (ej: "std/io", "gui")
-/// con el contenido fuente y un indicador de si es GUI.
+/// Mapa descriptor: asocia cada nombre de importación (ej: "std/io") con el
+/// contenido fuente del módulo embebido.
 ///
 /// Los nombres son exactamente como se usan en `importar` (sin comillas):
 ///   importar std/io         → nombre = "std/io"
-///   importar gui            → nombre = "gui"
 #[derive(Debug, Clone, Copy)]
 pub struct ModuloEmbebido {
-    /// Nombre usado en `importar` (ej: "std/io", "gui")
+    /// Nombre usado en `importar` (ej: "std/io")
     pub nombre: &'static str,
     /// Contenido fuente del módulo
     pub fuente: &'static str,
-    /// Si es el módulo GUI
-    pub es_gui: bool,
 }
 
 /// Lista completa de todos los módulos embebidos.
@@ -90,302 +84,233 @@ pub const MODULOS: &[ModuloEmbebido] = &[
     ModuloEmbebido {
         nombre: "std/android",
         fuente: ANDROID,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/aleatorio",
         fuente: ALEATORIO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/ansi",
         fuente: ANSI,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/archivo",
         fuente: ARCHIVO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/arg",
         fuente: ARG,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/auth",
         fuente: AUTH,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/atomicos",
         fuente: ATOMICOS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/binario",
         fuente: BINARIO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/cliente_h2",
         fuente: CLIENTE_H2,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/cliente_h3",
         fuente: CLIENTE_H3,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/cliente_http",
         fuente: CLIENTE_HTTP,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/codificacion",
         fuente: CODIFICACION,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/colecciones",
         fuente: COLECCIONES,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/concurrencia",
         fuente: CONCURRENCIA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/crypto",
         fuente: CRYPTO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/compartido",
         fuente: COMPARTIDO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/csv",
         fuente: CSV,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/datos",
         fuente: DATOS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/env",
         fuente: ENV,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/fecha",
         fuente: FECHA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/ffi",
         fuente: FFI,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/hash",
         fuente: HASH,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/hex",
         fuente: HEX,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/io",
         fuente: IO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/json",
         fuente: JSON,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/limitador",
         fuente: LIMITADOR,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/log",
         fuente: LOG,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/matematica",
         fuente: MATEMATICA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/mmap",
         fuente: MMAP,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/perfilado",
         fuente: PERFILADO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/proceso",
         fuente: PROCESO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/plantillas",
         fuente: PLANTILLAS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/prueba",
         fuente: PRUEBA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/quic",
         fuente: QUIC,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/redis",
         fuente: REDIS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/sandbox",
         fuente: SANDBOX,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/red",
         fuente: RED,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/resultado",
         fuente: RESULTADO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/ruta",
         fuente: RUTA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/señales",
         fuente: SENALES,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/servidor_h2",
         fuente: SERVIDOR_H2,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/servidor_web",
         fuente: SERVIDOR_WEB,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/sesion",
         fuente: SESION,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/sistema",
         fuente: SISTEMA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/sockets",
         fuente: SOCKETS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/sqlite",
         fuente: SQLITE,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/temporizador",
         fuente: TEMPORIZADOR,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/texto",
         fuente: TEXTO,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/tls",
         fuente: TLS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/toml",
         fuente: TOML,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/trabajos",
         fuente: TRABAJOS,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/tui",
         fuente: TUI,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/url",
         fuente: URL,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/vista",
         fuente: VISTA,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/websocket",
         fuente: WEBSOCKET,
-        es_gui: false,
     },
     ModuloEmbebido {
         nombre: "std/xhb",
         fuente: XHB,
-        es_gui: false,
-    },
-    ModuloEmbebido {
-        nombre: "gui",
-        fuente: GUI,
-        es_gui: true,
-    },
-    ModuloEmbebido {
-        nombre: "std/gui",
-        fuente: GUI,
-        es_gui: true,
     },
 ];
 
 /// Busca un módulo embebido por nombre (exactamente como se usa en `importar`).
-/// Retorna `Some((fuente, es_gui))` si existe.
-pub fn obtener(nombre: &str) -> Option<(&'static str, bool)> {
-    MODULOS
-        .iter()
-        .find(|m| m.nombre == nombre)
-        .map(|m| (m.fuente, m.es_gui))
+/// Retorna `Some(fuente)` si existe.
+pub fn obtener(nombre: &str) -> Option<&'static str> {
+    MODULOS.iter().find(|m| m.nombre == nombre).map(|m| m.fuente)
 }
 
 /// Retorna true si el nombre corresponde a un módulo de stdlib embebido.

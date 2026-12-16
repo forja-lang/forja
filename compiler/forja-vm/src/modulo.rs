@@ -490,7 +490,7 @@ impl ModuloResolver {
         }
 
         // Obtener fuente desde stdlib embebida
-        let (fuente, _es_gui) = crate::stdlib_embedded::obtener(nombre_modulo)
+        let fuente = crate::stdlib_embedded::obtener(nombre_modulo)
             .ok_or_else(|| vec![ErrorForja::nuevo(
                 crate::error::ErrorTipo::ErrorSemantico,
                 0, 0,

@@ -55,23 +55,6 @@ pub(crate) fn resolver_modulos(
     }
 }
 
-/// ¿El fuente importa el paquete gráfico? (`importar gui` / `std/gui`)
-///
-/// Se mira sólo la línea del import (sin comentarios), así `importar "gui"`,
-/// `importar  gui` y `importar std/gui` cuentan igual.
-pub(crate) fn importa_gui(fuente: &str) -> bool {
-    fuente.lines().any(|linea| {
-        let resto = linea
-            .split_once("//")
-            .map_or(linea, |(codigo, _)| codigo)
-            .trim();
-        let Some(ruta) = resto.strip_prefix("importar ") else {
-            return false;
-        };
-        matches!(ruta.trim(), "gui" | "\"gui\"" | "std/gui" | "\"std/gui\"")
-    })
-}
-
 /// forja compilar <archivo.fa> [salida]
 /// Compila un archivo .fa a un ejecutable autónomo.
 /// Con `consola: true` en `forja.yaml` se conserva la ventana de consola.
@@ -83,7 +66,6 @@ pub(crate) fn cmd_construir(args: &[String]) {
     };
     let entrada = entrada.clone();
     let salida = args.get(1).cloned();
-    let con_consola = forja::config::actual().consola;
 
     let salida = salida.unwrap_or_else(|| {
         Path::new(&entrada)
@@ -92,25 +74,15 @@ pub(crate) fn cmd_construir(args: &[String]) {
             .to_string()
     });
 
-    // Detectar si usa GUI (importar gui / std/gui)
-    let usa_gui = std::fs::read_to_string(&entrada)
-        .ok()
-        .map(|s| importa_gui(&s))
-        .unwrap_or(false);
-
-    if usa_gui {
-        eprintln!("Detectado GUI — compilando a binario nativo con forja-rt-gui...");
-    } else if let Ok(fuente) = std::fs::read_to_string(&entrada) {
+    if let Ok(fuente) = std::fs::read_to_string(&entrada) {
         if crate::commands::compilar_llvm_a(&fuente, Path::new(&salida)).is_ok() {
             println!("✅ AOT nativo: {salida}");
             return;
         }
     }
 
-    // Fallback: compilar a ejecutable autónomo (AOT con bytecode embebido)
-    // - Sin GUI: usa forja-rt.exe (VM sola)
-    // - Con GUI: usa forja-rt-gui.exe (VM + forja-gui-rt con Xilem/Vello)
-    if let Err(e) = forja::aot::AOTCompiler::compilar_con(&entrada, &salida, usa_gui, con_consola) {
+    // Fallback: ejecutable autónomo con bytecode embebido (stub forja-rt).
+    if let Err(e) = forja::aot::AOTCompiler::compilar(&entrada, &salida) {
         eprintln!("{}", e);
         process::exit(1);
     }
@@ -278,70 +250,8 @@ pub(crate) fn cmd_transpile(args: &[String]) {
         }
     }
 
-    let usa_gui = transpiler.usa_gui();
-    let cargo_toml = if usa_gui {
-        // Las rutas a los crates locales salen de la raíz del repo (misma
-        // resolución que `ejecutar_nativo`) y se escriben con barras normales:
-        // en un string TOML básico las barras invertidas de Windows son escapes
-        // (`C:\Users` → `\U`).
-        let forja_root = match forja::raiz_forja() {
-            Some(raiz) => raiz,
-            None => {
-                eprintln!(
-                    "Error: no encuentro la raíz del repo de forja (necesito `library/gui-rt`\n\
-                     para compilar apps GUI). Corré `forja` desde la raíz del repo."
-                );
-                process::exit(1);
-            }
-        };
-        // El crate `forja` vive en `compiler/forja`, no en la raíz del workspace
-        // (la raíz es un workspace virtual: `cargo` no encuentra un paquete ahí).
-        let forja_toml = forja::ruta_para_toml(&forja_root.join("compiler/forja"));
-        let forja_gui_rt_toml = forja::ruta_para_toml(&forja_root.join("library/gui-rt"));
-        // Fork de `masonry_winit` (FORJA_PRESENT_MODE / FORJA_GUI_PERF): el
-        // proyecto está fuera del workspace, así que lleva su propio `[patch]`.
-        let patch_masonry_toml = forja::ruta_para_toml(&forja_root.join("patches/masonry_winit"));
-        format!(
-            r#"[package]
-name = "{}"
-version = "0.1.0"
-edition = "2021"
-
-[workspace]
-
-[lib]
-crate-type = ["cdylib", "rlib"]
-
-[[bin]]
-name = "{}"
-path = "src/lib.rs"
-
-[dependencies]
-forja = {{ path = "{}" }}
-forja-gui-rt = {{ path = "{}" }}
-serde_json = "1"
-
-[patch."https://github.com/linebender/xilem"]
-masonry_winit = {{ path = "{}" }}
-
-# Perfil de desarrollo optimizado: las dependencias del stack gráfico
-# (xilem, vello, wgpu, parley) son 10-20x más lentas sin optimizar y eso hace
-# que arrastrar un slider o el scrollbar se sienta pegajoso en `cargo run`.
-[profile.dev]
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 3
-
-[target.'cfg(target_os = "android")'.dependencies.winit]
-version = "0.30.13"
-features = ["android-native-activity"]
-"#,
-            nombre_crate, nombre_crate, forja_toml, forja_gui_rt_toml, patch_masonry_toml
-        )
-    } else {
-        format!(
-            r#"[package]
+    let cargo_toml = format!(
+        r#"[package]
 name = "{}"
 version = "0.1.0"
 edition = "2021"
@@ -353,13 +263,12 @@ edition = "2021"
 
 [dependencies]
 "#,
-            nombre_crate,
-            Path::new(input_path)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(input_path)
-        )
-    };
+        nombre_crate,
+        Path::new(input_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(input_path)
+    );
 
     if let Err(e) = fs::write(
         Path::new(&project_directorio).join("Cargo.toml"),
@@ -369,8 +278,8 @@ edition = "2021"
         process::exit(1);
     }
 
-    // Escribir src/lib.rs o src/main.rs
-    let archivo_name = if usa_gui { "lib.rs" } else { "main.rs" };
+    // Escribir src/main.rs
+    let archivo_name = "main.rs";
     let rs_ruta = fuente_directorio.join(archivo_name);
     if let Err(e) = fs::write(&rs_ruta, &rust_code) {
         eprintln!("Error escribiendo '{}': {}", rs_ruta.display(), e);
@@ -383,45 +292,22 @@ edition = "2021"
     println!();
     println!("📦 Compilando con cargo...");
 
-    // Apps GUI: compartir el target dir con `destino: nativo`. Si cada proyecto
-    // usa su propio `<proyecto>/target`, Xilem se recompila entero por proyecto.
-    let target_gui = usa_gui.then(|| {
-        std::env::var_os("FORJA_GUI_TARGET_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
-                home.map(|h| {
-                    std::path::PathBuf::from(h)
-                        .join(".cache")
-                        .join("forja-gui-target")
-                })
-                .unwrap_or_else(|| std::path::PathBuf::from("target"))
-            })
-    });
-
     // Compilar automáticamente con cargo
     let intentar_construir = |args: &[&str]| -> Result<(), ()> {
         let mut comando = std::process::Command::new("cargo");
         comando
             .args(args)
-            // Sin sccache: la línea de comandos de `forja-gui-rt` (cientos de
-            // `-L dependency=…`) supera el límite de rutas de Windows y el
-            // wrapper falla con "Nombre de archivo o extensión demasiado largo".
             .env("RUSTC_WRAPPER", "")
             .current_dir(&project_directorio)
             .stdout(std::process::Stdio::inherit())
             .stderr(std::process::Stdio::inherit());
-        if let Some(dir) = &target_gui {
-            comando.env("CARGO_TARGET_DIR", dir);
-        }
         match comando.status() {
             Ok(s) if s.success() => Ok(()),
             _ => Err(()),
         }
     };
 
-    // Con lock existente, `--locked` evita que cargo vuelva a resolver xilem
-    // (rebuild total por un commit nuevo de la branch `main`).
+    // Con lock existente, `--locked` evita que cargo re-resuelva dependencias.
     let args_release: &[&str] = if Path::new(&project_directorio).join("Cargo.lock").exists() {
         &["build", "--release", "--locked"]
     } else {
@@ -442,18 +328,10 @@ edition = "2021"
                 tallo_entrada.replace(['-', ' '], "_")
             };
             println!();
-            match &target_gui {
-                Some(dir) => println!(
-                    "🚀 Ejecutable: {}\\{}\\{}",
-                    dir.display(),
-                    construir_directorio,
-                    exe_name
-                ),
-                None => println!(
-                    "🚀 Ejecutable: .\\{}\\target\\{}\\{}",
-                    project_directorio, construir_directorio, exe_name
-                ),
-            }
+            println!(
+                "🚀 Ejecutable: .\\{}\\target\\{}\\{}",
+                project_directorio, construir_directorio, exe_name
+            );
         }
         Err(_) => {
             eprintln!();

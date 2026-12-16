@@ -23,8 +23,6 @@ globalThis.fetch = async (url) => {
 
 const pares = [
   { nombre: 'forja_wasm', prueba: (m) => m.forja_ejecutar('escribir("hola")') === 'hola' },
-  // El runtime GUI necesita DOM para renderizar; la init ya delata el desajuste.
-  { nombre: 'forja_wasm_gui', prueba: () => true },
 ];
 
 let fallos = 0;

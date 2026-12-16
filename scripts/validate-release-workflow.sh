@@ -56,7 +56,7 @@ ok "cd.yml se saltea la entrega de una versión ya publicada"
 # (Un workflow que hardcodee `tag_name: vX.Y.Z` lo atrapa `bump-version.sh --check`,
 # que busca el patrón en cualquier columna.)
 grep -q 'bash scripts/version.sh' "$WF" || fail "cd.yml no lee la versión con scripts/version.sh"
-for consumidor in scripts/build-aar.sh scripts/update-homebrew.sh; do
+for consumidor in scripts/update-homebrew.sh; do
     grep -q "scripts/version.sh" "$ROOT/$consumidor" \
         || fail "$consumidor no lee la versión con scripts/version.sh"
 done

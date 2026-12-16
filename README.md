@@ -182,7 +182,7 @@ PS C:\forja> cargo build --release --features all
 | Comando en Consola | Comando Alternativo | Propósito |
 | :--- | :--- | :--- |
 | **`ejecutar <archivo.fa>`** | `correr` | Compila y ejecuta el script en la máquina virtual *ForjaFast* (por defecto). |
-| **`compilar <archivo.fa>`** | `construir` | Genera un ejecutable autónomo nativo. Si usa `importar gui`, usa `forja-rt-gui` (runtime gráfico `forja-gui-rt` sobre el fuente incrustado). Sin transpilación a Rust ni Cargo. |
+| **`compilar <archivo.fa>`** | `construir` | Genera un ejecutable autónomo nativo: AOT LLVM (`forja aot`) o bytecode de la VM incrustado. Sin transpilación a Rust ni Cargo. |
 | **`interactivo`** | `repl` | Inicia la consola de lectura e interpretación línea por línea. |
 | **`probar [archivo.fa]`** | `test` | Corre los módulos de prueba unitaria marcados con `@test`. |
 | **`medir [iteraciones] <archivo.fa>`** | `benchmark` | Analiza el rendimiento del código (mediciones en frío y en caliente). |
@@ -207,19 +207,16 @@ La CLI **no usa flags** (`--x`). Al arrancar, si el directorio de ejecución no 
 
 ```yaml
 motor: rapido              # rapido | vm | jit | todas
-destino: maquina           # maquina | ensamblador | nativo
+destino: maquina           # maquina | ensamblador | auto (AOT: forja aot)
 estricto: falso            # modo estricto de tipos y ownership
 contratos: verdadero       # requiere/asegura/invariantes
 pila: falso                # pila de llamadas en errores
 matematica_rapida: falso   # aritmética rápida
 perfil: ''                 # '' | recoger | usar
-recarga: falso             # recarga de módulos (destino: nativo y apps GUI)
-estado: ''                  # JSON con el estado inicial de una app GUI
 permitir_red: ''           # hosts del sandbox de red (coma)
 permitir_puertos: ''       # puertos del sandbox de red (coma)
 max_archivo_mb: 10         # límite del archivo fuente
 arquitectura: ''           # '' | x86_64-windows | x86_64-linux | arm64 | riscv64
-consola: falso             # consola visible en el .exe
 verificar_formato: falso   # `formatear` sólo verifica
 lint_estricto: falso       # `lint`: advertencias = errores
 nivel: ''                  # '' | detallado | depuracion | traza
@@ -296,41 +293,43 @@ Forja genera distintos destinos a partir del mismo programa. Los dos **motores d
 
 ---
 
-## Desarrollo Gráfico (GUI)
+## Interfaz gráfica — UI inmediata nativa (`std/ui`)
 
-Forja permite crear complejas aplicaciones de escritorio reactivas e interactivas gracias a la librería de interfaces gráficas (**Xilem**, sobre Masonry/Winit). Las interfaces siguen la guía de estilo de **Material Design 3 (Material You)**, con soporte automático para modo oscuro y claro según el sistema operativo.
-
-**Las apps GUI son Forja, no Rust.** El `.fa` se ejecuta tal cual: el runtime
-gráfico (`forja-gui-rt`) lo **interpreta** (`forja-interprete`) y dibuja la
-ventana con Xilem/wgpu, que es la capa de plataforma — el equivalente a la VM
-del lenguaje. No se genera código Rust a partir del programa y no hace falta
-Cargo ni Rust instalado.
-
-> `destino: nativo` en `forja.yaml` **sí** transpila a Rust y compila con cargo:
-> es una ruta avanzada, sólo para obtener un binario Rust propio o para
-> Android/web. Para ejecutar o distribuir una app GUI no hace falta.
+La GUI de Forja es una **UI inmediata nativa** en `library/std/ui.fa` sobre
+primitivas C (`src/backend_llvm/ui.c`) que se compilan junto al programa con
+`forja aot`: ventana Win32, doble buffer de 32 bits, rasterizador propio con
+antialiasing, atlas de glifos, estilos apilables y latencia medida en ms por
+cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución. La antigua GUI
+retroalimentada (xilem/masonry) fue eliminada.
 
 ```powershell
-# Ejecutar (compila al vuelo al exe embebido y lo corre con forja-rt-gui)
-PS C:\forja> forja ejecutar ejemplos/gui.fa
+# Catálogo completo de widgets + grilla de fotos (AOT nativo)
+PS C:\forja> cd demos\ui
+PS C:\forja\demos\ui> forja aot widgets.fa widgets.exe
+PS C:\forja\demos\ui> .\widgets.exe
 
-# Ejecutable autónomo: runtime + fuente Forja incrustado (~50 ms, sin transpilar)
-PS C:\forja> forja compilar ejemplos/gui.fa miapp.exe
+# Sin ventana (CI / medición): FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300
+PS C:\forja> $env:FORJA_UI_HEADLESS="1"; $env:FORJA_UI_FRAMES="300"; .\widgets.exe
 ```
 
----
-
-## Compilación Cruzada para Android
-
-El compilador soporta la generación directa de binarios optimizados para dispositivos Android (arquitecturas ARM64, x86_64, ARM32 y x86):
-
-```bash
-# Compilar para todos los dispositivos soportados
-$ bash scripts/build-android.sh
-
-# Compilar únicamente para arquitectura ARM64 de 64 bits
-$ bash scripts/build-android.sh aarch64-linux-android
+```forja
+importar "std/ui"
+si (ui.iniciar("Demo", 900, 600)) {
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.centrar_columna(800.0)
+        ui.titulo_ventana("Hola")
+        si (ui.boton_clic("Sumar")) { /* … */ }
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
 ```
+
+Documentación completa de widgets, layout (`centrar_columna`, `fila`,
+`fila_celdas`, `fila_responsiva`), estilos/temas, imágenes (`ui.imagen`) y
+medición: [`demos/ui/README.md`](demos/ui/README.md) y
+[`COMANDOS.md`](COMANDOS.md#stdui--ui-inmediata-nativa-aot-widgets-y-latencia-en-ms).
 
 ---
 
@@ -364,9 +363,9 @@ src/                 código del crate `forja`: API pública, backends, AOT, LSP
 ├── tools/           forja-cli, forja-repl, forja-lsp, forja-dap
 └── bootstrap/       xtask (automatización del repo)
 library/             submódulos · runtimes y librería estándar
-├── std/ gui/        librería estándar (`library/std`: 47 módulos .fa)
-├── rt/ android/     runtimes de ejecución autónoma
-└── gui-theme/ gui-core/ gui-rt/ wasm/ wasm-gui/
+├── std/             librería estándar (módulos .fa, incluye `std/ui`)
+├── rt/              runtime de ejecución autónoma (stub de bytecode)
+└── wasm/            playground (compilador a WebAssembly)
 tests/ benches/ scripts/ packaging/ vscode/ docs/
 ejemplos/            submódulo · ejemplos del lenguaje
 ```
@@ -388,7 +387,7 @@ componente —hecho / en progreso / planeado— vive en el
 
 - **Motores de ejecución (2):** intérprete *ForjaFast* (`compiler/forja-vm/src/vm_fast/`) y JIT *tiered* (`compiler/forja-vm/src/jit_tiered.rs`).
 - **Frontend reutilizable:** crates `forja-syntax` y `forja-types` (lexer, parser, AST, tipos).
-- **Salidas:** bytecode (VM/JIT), ensamblador x86-64/ARM64, Rust, AOT, WASM, Android y GUI.
+- **Salidas:** bytecode (VM/JIT), ensamblador x86-64/ARM64, Rust, AOT (LLVM/GDI con `std/ui`), WASM.
 - **Ecosistema:** `library/std` (47 módulos), 293 ejemplos, curso de 30 días, LSP + DAP, GC generacional, registro de paquetes local y releases precompilados.
 - **En progreso:** IR real (emisión AST→IR), backend LLVM y registry remoto.
 

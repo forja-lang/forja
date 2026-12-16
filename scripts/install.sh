@@ -140,7 +140,7 @@ PKGDIR="$TMP/forja-${VER}-${NAME}"
 mkdir -p "$PREFIX" "$BIN_DIR"
 cp -R "$PKGDIR"/. "$PREFIX"/
 
-for b in forja forja-lsp forja-dap forja-rt forja-rt-gui; do
+for b in forja forja-lsp forja-dap forja-rt; do
     if [ -f "$PREFIX/$b" ]; then
         chmod +x "$PREFIX/$b"
         ln -sf "$PREFIX/$b" "$BIN_DIR/$b"

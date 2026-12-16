@@ -1,6 +1,6 @@
-//! Intérprete tree-walking de Forja, compartido por la GUI nativa y la web.
+//! Intérprete tree-walking de Forja (evaluador de AST para playground/wasm y tools).
 //!
-//! Antes vivía dentro de `gui-rt` (y `wasm-gui` tenía otra copia). El almacén de
+//! Antes vivía dentro del viejo runtime GUI (hoy eliminado). El almacén de
 //! variables se recibe como trait (`AlmacenValores`) para que cada host use el
 //! suyo sin duplicar el evaluador.
 //!
@@ -14,14 +14,14 @@ pub use valor::Valor as ValorGUI;
 
 /// Lo que el evaluador necesita del almacén de variables del host.
 ///
-/// La GUI nativa lo implementa con su `VariableAlmacen` reactivo y la web con su
+/// Cada host lo implementa con su almacén de variables.
 /// mapa de `serde_json::Value`; el evaluador no sabe nada de ninguno de los dos.
 pub trait AlmacenValores {
     fn obtener(&self, nombre: &str) -> Option<serde_json::Value>;
     fn fijar(&self, nombre: &str, valor: serde_json::Value);
 }
 
-// ─── evaluador (movido tal cual desde gui-rt, sin cambios de comportamiento) ───
+// ─── evaluador (evaluación de AST sin cambios de comportamiento) ───
 
 //
 // Reemplaza las funciones parciales ejecutar_callback_forja / evaluar_bloque / evaluar_expresion

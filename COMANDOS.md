@@ -51,11 +51,9 @@ Compila y ejecuta con el motor y el destino elegidos en `forja.yaml` (la CLI no 
 | Clave | Valores | Qué hace |
 |---|---|---|
 | `motor` | `rapido` (default) \| `jit` | Motor de ejecución |
-| `destino` | `maquina` (default) \| `ensamblador` \| `nativo` | VM, ASM nativo o GUI/AOT |
+| `destino` | `maquina` (default) \| `ensamblador` \| `auto` | VM, ASM nativo o LLVM automático (`forja aot` para AOT) |
 | `matematica_rapida` | `verdadero` \| `falso` | Aritmética sin checks (sólo benchmarks) |
 | `perfil` | `''` \| `recoger` \| `usar` | PGO |
-| `recarga` | `verdadero` \| `falso` | Reinicia la app cuando cambia un `.fa` (nativo y apps GUI) |
-| `estado` | ruta a un `.json` \| `''` | Variables del store con las que arranca una app GUI |
 
 ```bash
 cargo run --release --bin forja -- run ejemplos/fundamentos/01_hola.fa
@@ -67,27 +65,15 @@ cargo run --release --bin forja -- run ejemplos/fundamentos/07_funciones.fa
 cargo run --release --bin forja -- run ejemplos/fundamentos/01_hola.fa
 ```
 
-> **Apps GUI (`importar gui`)**: la VM no dibuja ventanas. Comportamiento:
-> - `destino: maquina` (default): compila al vuelo a un ejecutable con el fuente
->   incrustado y lo corre con **`forja-rt-gui`** (el runtime que se instala con
->   Forja). No necesita Rust ni Cargo.
->   El programa **no se transpila**: el runtime interpreta el `.fa`.
-> - `destino: nativo` (**avanzado, no recomendado**): genera un proyecto Cargo
->   temporal que depende por ruta de `library/gui-rt` y compila con cargo
->   (necesita el **checkout del repo** y Rust; el primer build compila Xilem/wgpu,
->   ~10-15 min, y el programa se transpila a Rust). Sólo para obtener un binario
->   Rust propio o para Android/web.
->
-> Si `forja-rt-gui` no está instalado, el mensaje explica cómo obtenerlo.
+> La **GUI anterior** (`importar gui` / xilem-masonry y `destino: nativo`/`gui`)
+> fue eliminada. La interfaz gráfica actual es **`std/ui`** (UI inmediata nativa):
+> se compila con `forja aot` y corre sobre GDI sin GPU. Ver la sección `std/ui`.
 
 ### `forja build|compilar|construir <archivo> [salida]` — Ejecutable autónomo
 
-Genera un `.exe` que contiene el runtime + el programa incrustado:
-
-- apps de consola: runtime `forja-rt` + **bytecode** de la VM.
-- apps GUI (`importar gui`): runtime `forja-rt-gui` + **fuente Forja** (lo evalúa el
-  runtime gráfico, sin compilar Xilem por app). Requiere `forja-rt-gui` junto al
-  `forja` instalado (`cargo build -p forja-rt --features gui` desde el checkout).
+Genera un `.exe` autónomo: runtime `forja-rt` + **bytecode** de la VM
+incrustado (el AOT nativo con LLVM va por `forja aot` y, con `std/ui`, incluye
+la ventana nativa).
 
 ```bash
 cargo run --release --bin forja -- compilar ejemplos/fundamentos/01_hola.fa hola.exe
@@ -147,8 +133,9 @@ HTTP cliente), `hilos`, `canales`, `exacto`.
 
 No cubierto, y por qué:
 
-- **GUI**: el AOT no tiene host de widgets. Las apps GUI se corren con
-  `forja ejecutar` (`forja-rt-gui`).
+- **GUI antigua (`std/gui`, xilem/masonry)**: eliminada del repo. La UI actual
+  (`std/ui`, inmediata, GDI) **sí** compila en AOT nativo; sus ejemplos viven en
+  `demos/ui/`.
 - **SQLite** (`_sqlite_*`): decisión de producto, no se vendoriza el amalgama.
 - **Primitivas grandes**: `_json_parsear`, `_h2_*`, `_ws_*`,
   `_proceso_ejecutar`, `_sha224/384/512`.
@@ -241,11 +228,6 @@ de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.
 cargo run --release --bin forja -- transpilar ejemplos/fundamentos/01_hola.fa
 cargo run --release --bin forja -- t ejemplos/clases.fa salida_rs
 ```
-
-> Para apps GUI (`importar gui`) no genera un único `.rs`: crea un **proyecto Cargo**
-> (`<nombre>_rs/`) con `src/lib.rs` y las rutas a `forja`/`forja-gui-rt` del
-> checkout, y lo compila con cargo. El AST viaja como datos (`fn programa()`),
-> igual que en la ruta `destino: nativo`.
 
 ### `forja repl|interactivo [archivo.fa]` — Modo interactivo
 

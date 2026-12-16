@@ -1,6 +1,6 @@
 //! Modelo de valores del intérprete: el que comparten la GUI nativa y la web.
 //!
-//! Es el `Valor` de `gui-rt` promovido a crate propio. Los arreglos siguen
+//! Es un `Valor` dinámico de AST en crate propio. Los arreglos siguen
 //! viajando como texto JSON (deuda conocida: ver plans/B16-UNIFICAR-EVALUADOR.md).
 
 use std::collections::HashMap;
