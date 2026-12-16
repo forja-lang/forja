@@ -455,3 +455,74 @@ ui.cerrar()
     assert!(r < 40 && g < 40 && b < 40, "esquina no redondeada: {:?}", (r, g, b));
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
+
+/// Con el repintado por rectángulos sucios, un clic debe actualizar el widget
+/// tocado y dejar intacto el resto (captura tras interactuar en headless).
+#[test]
+fn ui_captura_actualiza_widget_clicado_sin_tocar_el_resto() {
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("dirty", 300, 200)
+variable a = falso
+variable b = falso
+// Cuadro 0: primer dibujo (todo).
+ui.cuadro()
+a = ui.casilla("A", a)
+b = ui.casilla("B", b)
+ui.fin_cuadro()
+// Cuadros 1 y 2: pulsar y soltar sobre la casilla A (centro ~ (21,21)).
+ui.mover(21.0, 21.0)
+ui.pulsar()
+ui.cuadro()
+a = ui.casilla("A", a)
+b = ui.casilla("B", b)
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+a = ui.casilla("A", a)
+b = ui.casilla("B", b)
+ui.fin_cuadro()
+// Cuadros 3 y 4: estado estable con A marcada.
+ui.cuadro()
+a = ui.casilla("A", a)
+b = ui.casilla("B", b)
+ui.fin_cuadro()
+ui.cuadro()
+a = ui.casilla("A", a)
+b = ui.casilla("B", b)
+ui.fin_cuadro()
+escribir("a=" + a_texto(a) + " b=" + a_texto(b))
+ui.cerrar()
+"#;
+    if !hay_clang() {
+        return;
+    }
+    let Some(exe) = compilar(fuente, "dirty") else {
+        return;
+    };
+    let bmp = exe.parent().unwrap().join("dirty.bmp");
+    let salida = Command::new(&exe)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "5")
+        .env("FORJA_UI_CAPTURA", &bmp)
+        .output()
+        .expect("ejecutar");
+    assert!(salida.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&salida.stdout).replace("\r\n", "\n").trim(),
+        "a=verdadero b=falso"
+    );
+    let datos = std::fs::read(&bmp).expect("bmp");
+    let ancho = 300usize;
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let i = 54 + (y * ancho + x) * 4;
+        (datos[i + 2], datos[i + 1], datos[i])
+    };
+    // Casilla A en (12,12)-(30,30): interior con acento (99,102,241).
+    let (r, g, b) = px(14, 21);
+    assert!(b > 200 && r > 70 && g > 70, "A no quedo marcada: {:?}", (r, g, b));
+    // Casilla B debajo en (12,40)-(30,58): sigue con el fondo del campo (17,19,24).
+    let (r, g, b) = px(14, 49);
+    assert!(r < 40 && g < 40 && b < 40, "B cambio de color: {:?}", (r, g, b));
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}

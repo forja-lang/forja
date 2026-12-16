@@ -176,10 +176,12 @@ con claves ordenadas. Única divergencia deliberada: escribir `mapa.campo = v`
 ### `std/ui` — UI inmediata nativa (AOT), widgets y latencia en ms
 
 `importar "std/ui"` da una UI inmediata al estilo de egui escrita para la ruta
-nativa: cada cuadro el programa describe los widgets y el runtime de C los dibuja
-sobre un DIB de 32 bits (doble buffer) con rasterizador propio con antialiasing
-(GDI sólo para el texto, con fuentes cacheadas). Sin árbol retenido y sin
-intérpretes: `forja aot` compila la UI al ejecutable.
+nativa: cada cuadro el programa describe los widgets, el runtime de C registra
+las operaciones y sólo repinta los rectángulos que cambiaron respecto del
+cuadro anterior (lista diferencial), sobre un DIB de 32 bits (doble buffer). El
+rasterizador es propio y con antialiasing; el texto se compone desde un atlas
+de glifos alfa 8 bits por fuente (GDI sólo se usa una vez por glifo nuevo).
+Sin árbol retenido y sin intérpretes: `forja aot` compila la UI al ejecutable.
 
 ```forja
 importar "std/ui"
@@ -214,8 +216,10 @@ si (ui.iniciar("Demo", 900, 600)) {
   `fin_cuadro()` mide el cuadro completo (widgets + dibujo + presentación) con
   `QueryPerformanceCounter` o `clock_gettime`.
 - Sin display / CI: `FORJA_UI_HEADLESS=1` (sin ventana; en Windows dibuja igual
-  sobre el DIB) y `FORJA_UI_FRAMES=N` para cortar solo. La entrada se guiona con
-  `mover(x, y)`, `pulsar()`, `soltar()` y `tecla(c)`.
+  sobre el DIB) y `FORJA_UI_FRAMES=N` para cortar solo; `FORJA_UI_SIN_CACHE=1`
+  desactiva el repintado diferencial (mide el peor caso, p. ej. cambio de
+  pestaña). La entrada se guiona con `mover(x, y)`, `pulsar()`, `soltar()` y
+  `tecla(c)`.
 - En Linux no hay backend de ventana: corre headless.
 - Demo y medición: `demos/ui/` (`forja aot demos/ui/main.fa demo.exe` y
   `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe`). Tests:

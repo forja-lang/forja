@@ -5,10 +5,13 @@ en orden y el runtime los dibuja con el estado del cuadro anterior (hover, foco,
 arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 
 - **AOT nativo**: `forja aot` genera el ejecutable; el runtime de UI
-  (`src/backend_llvm/ui.c`) se compila junto con el IR. Dibuja sobre un DIB de
-  32 bits (doble buffer) con un rasterizador propio con antialiasing para
-  rectángulos redondeados, círculos, anillos y líneas; GDI sólo interviene para
-  el texto (`ExtTextOutA` con fuentes cacheadas por tamaño y peso). No hay
+  (`src/backend_llvm/ui.c`) se compila junto con el IR. Cada widget registra
+  operaciones (rects redondeados, bordes, líneas, anillos, texto) en una lista;
+  al cerrar el cuadro se compara con la anterior y **sólo se repintan los
+  rectángulos que cambiaron** (un cuadro sin cambios no toca ningún píxel).
+  El rasterizador es propio y con antialiasing sobre un DIB de 32 bits (doble
+  buffer); el texto sale de un **atlas de glifos alfa 8 bits** por fuente
+  (GDI sólo se usa una vez por glifo nuevo, nunca en régimen). No hay
   intérpretes en el medio.
 - **Modular y personalizable**: todo widget se re-estiliza con la pila de
   estilo (`ui.empujar_estilo()`, `ui.color_estilo(...)`, `ui.medida(...)`,
@@ -129,27 +132,37 @@ Revisar el diseño sin ventana (compila, captura y convierte a PNG):
 de 560–620 px dentro de una ventana más ancha queda alineado; se reinicia cada
 cuadro) y `ui.centrar_columna(760.0)` la centra.
 
-Medición en una máquina de desarrollo (headless, 300 cuadros): `widgets.fa`
-(catálogo completo en 920x960, más de 40 textos y 40 formas) promedia ~1.85 ms
-por cuadro; `formulario.fa` (860x640) ~1.0 ms y `main.fa` ~0.9 ms. El primer
-cuadro es algo más caro porque crea las fuentes GDI. Antes de la reescritura
-del dibujo (GDI con `RoundRect`/pluma por widget) el catálogo costaba ~2 ms
-**por cuadro sólo de formas** y sin antialiasing; con el rasterizador propio,
-la caché de fuentes y `ExtTextOutA` bajó a ~1.85 ms el cuadro completo.
+Medición en una máquina de desarrollo (headless, 300 cuadros; el primer cuadro
+crea el atlas de glifos y cuesta ~1.6–4.2 ms):
+
+| demo | cuadro en régimen (sin cambios / con el texto de ms cambiando) | promedio 300 cuadros | repintado completo (`FORJA_UI_SIN_CACHE=1`) |
+|---|---|---|---|
+| `main.fa` | ~0.002 ms (los widgets no cambian) | **0.007 ms** | 0.16 ms |
+| `formulario.fa` (860x640) | ~0.01–0.02 ms | **0.02 ms** | 0.20 ms |
+| `widgets.fa` (920x960, >40 textos y formas) | ~0.015–0.03 ms | **0.03 ms** | 0.37 ms |
+
+`FORJA_UI_SIN_CACHE=1` desactiva la lista diferencial y repinta todo el cuadro
+cada vez: sirve para medir el peor caso (un cambio de pestaña o un tema nuevo).
+Histórico: GDI con `RoundRect`/pluma por widget costaba ~2 ms de formas y 12 ms
+al pasar a rasterizado software con `DrawTextA`; el atlas de glifos, el
+rasterizado por spans y el repintado por rectángulos sucios lo bajaron ~60×.
 
 ## Cómo está hecho
 
 - `src/backend_llvm/ui.c` — estado de la UI, layout en columna/fila/celdas con
   `fila_responsiva`, widgets inmediatos, pila de estilo, cronómetro y dibujo:
-  rasterizador software con cobertura fraccional sobre el DIB (SDF de rect
-  redondeado con `sqrt` sólo en las esquinas, anillos, líneas), copia directa
-  del interior pleno y sincronización única GDI/DIB (`GdiFlush` sólo al volcar
-  el lote de texto); el texto va con `ExtTextOutA`. `WM_SIZE` recrea el
-  backbuffer. En Linux sólo corre headless (la lógica y el cronómetro, sin
-  dibujo).
+  lista de operaciones con comparación contra el cuadro anterior y repintado
+  por rectángulos sucios (clip por operación), rasterizador software con
+  cobertura fraccional (SDF de rect redondeado con `sqrt` sólo en esquinas,
+  relleno por spans con stores de 64 bits, bordes con banda de esquinas, líneas
+  y anillos) y texto con atlas de glifos alfa 8 bits por (tamaño, peso) creado
+  bajo demanda con un DIB de raspado compartido. `WM_SIZE` recrea el
+  backbuffer e invalida la lista anterior. En Linux sólo corre headless (la
+  lógica y el cronómetro, sin dibujo).
 - `library/std/ui.fa` — API pública en Forja sobre las primitivas `_ui_*`.
 - `tests/native_ui.rs` — clic, casilla, deslizador, campo, contraseña, área de
   texto, pestañas, selector y número con entrada guionada en headless, layout
-  en grilla/centrado, el tope de latencia y una captura BMP que verifica que
+  en grilla/centrado, el tope de latencia, una captura BMP que verifica que
   los rectángulos redondeados pintan los 4 bordes y dejan la esquina fuera del
-  radio.
+  radio, y otra que tras un clic sólo cambia la casilla pulsada (repintado
+  sucio).
