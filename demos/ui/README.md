@@ -57,16 +57,26 @@ actual; `empujar_estilo()`/`quitar_estilo()` apilan un estilo para una región.
 Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 `alto()`, `raton_x()`, `raton_y()`, `pulsado()`.
 
-## Medir latencia
+## Medir latencia y ver el formulario
 
 ```bash
-forja aot demos/ui/main.fa demo.exe
-FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe
+forja aot demos/ui/formulario.fa formulario.exe
+./formulario.exe                       # ventana con la latencia en vivo
+FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 FORJA_UI_CAPTURA=captura.bmp ./formulario.exe
 ```
 
-Imprime `cuadros`, `latencia promedio (ms)` y `último cuadro (ms)`. En una
-máquina de desarrollo, 120 cuadros de este formulario dan ~0.33 ms por cuadro
-(dibujo GDI incluido).
+`demos/ui/main.fa` es la demo mínima y `demos/ui/formulario.fa` el formulario
+completo (nombre, correo, edad, casillas, botones con estilo propio, barra de
+progreso, estado). La cabecera muestra en vivo `cuadro N · último: X ms ·
+promedio: Y ms`.
+
+Con `FORJA_UI_HEADLESS=1` imprime al final `cuadros`, `latencia promedio (ms)` y
+`último cuadro (ms)`; `FORJA_UI_CAPTURA=<ruta.bmp>` vuelca el cuadro dibujado a
+un BMP (32 bits) para verlo sin ventana.
+
+Medición en una máquina de desarrollo (headless, GDI incluido): el primer cuadro
+~3 ms (creación de la fuente) y después ~0.36–0.43 ms por cuadro; 600 cuadros
+promedian ~0.38 ms.
 
 ## Cómo está hecho
 

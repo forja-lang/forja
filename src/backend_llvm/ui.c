@@ -182,21 +182,25 @@ static void forja_ui_redondo(double x, double y, double w, double h, int64_t rad
     if (!forja_ui.dc || w <= 0 || h <= 0) return;
     HDC dc = (HDC)forja_ui.dc;
     HBRUSH b = CreateSolidBrush(forja_ui_rgb(c));
+    HGDIOBJ brush_viejo = SelectObject(dc, b);
     HGDIOBJ pen_viejo = SelectObject(dc, GetStockObject(NULL_PEN));
     RoundRect(dc, (int)x, (int)y, (int)(x + w), (int)(y + h), (int)(radio * 2), (int)(radio * 2));
     SelectObject(dc, pen_viejo);
+    SelectObject(dc, brush_viejo);
     DeleteObject(b);
 }
 
 static void forja_ui_borde(double x, double y, double w, double h, int64_t radio, ForjaUiColor c) {
     if (!forja_ui.dc || w <= 0 || h <= 0) return;
     HDC dc = (HDC)forja_ui.dc;
-    HBRUSH b = CreateSolidBrush(forja_ui_rgb(c));
-    HGDIOBJ pen_viejo = SelectObject(dc, GetStockObject(NULL_PEN));
-    /* Marco: un redondeo más chico adentro con el color de fondo del panel. */
+    /* Marco de 1 px: se dibuja como contorno con pluma (el pincel no pinta). */
+    HPEN p = CreatePen(PS_SOLID, 1, forja_ui_rgb(c));
+    HGDIOBJ pen_vieja = SelectObject(dc, p);
+    HGDIOBJ brush_viejo = SelectObject(dc, GetStockObject(NULL_BRUSH));
     RoundRect(dc, (int)x, (int)y, (int)(x + w), (int)(y + h), (int)(radio * 2), (int)(radio * 2));
-    SelectObject(dc, pen_viejo);
-    DeleteObject(b);
+    SelectObject(dc, brush_viejo);
+    SelectObject(dc, pen_vieja);
+    DeleteObject(p);
 }
 
 static int64_t forja_ui_texto_ancho(const char *s) {
@@ -347,7 +351,10 @@ static void forja_ui_bombear(void) {}
 /* ── estado del layout y estilo ─────────────────────────────────────────── */
 static double forja_ui_ancho_util(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    return forja_ui.lancho - 2 * (double)e->padding;
+    /* Ancho desde el cursor actual hasta el margen derecho: adentro de un panel
+     * el cursor ya está corrido por el padding del panel. */
+    double util = forja_ui.lancho - forja_ui.lx - (double)e->padding;
+    return util > 0 ? util : 0;
 }
 
 static double forja_ui_alto_rect(void) {
@@ -447,6 +454,38 @@ void forja_ui_cuadro(void) {
        fijar el inicio, no antes. */
 }
 
+/* Vuelca el DIB a un BMP (32 bits, top-down) cuando se pide
+ * `FORJA_UI_CAPTURA=<ruta>`: sirve para ver el formulario sin ventana (CI,
+ * headless) y para la captura del README. */
+static void forja_ui_capturar(const char *ruta) {
+    if (!ruta || !ruta[0] || !forja_ui.datos) return;
+    FILE *f = fopen(ruta, "wb");
+    if (!f) return;
+    int64_t ancho = forja_ui.ancho, alto = forja_ui.alto;
+    uint32_t tam_imagen = (uint32_t)(ancho * alto * 4);
+    unsigned char cabecera[54];
+    memset(cabecera, 0, sizeof cabecera);
+    cabecera[0] = 'B';
+    cabecera[1] = 'M';
+    uint32_t total = 54 + tam_imagen;
+    memcpy(cabecera + 2, &total, 4);
+    uint32_t off = 54;
+    memcpy(cabecera + 10, &off, 4);
+    uint32_t tam_info = 40;
+    memcpy(cabecera + 14, &tam_info, 4);
+    int32_t w = (int32_t)ancho;
+    int32_t h = -(int32_t)alto; /* top-down */
+    memcpy(cabecera + 18, &w, 4);
+    memcpy(cabecera + 22, &h, 4);
+    uint16_t planos = 1;
+    memcpy(cabecera + 26, &planos, 2);
+    uint16_t bpp = 32;
+    memcpy(cabecera + 28, &bpp, 2);
+    fwrite(cabecera, 1, sizeof cabecera, f);
+    fwrite(forja_ui.datos, 1, tam_imagen, f);
+    fclose(f);
+}
+
 void forja_ui_fin_cuadro(void) {
     forja_ui_presentar();
     double ahora = forja_ui_ahora_ms();
@@ -455,6 +494,11 @@ void forja_ui_fin_cuadro(void) {
     forja_ui.frames++;
     forja_ui.recien_pulsado = 0;
     forja_ui.recien_soltado = 0;
+    const char *captura = getenv("FORJA_UI_CAPTURA");
+    if (captura && captura[0]
+        && (forja_ui.frames_limite == 0 || forja_ui.frames >= forja_ui.frames_limite)) {
+        forja_ui_capturar(captura);
+    }
 }
 
 /* ── widgets ─────────────────────────────────────────────────────────────── */
