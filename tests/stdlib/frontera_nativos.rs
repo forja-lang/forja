@@ -95,6 +95,11 @@ fn toda_llamada_nativa_existe_en_el_registro() {
             if nativa.starts_with("_android_") {
                 continue;
             }
+            // `std/ui` es la UI inmediata del AOT nativo (`src/backend_llvm/ui.c`):
+            // la VM no tiene esas primitivas.
+            if nativa.starts_with("_ui_") {
+                continue;
+            }
             #[cfg(not(feature = "h2-tls"))]
             if nativa.starts_with("_tls_") {
                 continue;

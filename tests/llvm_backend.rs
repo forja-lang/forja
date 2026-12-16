@@ -7,7 +7,7 @@ use std::process::Command;
 
 /// Librerías extra del runtime: winsock (`runtime.c`) no está en la libc de
 /// Windows y hay que pedirla al linkear.
-const LINK_RUNTIME: &[&str] = if cfg!(windows) { &["-lws2_32"] } else { &[] };
+const LINK_RUNTIME: &[&str] = if cfg!(windows) { &["-lws2_32", "-lgdi32"] } else { &[] };
 
 fn ir(fuente: &str) -> String {
     forja::compilar_a_llvm(fuente).expect("LLVM IR")

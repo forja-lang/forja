@@ -43,6 +43,7 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     // winsock (`runtime.c`) no está en la libc de Windows: hay que linkearla.
     #[cfg(windows)]
     orden.arg("-lws2_32");
+    orden.arg("-lgdi32");
     let out = orden
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;

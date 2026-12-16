@@ -33,6 +33,7 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
     // winsock (`runtime.c`) no está en la libc de Windows.
     if cfg!(windows) {
         cmd.arg("-lws2_32");
+        cmd.arg("-lgdi32");
     }
     if !cfg!(windows) {
         cmd.arg("-pthread");
@@ -412,6 +413,7 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
     cmd.args(["-O1", "-w", "-o"]).arg(&exe).arg(&main);
     if cfg!(windows) {
         cmd.arg("-lws2_32");
+        cmd.arg("-lgdi32");
     } else {
         cmd.arg("-pthread");
     }

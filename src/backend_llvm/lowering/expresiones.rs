@@ -260,6 +260,45 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     // `std/url`: mapa con esquema/host/puerto/ruta/query.
     ("_url_parsear", "forja_url_parsear", &[T::Texto], T::Mapa),
     ("_url_codificar", "forja_url_codificar", &[T::Texto], T::Texto),
+    // UI inmediata nativa (`std/ui`).
+    ("_ui_iniciar", "forja_ui_iniciar", &[T::Texto, T::Int, T::Int], T::Bool),
+    ("_ui_abierta", "forja_ui_abierta", &[], T::Bool),
+    ("_ui_cerrar", "forja_ui_cerrar", &[], T::Nulo),
+    ("_ui_cuadro", "forja_ui_cuadro", &[], T::Nulo),
+    ("_ui_fin_cuadro", "forja_ui_fin_cuadro", &[], T::Nulo),
+    ("_ui_etiqueta", "forja_ui_etiqueta", &[T::Texto], T::Nulo),
+    ("_ui_titulo", "forja_ui_titulo", &[T::Texto], T::Nulo),
+    ("_ui_boton", "forja_ui_boton", &[T::Texto], T::Bool),
+    ("_ui_casilla", "forja_ui_casilla", &[T::Texto, T::Bool], T::Bool),
+    (
+        "_ui_deslizador",
+        "forja_ui_deslizador",
+        &[T::Texto, T::Dec, T::Dec, T::Dec],
+        T::Dec,
+    ),
+    ("_ui_campo", "forja_ui_campo", &[T::Texto, T::Texto], T::Texto),
+    ("_ui_progreso", "forja_ui_progreso", &[T::Dec], T::Nulo),
+    ("_ui_separador", "forja_ui_separador", &[], T::Nulo),
+    ("_ui_panel", "forja_ui_panel", &[], T::Nulo),
+    ("_ui_fin_panel", "forja_ui_fin_panel", &[], T::Nulo),
+    ("_ui_fila", "forja_ui_fila", &[], T::Nulo),
+    ("_ui_fin_fila", "forja_ui_fin_fila", &[], T::Nulo),
+    ("_ui_color", "forja_ui_color", &[T::Int, T::Int, T::Int, T::Int], T::Nulo),
+    ("_ui_medida", "forja_ui_medida", &[T::Int, T::Int], T::Nulo),
+    ("_ui_empujar_estilo", "forja_ui_empujar_estilo", &[], T::Nulo),
+    ("_ui_quitar_estilo", "forja_ui_quitar_estilo", &[], T::Nulo),
+    ("_ui_latencia_ms", "forja_ui_latencia_ms", &[], T::Dec),
+    ("_ui_latencia_promedio_ms", "forja_ui_latencia_promedio_ms", &[], T::Dec),
+    ("_ui_frames", "forja_ui_frames", &[], T::Int),
+    ("_ui_ancho", "forja_ui_ancho", &[], T::Int),
+    ("_ui_alto", "forja_ui_alto", &[], T::Int),
+    ("_ui_raton_x", "forja_ui_raton_x", &[], T::Dec),
+    ("_ui_raton_y", "forja_ui_raton_y", &[], T::Dec),
+    ("_ui_pulsado", "forja_ui_pulsado", &[], T::Bool),
+    ("_ui_mover", "forja_ui_mover", &[T::Dec, T::Dec], T::Nulo),
+    ("_ui_pulsar", "forja_ui_pulsar", &[], T::Nulo),
+    ("_ui_soltar", "forja_ui_soltar", &[], T::Nulo),
+    ("_ui_tecla", "forja_ui_tecla", &[T::Int], T::Nulo),
     ("_ws_handshake_aceptar", "forja_ws_handshake_aceptar", &[T::Texto], T::Texto),
     (
         "_ws_frame_codificar",
@@ -2861,6 +2900,7 @@ impl Lowering {
                     match ret {
                         T::Texto => V::Texto(r),
                         T::Bool => V::Bool(r),
+                        T::Dec => V::Dec(r),
                         // `_url_parsear` devuelve un mapa y `_csv_parsear` un
                         // arreglo: el resto de la tabla logra el mismo efecto
                         // por el camino dinámico (`i64`).

@@ -173,6 +173,45 @@ imprime "nulo"); `mapa.campo` lee como `mapa["campo"]`; los mapas se imprimen
 con claves ordenadas. Única divergencia deliberada: escribir `mapa.campo = v`
 **sí** modifica el mapa, aunque la VM ignore la asignación.
 
+### `std/ui` — UI inmediata nativa (AOT), widgets y latencia en ms
+
+`importar "std/ui"` da una UI inmediata al estilo de egui escrita para la ruta
+nativa: cada cuadro el programa describe los widgets y el runtime de C los dibuja
+con GDI sobre un DIB de 32 bits (doble buffer). Sin árbol retenido y sin
+intérpretes: `forja aot` compila la UI al ejecutable.
+
+```forja
+importar "std/ui"
+variable contador = 0
+si (ui.iniciar("Demo", 900, 600)) {
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.etiqueta("contador: " + a_texto(contador))
+        si (ui.boton_clic("+1")) { contador = contador + 1 }
+        ui.progreso(contador / 10.0)
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
+```
+
+- Widgets: `titulo`, `etiqueta`, `boton`, `casilla`, `deslizador`, `campo`,
+  `progreso`, `separador`, `panel`/`fin_panel`, `fila`/`fin_fila`.
+- Estilo apilable: `color(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto,
+  3 texto suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
+  `medida(ranura, valor)` (0 radio, 1 padding, 2 espacio, 3 tamaño de texto),
+  `empujar_estilo()`/`quitar_estilo()`.
+- Latencia: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`. Cada
+  `fin_cuadro()` mide el cuadro completo (widgets + dibujo + presentación) con
+  `QueryPerformanceCounter` o `clock_gettime`.
+- Sin display / CI: `FORJA_UI_HEADLESS=1` (sin ventana; en Windows dibuja igual
+  sobre el DIB) y `FORJA_UI_FRAMES=N` para cortar solo. La entrada se guiona con
+  `mover(x, y)`, `pulsar()`, `soltar()` y `tecla(c)`.
+- En Linux no hay backend de ventana: corre headless.
+- Demo y medición: `demos/ui/` (`forja aot demos/ui/main.fa demo.exe` y
+  `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe`). Tests:
+  `tests/native_ui.rs`.
+
 Los ejemplos que difieren por diseño (azar sin semilla, marcas de tiempo, orden
 de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.
 
