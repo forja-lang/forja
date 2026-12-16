@@ -1,0 +1,265 @@
+# módulo: m3
+# Descripción: estilo Material 3 Expressive para std/ui (tema claro, formas
+# muy redondeadas, bloques tonales y tipografía expresiva). No toca el runtime
+# de Forja: todo es composición de `std/ui` (pila de estilos + widgets).
+#
+# Paleta (M3 Expressive, semilla violeta):
+#   surface #F7F2FD · primary #6D38E8 · primary container #E9DDFF
+#   secondary container #FFD8E4 · tertiary/lime #D9F36A · error container #FFDAD6
+
+importar "std/ui"
+
+# Aplica la paleta y medidas base. Llamar una vez después de ui.iniciar().
+funcion m3_aplicar() {
+    ui.color_estilo(0, 247, 242, 253)
+    ui.color_estilo(1, 255, 255, 255)
+    ui.color_estilo(2, 30, 24, 40)
+    ui.color_estilo(3, 98, 90, 110)
+    ui.color_estilo(4, 109, 56, 232)
+    ui.color_estilo(5, 139, 92, 246)
+    ui.color_estilo(6, 78, 36, 185)
+    ui.color_estilo(7, 208, 196, 228)
+    ui.color_estilo(8, 255, 255, 255)
+    ui.medida(0, 26)
+    ui.medida(1, 18)
+    ui.medida(2, 12)
+    ui.medida(3, 16)
+}
+
+# Tipografía display expresiva (32 px semibold, hereda el color actual).
+funcion m3_display(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 24)
+    ui.titulo_ventana(texto)
+    ui.quitar_estilo()
+}
+
+# Número grande para tarjetas de estadística (26 px semibold).
+funcion m3_numero(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 18)
+    ui.titulo_ventana(texto)
+    ui.quitar_estilo()
+}
+
+# ── contenedores tonales ─────────────────────────────────────────────────
+
+# Héroe: primary container (#E9DDFF) con texto on-primary-container.
+funcion m3_hero_abrir() {
+    ui.empujar_estilo()
+    ui.color_estilo(1, 233, 221, 255)
+    ui.color_estilo(7, 201, 185, 242)
+    ui.color_estilo(2, 50, 26, 112)
+    ui.color_estilo(3, 92, 68, 152)
+    ui.tarjeta("", 0)
+}
+
+# Tarjeta blanca de contenido.
+funcion m3_card_abrir(titulo: Texto) {
+    ui.tarjeta(titulo, 0)
+}
+
+funcion m3_cerrar() {
+    ui.fin_tarjeta()
+    ui.quitar_estilo()
+}
+
+funcion m3_card_cerrar() {
+    ui.fin_tarjeta()
+}
+
+# Mini panel tonal para estadísticas: 0 primario, 1 rosado, 2 lima, 3 naranja.
+funcion m3_stat_abrir(tipo: Entero) {
+    ui.empujar_estilo()
+    si (tipo == 0) {
+        ui.color_estilo(1, 233, 221, 255)
+        ui.color_estilo(7, 201, 185, 242)
+        ui.color_estilo(2, 50, 26, 112)
+        ui.color_estilo(3, 92, 68, 152)
+    } sino {
+        si (tipo == 1) {
+            ui.color_estilo(1, 255, 216, 228)
+            ui.color_estilo(7, 240, 176, 198)
+            ui.color_estilo(2, 70, 18, 44)
+            ui.color_estilo(3, 128, 74, 96)
+        } sino {
+            si (tipo == 2) {
+                ui.color_estilo(1, 230, 246, 160)
+                ui.color_estilo(7, 190, 214, 108)
+                ui.color_estilo(2, 35, 54, 0)
+                ui.color_estilo(3, 78, 98, 30)
+            } sino {
+                ui.color_estilo(1, 255, 231, 196)
+                ui.color_estilo(7, 240, 200, 150)
+                ui.color_estilo(2, 68, 42, 8)
+                ui.color_estilo(3, 122, 88, 44)
+            }
+        }
+    }
+    ui.panel()
+}
+
+funcion m3_stat_cerrar() {
+    ui.fin_panel()
+    ui.quitar_estilo()
+}
+
+# Tarjeta de tarea según prioridad (0 alta, 1 media, 2 baja) y estado.
+funcion m3_tarea_abrir(prioridad: Entero, hecha: Booleano) {
+    ui.empujar_estilo()
+    si (hecha) {
+        ui.color_estilo(1, 229, 243, 224)
+        ui.color_estilo(7, 180, 214, 172)
+        ui.color_estilo(2, 56, 76, 54)
+        ui.color_estilo(3, 98, 118, 96)
+    } sino {
+        si (prioridad == 0) {
+            ui.color_estilo(1, 255, 225, 222)
+            ui.color_estilo(7, 252, 176, 168)
+            ui.color_estilo(2, 65, 15, 10)
+            ui.color_estilo(3, 132, 64, 58)
+        } sino {
+            si (prioridad == 1) {
+                ui.color_estilo(1, 255, 242, 204)
+                ui.color_estilo(7, 236, 204, 122)
+                ui.color_estilo(2, 66, 52, 10)
+                ui.color_estilo(3, 122, 102, 52)
+            } sino {
+                ui.color_estilo(1, 226, 238, 255)
+                ui.color_estilo(7, 176, 204, 248)
+                ui.color_estilo(2, 22, 44, 80)
+                ui.color_estilo(3, 72, 98, 134)
+            }
+        }
+    }
+    ui.medida(1, 14)
+    ui.medida(2, 10)
+    ui.tarjeta("", 0)
+}
+
+funcion m3_tarea_cerrar() {
+    ui.fin_tarjeta()
+    ui.quitar_estilo()
+}
+
+# ── botones y chips ──────────────────────────────────────────────────────
+
+# Botón primario: píldora violeta con texto blanco.
+funcion m3_btn(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 255, 255, 255)
+    ui.color_estilo(4, 109, 56, 232)
+    ui.color_estilo(5, 139, 92, 246)
+    ui.color_estilo(6, 78, 36, 185)
+    ui.medida(0, 30)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Botón tonal: primary container con texto violeta oscuro.
+funcion m3_btn_tonal(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 50, 26, 112)
+    ui.color_estilo(4, 233, 221, 255)
+    ui.color_estilo(5, 244, 234, 255)
+    ui.color_estilo(6, 214, 198, 245)
+    ui.medida(0, 30)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Botón de peligro: error container rosado con texto rojo oscuro.
+funcion m3_btn_peligro(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 65, 10, 5)
+    ui.color_estilo(4, 255, 218, 214)
+    ui.color_estilo(5, 255, 232, 228)
+    ui.color_estilo(6, 244, 190, 185)
+    ui.medida(0, 30)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Botón de éxito: lima expresiva con texto verde oscuro.
+funcion m3_btn_exito(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 30, 50, 10)
+    ui.color_estilo(4, 217, 243, 106)
+    ui.color_estilo(5, 230, 250, 140)
+    ui.color_estilo(6, 190, 218, 85)
+    ui.medida(0, 30)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Chip de filtro / modo: píldora compacta, activa en primario, inactiva tonal.
+funcion m3_chip(texto: Texto, activo: Booleano) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 14)
+    ui.medida(1, 10)
+    ui.medida(0, 24)
+    si (activo) {
+        ui.color_estilo(2, 255, 255, 255)
+        ui.color_estilo(4, 109, 56, 232)
+        ui.color_estilo(5, 139, 92, 246)
+        ui.color_estilo(6, 78, 36, 185)
+    } sino {
+        ui.color_estilo(2, 30, 24, 40)
+        ui.color_estilo(4, 236, 229, 244)
+        ui.color_estilo(5, 244, 239, 250)
+        ui.color_estilo(6, 222, 214, 234)
+    }
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Ítem de barra de navegación: píldora más alta, activa en primario.
+funcion m3_nav(texto: Texto, activo: Booleano) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 15)
+    ui.medida(1, 14)
+    ui.medida(0, 30)
+    si (activo) {
+        ui.color_estilo(2, 255, 255, 255)
+        ui.color_estilo(4, 109, 56, 232)
+        ui.color_estilo(5, 139, 92, 246)
+        ui.color_estilo(6, 78, 36, 185)
+    } sino {
+        ui.color_estilo(2, 48, 40, 60)
+        ui.color_estilo(4, 235, 228, 244)
+        ui.color_estilo(5, 243, 238, 250)
+        ui.color_estilo(6, 220, 212, 234)
+    }
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Chip pequeño de peligro para acciones dentro de tarjetas ("Quitar").
+funcion m3_chip_peligro(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 14)
+    ui.medida(1, 6)
+    ui.medida(0, 24)
+    ui.color_estilo(2, 65, 10, 5)
+    ui.color_estilo(4, 255, 218, 214)
+    ui.color_estilo(5, 255, 232, 228)
+    ui.color_estilo(6, 244, 190, 185)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# Barra de progreso con pista lavanda y acento primario.
+funcion m3_progreso(valor: Decimal) {
+    ui.empujar_estilo()
+    ui.color_estilo(8, 232, 224, 244)
+    ui.color_estilo(4, 109, 56, 232)
+    ui.progreso(valor)
+    ui.quitar_estilo()
+}

@@ -5,6 +5,35 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-16
+
+### App de tareas M3 Expressive (`apps/tareas/`) y teclado real en la UI nativa
+
+- **Nueva app `apps/tareas/`** (fuera de `src/`, sin primitivas nuevas en el
+  compilador): tareas con **login, registro**, creación con prioridad
+  (alta/media/baja) y detalle, filtros (todas/pendientes/hechas), marcar hechas,
+  eliminar, limpiar completadas, paginación de 3 tarjetas, perfil con resumen y
+  cierre de sesión; sesión y datos en **SQLite local** (`tareas.db`).
+- **Diseño M3 Expressive** en un módulo Forja aparte (`m3.fa`) sobre `std/ui`:
+  tema claro lavanda con bloques tonales (héroe `#E9DDFF`, estadísticas lavanda/
+  rosado/lima, tarjetas de tarea por prioridad y estado), formas muy
+  redondeadas (píldoras y tarjetas de 28 px), tipografía display (32/26 px),
+  botones píldora, chips de filtro, navegación en píldoras y barra de progreso.
+- **SQLite sin tocar el runtime**: `dbhelper.c`/`dbhelper.exe` carga
+  `winsqlite3.dll` (Windows 10/11) con `LoadLibraryA`/`GetProcAddress`, usa
+  sentencias preparadas y habla JSON por stdout; `db.fa` lo invoca con
+  `std/proceso`, Base64 y `std/json`. Los argumentos vacíos se mandan como `=`
+  para que `cmd /C` no los descarte. `TAREAS_DB` permite una base temporal en
+  la prueba `prueba_db.fa` (16 comprobaciones, `TODO OK`).
+- **Fix de teclado real** (`src/backend_llvm/ui.c`, 2 líneas): `cuadro()`
+  reseteaba `teclas_n` después de `bombear()`, así que todo `WM_CHAR` real se
+  descartaba y los campos de la UI no aceptaban teclado (sólo funcionaba
+  `ui.tecla()` guionado). Ahora se limpia en `fin_cuadro()`; los inputs de la
+  app reciben teclado de verdad (probado con mensajes de ventana posteados).
+- Capturas en `apps/tareas/capturas/` (login, registro, tareas, nueva, perfil) y
+  README propio con compilación, cuenta demo (`demo@forja.dev` / `demo1234`) y
+  variables `FORJA_TAREAS_PANTALLA`/`FORJA_UI_HEADLESS`.
+
 ## [0.12.0] - 2026-12-16
 
 ### Eliminación de la GUI anterior (Xilem/Masonry, Android, WASM-GUI)
