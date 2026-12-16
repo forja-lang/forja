@@ -21,6 +21,9 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 - **Latencia en ms como métrica de primera clase**: cada `ui.fin_cuadro()` mide
   el cuadro completo (widgets + dibujo + presentación) con QPC/`monotonic` y lo
   expone con `ui.latencia_ms()`, `ui.latencia_promedio_ms()` y `ui.frames()`.
+- **Capturas de referencia** (generadas con `ui.ps1`/headless, commiteadas):
+  `widgets.png` (todos los widgets), `fotos.png` (grilla de fotos cargando) y
+  `formulario.png`.
 - **Headless para CI**: `FORJA_UI_HEADLESS=1` corre sin ventana (dibuja igual
   en Windows sobre el DIB) y `FORJA_UI_FRAMES=N` corta solo; la entrada se
   guiona con `ui.mover(x, y)`, `ui.pulsar()`, `ui.soltar()` y `ui.tecla(c)`.
