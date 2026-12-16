@@ -47,8 +47,6 @@ impl Manifiesto {
         }
         if self.tiene("Runtime") {
             bins.push("forja-rt");
-            // Apps GUI: `forja compilar` necesita el runtime gráfico al lado.
-            bins.push("forja-rt-gui");
         }
         bins
     }
@@ -1158,7 +1156,7 @@ mod tests {
             ruta: "C:\\Forja".into(),
             features: vec!["Core".into(), "Runtime".into()],
         };
-        assert_eq!(m.binarios(), vec!["forja", "forja-rt", "forja-rt-gui"]);
+        assert_eq!(m.binarios(), vec!["forja", "forja-rt"]);
     }
 }
 

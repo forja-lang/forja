@@ -34,6 +34,6 @@ pueden rellenar los `sha256` reales (con placeholders `brew install` falla).
 
 El `install` de la fórmula depende del paso "Empaquetar (Unix)" de
 `.github/workflows/cd.yml`: un directorio `forja-<version>-<plataforma>/` con
-`forja`, `forja-lsp`, `forja-dap`, `forja-rt`, `forja-rt-gui`, `stdlib/` y los
+`forja`, `forja-lsp`, `forja-dap`, `forja-rt`, `stdlib/` y los
 `.md`. Si ese empaquetado cambia, hay que actualizar
 `scripts/update-homebrew.sh`, no la fórmula.

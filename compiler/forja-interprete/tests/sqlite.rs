@@ -1,6 +1,6 @@
 //! Los nativos de SQLite del intérprete compartido funcionan de verdad.
 //!
-//! Se mudaron desde `gui-rt` a este crate: este test es la red de seguridad de
+//! Se mudaron a este crate: este test es la red de seguridad de
 //! la mudanza (abrir, crear, insertar con parámetros, contar, cerrar).
 
 use forja_interprete::{ejecutar_funcion, AlmacenValores};

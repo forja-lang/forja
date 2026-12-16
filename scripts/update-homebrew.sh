@@ -137,14 +137,14 @@ class Forja < Formula
 
   def install
     # Nombres y layout fijados por el paso "Empaquetar (Unix)" del CD.
-    bin.install "forja", "forja-lsp", "forja-dap", "forja-rt", "forja-rt-gui"
+    bin.install "forja", "forja-lsp", "forja-dap", "forja-rt"
     # La stdlib va embebida en el binario; se instala además como referencia.
     prefix.install "stdlib" if Dir.exist?("stdlib")
     doc.install Dir["*.md"]
   end
 
   def caveats
-    "forja-rt-gui necesita Vulkan (Linux) o Metal (macOS); el resto funciona sin GPU."
+    "forja-rt ejecuta bytecode de la VM; no necesita GPU."
   end
 
   test do

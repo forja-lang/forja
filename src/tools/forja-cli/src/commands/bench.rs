@@ -37,7 +37,6 @@ pub(crate) fn cmd_bench(args: &[String]) {
         && !fuente.contains("requiere")
         && !fuente.contains("asegura")
         && !fuente.contains("importar")
-        && !fuente.contains("gui")
         && !fuente.contains("entrada(");
     if asm_mode || fuente_auto {
         // Ruta LLVM nativa de Forja (clang -O3).

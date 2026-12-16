@@ -11,6 +11,8 @@
 //! Los ejemplos que no compilan lo hacen por errores semánticos preexistentes
 //! (borrow checker, parser, variables inexistentes), ajenos a la emisión IR; se
 //! listan explícitamente para que un cambio en esa lista sea visible.
+//! Los ejemplos de la GUI antigua (`importar gui`, eliminada del repo) se
+//! omiten al recorrer el corpus.
 
 /// Ejemplos que no compilan por errores ajenos a la emisión.
 /// Si alguno empieza a compilar, hay que quitarlo de la lista.
@@ -70,6 +72,16 @@ fn corpus_completo_por_ir_sin_fallback() {
             continue;
         };
         let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
+
+        // Los ejemplos de la GUI antigua (`importar gui` / `std/gui`) dependen
+        // de un módulo eliminado del repo: no entran en la cobertura IR.
+        if fuente.contains("importar gui")
+            || fuente.contains("importar \"gui\"")
+            || fuente.contains("importar std/gui")
+            || fuente.contains("importar \"std/gui\"")
+        {
+            continue;
+        }
 
         match (
             forja::compilar_pipeline_completa_desde(&fuente, raiz),

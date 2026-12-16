@@ -17,21 +17,15 @@ members = [
     "compiler/forja-types",
     "compiler/forja-fmt",
     "compiler/forja-lint",
-    "library/gui-theme",
-    "library/gui-core",
-    "library/gui-rt",
     "library/wasm",
-    "library/wasm-gui",
-    "library/gui-dom",
     "library/rt",
-    "library/android",
     "src/bootstrap",
     "src/tools/forja-cli",
     "src/tools/forja-lsp",
     "src/tools/forja-dap",
 ]
 
-# Build/test por defecto: compilador + CLI. GUI/Android/WASM se piden explícitos.
+# Build/test por defecto: compilador + CLI. WASM se pide explícito.
 default-members = [
     "compiler/forja",
     "compiler/forja-errors",
@@ -53,7 +47,7 @@ default-members = [
     "src/tools/forja-cli",
     "src/tools/forja-repl",
 ]
-exclude = [".forja_gui_cache", "fuzz"]
+exclude = ["fuzz"]
 
 # ── Fuente ÚNICA de la versión de Forja ──────────────────────────────────────
 # Este `version` es el único lugar del repo donde se declara la versión. Todos
@@ -68,26 +62,11 @@ exclude = [".forja_gui_cache", "fuzz"]
 [workspace.package]
 version = "0.11.0"
 
-# Fork local de `masonry_winit` (elegir present mode con FORJA_PRESENT_MODE y
-# medir frames con FORJA_GUI_PERF=1). Aplica al compilar el runtime GUI
-# (`forja-rt --features gui`) o `destino: nativo`; las apps ya compiladas no cambian.
-[patch."https://github.com/linebender/xilem"]
-masonry_winit = { path = "patches/masonry_winit" }
-
-# xilem y su stack (masonry, masonry_core, masonry_winit, xilem_masonry,
-# masonry_imaging, tree_arena) se consumen directo del `main` de linebender:
-# el último release publicado (0.4.0, oct-2025) está desactualizado y los
-# parches que Forja mantenía sobre él ya están upstream. Ver
-# .thinkrail/context/TASK-xilem-main-migration.md.
-# `Cargo.lock` congela el commit: para mover el pin, `cargo update -p xilem`.
-
 # Perfil release: prioriza VELOCIDAD (compilador/VM).
 # Nota: se retira `panic = "abort"` para preservar backtraces en
 # español y permitir que los tests capturen panics (unwinding). El binario
 # mínimo de distribución se obtiene con el perfil `dist` (abajo).
-# Perfil de desarrollo del repo: las dependencias del stack gráfico (xilem,
-# vello, wgpu, parley) sin optimizar son 10-20x más lentas y hacen que arrastrar
-# un slider o el scrollbar se sienta pegajoso incluso en `cargo run --example`.
+# Perfil de desarrollo del repo: dependencias optimizadas para pruebas rápidas.
 [profile.dev]
 opt-level = 1
 
@@ -99,15 +78,6 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 
-# Perfil del runtime gráfico prebuilt (`forja-rt --features gui`). El link con
-# LTO fat + codegen-units=1 era el 60 % del build (283 s de 494 s); con thin LTO
-# y 4 unidades el binario sale en 3m37s en vez de 8m14s y rinde igual (el trabajo
-# pesado lo hacen wgpu/vello, que igual se distribuyen en rlibs).
-[profile.rt]
-inherits = "release"
-lto = "thin"
-codegen-units = 4
-
 # Perfil dist: prioriza TAMAÑO (binarios mínimos, sin símbolos).
 # Usar con `cargo build --profile dist` (el AAR usa `dist-android`).
 [profile.dist]
@@ -115,17 +85,6 @@ inherits = "release"
 opt-level = "z"
 panic = "abort"
 strip = "symbols"
-
-# Perfil dist-android: mismo objetivo de tamaño que `dist`, pero con ThinLTO.
-# El LTO `fat` de release multiplica el tiempo de link por cada ABI de Android
-# (4 targets en CI) sin una ganancia de tamaño proporcional. Se usa solo para
-# el runtime Android; el resto de la distribución sigue con `dist`.
-[profile.dist-android]
-inherits = "release"
-opt-level = "z"
-panic = "abort"
-strip = "symbols"
-lto = "thin"
 
 # perfil de benchmarks. Hereda la optimización de release pero con LTO
 # más ligera y más unidades de código para que `cargo bench` (regresión de

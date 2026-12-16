@@ -49,8 +49,8 @@ bash scripts/verificar-rapido.sh forja-repl forja-cli   # sólo las crates que t
 ```
 
 > **No uses `cargo test -p forja` ni `cargo check --workspace --all-targets` para verificar un
-> cambio de una crate**: compilan los ~60 binarios de test del compilador, el corpus, los goldens
-> y las crates de GUI (decenas de minutos). `verificar-rapido.sh` chequea y testea sólo la lib de
+> cambio de una crate**: compilan los ~60 binarios de test del compilador, el corpus y los goldens
+> (decenas de minutos). `verificar-rapido.sh` chequea y testea sólo la lib de
 > las crates que nombrás, en segundos. `--todo` queda para antes de mezclar.
 
 Los nombres de tipos, funciones, campos y módulos siguen
@@ -62,7 +62,6 @@ Compilaciones optimizadas:
 ```bash
 cargo build --release         # perfil release (prioriza VELOCIDAD — ver §6)
 cargo build --profile dist    # perfil dist (prioriza TAMAÑO, para distribución)
-cargo build --profile dist-android -p forja-android-rt   # AAR (ThinLTO)
 ```
 
 ## 4. Estructura del repositorio y submódulos
@@ -73,10 +72,9 @@ consume o publica por separado:
 
 | Submódulo | Rol |
 |---|---|
-| `compiler/forja-syntax` | Frontend reutilizable (lexer, parser, AST); lo consume `forja-gui-rt` |
-| `library/gui-theme`, `library/gui-core`, `library/gui-rt` | Stack GUI (Material You sobre xilem) |
-| `library/rt`, `library/android`, `library/wasm`, `library/wasm-gui` | Runtimes (escritorio, Android, WASM) |
-| `library/std`, `library/gui` | Librería estándar (`.fa`) |
+| `compiler/forja-syntax` | Frontend reutilizable (lexer, parser, AST) |
+| `library/rt`, `library/wasm` | Runtime de bytecode (stub) y playground WASM |
+| `library/std` | Librería estándar (`.fa`, incluye `std/ui` para la UI inmediata nativa) |
 | `ejemplos` | Ejemplos del lenguaje |
 
 El resto de `compiler/` (`forja`, `forja-types`, `forja-errors`, `forja-span`,
@@ -101,14 +99,12 @@ Decisión adoptada:
    y `cargo test --locked` para garantizar que el lock versionado coincide con
    el manifiesto y que las builds no resuelven dependencias nuevas por sorpresa.
 3. **Locks de submódulos = builds independientes.** `library/wasm/Cargo.lock`
-   y `library/gui-rt/Cargo.lock` pertenecen a **submódulos git** (repos
-   propios). Se conservan porque esos repos pueden construirse de forma
-   independiente (p. ej. publicación como crate suelto o builds WASM aislados).
-   **No se borran** sin verificar antes que el crate ya no se construye por
-   separado.
-4. **Miembros excluidos del workspace.** `fuzz/` y `patches/masonry`,
-   `patches/masonry_winit`, `patches/xilem` están en `[workspace].exclude`; son
-   builds **independientes** y mantienen su propio `Cargo.lock` a propósito.
+   pertenece a un **submódulo git** (repo propio). Se conserva porque ese repo
+   puede construirse de forma independiente (publicación como crate suelto o
+   builds WASM aislados). **No se borra** sin verificar antes que el crate ya no
+   se construye por separado.
+4. **Miembros excluidos del workspace.** `fuzz/` está en `[workspace].exclude`;
+   es un build **independiente** y mantiene su propio `Cargo.lock` a propósito.
 
 > Resumen: para el código del workspace, el lock relevante es el de la raíz.
 > Todo cambio de dependencias debe reflejarse en `Cargo.lock` y validarse con
@@ -122,17 +118,12 @@ Decisión adoptada:
 |---|---|---|---|---|
 | `release` | `3` (velocidad) | unwind (por defecto) | no | Desarrollo y benchmarks |
 | `dist` | `"z"` (tamaño) | `abort` | `symbols` | Artefactos de distribución |
-| `dist-android` | `"z"` (tamaño) | `abort` | `symbols` | `.so` / AAR Android (ThinLTO) |
 
 - El perfil **`release` prioriza velocidad** (compilador/VM) y **retira
   `panic = "abort"`** para preservar backtraces y permitir que los tests
   capturen panics.
 - El perfil **`dist`** hereda de `release` y prioriza **tamaño**: úsalo para
   releases de escritorio (`cargo build --profile dist`).
-- El perfil **`dist-android`** mantiene el tamaño de `dist` pero usa
-  **ThinLTO**, para no pagar LTO `fat` en cada uno de los 4 ABIs Android.
-  [`scripts/build-aar.sh`](scripts/build-aar.sh) lo usa por defecto
-  (`FORJA_AAR_PROFILE` permite cambiarlo).
 
 ## 7. Política de archivos ignorados
 
@@ -176,22 +167,22 @@ Para evitar ediciones cruzadas entre sesiones/agentes:
 Los workflows están separados por responsabilidad:
 
 - **CI** — valida, no escribe ni publica: [`ci.yml`](.github/workflows/ci.yml)
-  (fmt, clippy, tests en 3 SO, tests del workspace, cobertura ASM, docs, build
-  de Android para validar, auditoría de dependencias RUSTSEC),
+  (fmt, clippy, tests en 3 SO, tests del workspace, cobertura ASM, docs,
+  auditoría de dependencias RUSTSEC),
   [`perf-regression.yml`](.github/workflows/perf-regression.yml) y
   [`crate-ci.yml`](.github/workflows/crate-ci.yml) (reutilizable por los repos
   de los submódulos).
 - **CD** — entrega, sólo en push a `main`/`master`:
-  [`cd.yml`](.github/workflows/cd.yml) (binarios multiplataforma, AAR de
-  Android, WASM y release firmado con cosign). No se dispara en pull requests.
+  [`cd.yml`](.github/workflows/cd.yml) (binarios multiplataforma, WASM y
+  release firmado con cosign). No se dispara en pull requests.
 
 Cada activación automática tiene sus límites escritos en la cabecera del
 workflow. Los que importan:
 
 - **`cd.yml`** no corre en PRs y el job `version` corta la cadena si el tag
   `v<version>` ya existe (cada merge a main recompilaba las 8 plataformas para
-  reintentar publicar la misma versión). `build-wasm` y `build-aar-so`
-  dependen de `gate`: nada se publica si build+test falla. Para republicar a
+  reintentar publicar la misma versión). `build-wasm` depende de `gate`: nada
+  se publica si build+test falla. Para republicar a
   mano: `workflow_dispatch` con `forzar: true`.
 - **`metricas.yml`** es el único workflow de CI que escribe en el repo
   (commitea el `README.md`). En PRs sólo comprueba y avisa; no se re-dispara a
@@ -239,8 +230,7 @@ si un submódulo está en HEAD detached o con su `Cargo.toml` sucio.
 hardcodear la versión: un crate de este repo declarándola, un `Cargo.toml`
 exigiendo una `forja-*` que ya no resuelve (rompe el workspace), o un workflow
 con `tag_name: v0.1.2`. Sin `--submodulos`, un bump se detiene *antes de
-escribir nada* si un submódulo todavía exige la versión vieja (hoy: las cuatro
-dependencias `forja-*` de `forja-gui-rt`).
+escribir nada* si un submódulo todavía exige la versión vieja.
 
 ### Runners: self-hosted primero
 

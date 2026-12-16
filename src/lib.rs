@@ -121,7 +121,7 @@ pub enum MotorEmision {
 }
 
 /// ¿el programa declara `importar`? Si sí, hay funciones que el checker no
-/// puede ver (stdlib inlineada después, módulos GUI resueltos por gui-rt).
+/// puede ver (stdlib inlineada después).
 fn tiene_imports(codigo_fuente: &str) -> bool {
     codigo_fuente.lines().any(|l| {
         let l = l.trim_start();
@@ -202,8 +202,8 @@ fn compilar_pipeline_nucleo_emision(
     if estricto {
         tipo_checker.fijar_funciones_externas(nombres_funciones_externas());
         // si el programa importa módulos, el checker no puede saber qué
-        // funciones aportan (la stdlib se inlinea después y los módulos GUI los
-        // resuelve gui-rt en runtime). El chequeo de "función declarada" queda
+        // funciones aportan (la stdlib se inlinea después). El chequeo de
+        // "función declarada" queda
         // entonces limitado a programas de un solo archivo.
         tipo_checker.fijar_exigir_funciones_declaradas(!hay_imports);
     }
@@ -594,21 +594,6 @@ pub fn resolver_imports(
     let mut items: Vec<Item> = Vec::new();
     for decl in programa.declaraciones {
         if let ast::Declaracion::Importar(ref ruta) = decl {
-            // La GUI nativa la resuelve `forja-gui-rt` al transpilar; no hay un
-            // módulo Forja que inlinear. Además `stdlib/gui/gui.fa` desborda la
-            // pila del parser en la ruta nativa.
-            if ruta == "gui" || ruta == "std/gui" {
-                if let Some(alias) = ruta.rsplit('/').next() {
-                    // El runtime GUI resuelve el módulo; se marca el alias como
-                    // "cualquier miembro" para conservar el comportamiento previo.
-                    alias_modulos
-                        .entry(alias.to_string())
-                        .or_default()
-                        .insert("*".to_string());
-                }
-                items.push(Item::Decl(decl));
-                continue;
-            }
             let sub_prog = modulo_resolver
                 .resolver(ruta)
                 .map_err(|e| format!("{}", e[0]))?;
@@ -714,7 +699,7 @@ pub fn resolver_imports(
 ///
 /// En WASM no hay sistema de archivos, así que `ModuloResolver` no existe: sin
 /// esto `importar std/json` se ignoraba en silencio y el playground fallaba con
-/// "función no definida". La GUI se omite a propósito (la resuelve su runtime).
+/// "función no definida".
 #[cfg(target_arch = "wasm32")]
 pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, String> {
     use crate::dedup::dedup_declaraciones;
@@ -762,17 +747,8 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
         if !visitados.insert(ruta.to_string()) {
             return Ok(());
         }
-        let (fuente, es_gui) = crate::stdlib_embedded::obtener(ruta)
+        let fuente = crate::stdlib_embedded::obtener(ruta)
             .ok_or_else(|| format!("El módulo '{}' no está disponible en el navegador", ruta))?;
-        if es_gui {
-            if let Some(a) = ruta.rsplit('/').next() {
-                alias
-                    .entry(a.to_string())
-                    .or_default()
-                    .insert("*".to_string());
-            }
-            return Ok(());
-        }
         let programa = parsear(fuente)?;
         registrar_alias(ruta, &programa, alias);
         let indice = modulos.len();
@@ -2053,69 +2029,6 @@ pub const MAX_ARCHIVO_DEFAULT_MB: u64 = 10;
 /// Convierte una ruta del sistema de archivos en un valor seguro para una
 /// plantilla de `Cargo.toml`.
 ///
-/// Quita el prefijo verbatim de Windows (`\\?\`) que devuelve
-/// [`std::fs::canonicalize`] y usa barras normales: en un string básico de TOML
-/// las barras invertidas son escapes (`C:\Users` → `\U` inválido), mientras que
-/// Cargo acepta `/` en todas las plataformas.
-pub fn ruta_para_toml(ruta: &std::path::Path) -> String {
-    let texto = ruta.display().to_string();
-    let sin_verbatim = texto.strip_prefix(r"\\?\").unwrap_or(&texto);
-    sin_verbatim.replace('\\', "/")
-}
-
-/// Busca la raíz del repositorio de Forja, es decir el directorio que tiene
-/// `library/gui-rt`, necesario para compilar las apps GUI (el `Cargo.toml`
-/// generado apunta a esos crates por ruta).
-///
-/// Prueba primero el directorio actual y sus ancestros, y después el directorio
-/// del ejecutable y sus ancestros — así funciona tanto si se invoca `forja`
-/// desde la raíz del repo como desde `target/debug/` o con una ruta absoluta.
-///
-/// En Windows el CLI se re-ejecuta desde una copia en `%TEMP%` (shadow copy), así
-/// que la ruta del ejecutable «real» llega en `FORJA_ORIGINAL_EXE`; sin eso la
-/// búsqueda miraría dentro de `%TEMP%` y no encontraría nada.
-pub fn raiz_forja() -> Option<std::path::PathBuf> {
-    let mut candidatos: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        candidatos.extend(cwd.ancestors().map(|d| d.to_path_buf()));
-    }
-    let exe = std::env::var_os("FORJA_ORIGINAL_EXE")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::current_exe().ok());
-    if let Some(exe) = exe {
-        candidatos.extend(exe.ancestors().skip(1).map(|d| d.to_path_buf()));
-    }
-    candidatos
-        .into_iter()
-        .find(|dir| dir.join("library/gui-rt/Cargo.toml").is_file())
-}
-
-#[cfg(test)]
-mod tests_ruta_para_toml {
-    use super::ruta_para_toml;
-    use std::path::Path;
-
-    #[test]
-    fn convierte_rutas_de_windows_a_barras_normales() {
-        let ruta = Path::new(r"C:\Users\gaucho\forja\library\gui-rt");
-        assert_eq!(ruta_para_toml(ruta), "C:/Users/gaucho/forja/library/gui-rt");
-        assert!(!ruta_para_toml(ruta).contains('\\'));
-    }
-
-    #[test]
-    fn quita_el_prefijo_verbatim() {
-        let ruta = Path::new(r"\\?\C:\Users\gaucho\forja");
-        assert_eq!(ruta_para_toml(ruta), "C:/Users/gaucho/forja");
-    }
-
-    #[test]
-    fn encuentra_la_raiz_del_repo() {
-        // Los tests corren con el directorio actual en la raíz del crate.
-        let raiz = super::raiz_forja().expect("debería encontrar la raíz del repo de forja");
-        assert!(raiz.join("library/gui-rt/Cargo.toml").is_file());
-    }
-}
-
 /// Formatea código Forja usando el formatter interno
 /// Devuelve el código formateado, o el original si hay errores de sintaxis
 pub fn formatear(codigo: &str) -> String {

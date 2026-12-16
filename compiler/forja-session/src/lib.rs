@@ -96,12 +96,6 @@ pub struct Config {
     pub verificar_rangos: bool,
     /// Perfil de ejecución: `""`, `recoger` o `usar`.
     pub perfil: String,
-    /// Recarga de módulos en caliente (con `destino: nativo`).
-    #[serde(with = "bool_es")]
-    pub recarga: bool,
-    /// Archivo JSON con el estado inicial de una app GUI (`forja ejecutar`).
-    /// Vacío = la app arranca con los valores de `main()`.
-    pub estado: String,
     /// Hosts permitidos en el sandbox de red (separados por coma).
     pub permitir_red: String,
     /// Puertos permitidos en el sandbox de red (separados por coma).
@@ -111,9 +105,6 @@ pub struct Config {
     /// Arquitectura de `asm`: `""` (actual), `x86_64-windows`,
     /// `x86_64-linux`, `arm64`, `riscv64`.
     pub arquitectura: String,
-    /// Conservar la consola en el `.exe` de `compilar`.
-    #[serde(with = "bool_es")]
-    pub consola: bool,
     /// `formatear` sólo verifica (no escribe).
     #[serde(with = "bool_es")]
     pub verificar_formato: bool,
@@ -149,13 +140,10 @@ impl Default for Config {
             matematica_rapida: false,
             verificar_rangos: true,
             perfil: String::new(),
-            recarga: false,
-            estado: String::new(),
             permitir_red: String::new(),
             permitir_puertos: String::new(),
             max_archivo_mb: 10,
             arquitectura: String::new(),
-            consola: false,
             verificar_formato: false,
             lint_estricto: false,
             nivel: String::new(),
@@ -322,16 +310,6 @@ pub fn escribir(ruta: &Path, cfg: &Config) -> Result<(), String> {
         escalar(&cfg.perfil)
     );
     opcion!(
-        "Recarga módulos en caliente (hot reload) para destino nativo/GUI. Valores: verdadero | falso",
-        "recarga",
-        booleano(cfg.recarga)
-    );
-    opcion!(
-        "Estado inicial de una app GUI: ruta a un JSON con las variables del store. Vacío = arranca con los valores de main().",
-        "estado",
-        escalar(&cfg.estado)
-    );
-    opcion!(
         "Hosts permitidos por el sandbox de red; vacío = sin red. Separalos por coma.",
         "permitir_red",
         escalar(&cfg.permitir_red)
@@ -350,11 +328,6 @@ pub fn escribir(ruta: &Path, cfg: &Config) -> Result<(), String> {
         "Arquitectura objetivo para ASM; vacío = plataforma actual. Valores: '' | x86_64-windows | x86_64-linux | arm64 | riscv64",
         "arquitectura",
         escalar(&cfg.arquitectura)
-    );
-    opcion!(
-        "Muestra la ventana de consola en ejecutables GUI. Valores: verdadero | falso",
-        "consola",
-        booleano(cfg.consola)
     );
     opcion!(
         "`forja formatear` sólo verifica, no reescribe archivos. Valores: verdadero | falso",

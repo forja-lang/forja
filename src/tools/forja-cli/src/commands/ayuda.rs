@@ -31,7 +31,7 @@ pub(crate) fn mostrar_ayuda() {
     println!("  repl [archivo.fa]          Modo interactivo (historial por archivo)");
     println!("  diagrama <archivo> [salida]  Generar diagrama Mermaid");
     println!(
-        "  compilar <archivo> [salida]  Generar .exe autónomo (GUI: forja-rt-gui)
+        "  compilar <archivo> [salida]  Generar .exe autónomo (AOT LLVM o bytecode embebido)
   aot <archivo> [salida]       Forzar AOT nativo LLVM"
     );
     println!("  asm <archivo> [salida]       Compilar a assembly nativo");
@@ -63,9 +63,9 @@ pub(crate) fn mostrar_ayuda() {
     println!("  run, build, transpile, build-asm, asm, new, init, add, remove, install, learn, keywords, explain, help, test\n");
     println!("CONFIGURACIÓN — forja.yaml (se crea solo, con estos valores):");
     println!("  motor: rapido                  # rapido (o vm/fast) | jit | todas");
-    println!("  destino: maquina               # maquina (VM) | ensamblador | nativo | auto");
+    println!("  destino: maquina               # maquina (VM) | ensamblador | auto");
     println!(
-        "                                 #   auto: intenta clang nativo antes de la VM (~200 ms)"
+        "                                 #   auto: intenta clang nativo antes de la VM (~200 ms); AOT: forja aot"
     );
     println!("  iteraciones: 100               # iteraciones por defecto de medir");
     println!("  memoizacion: verdadero         # memoizar funciones puras en LLVM/AOT");
@@ -74,14 +74,12 @@ pub(crate) fn mostrar_ayuda() {
     println!("  pila: falso                    # pila de llamadas en errores");
     println!("  matematica_rapida: falso       # aritmética rápida");
     println!("  perfil: ''                     # '' | recoger | usar");
-    println!("  recarga: falso                 # hot reload (destino: nativo)");
     println!("  permitir_red: ''               # hosts del sandbox (coma)");
     println!("  permitir_puertos: ''           # puertos del sandbox (coma)");
     println!("  max_archivo_mb: 10             # límite del fuente");
     println!(
         "  arquitectura: ''               # '' | x86_64-windows | x86_64-linux | arm64 | riscv64"
     );
-    println!("  consola: falso                 # consola visible en el .exe");
     println!("  verificar_formato: falso       # formatear sólo verifica");
     println!("  lint_estricto: falso           # lint: advertencias = errores");
     println!("  nivel: ''                      # '' | detallado | depuracion | traza");
@@ -105,10 +103,10 @@ pub(crate) fn mostrar_ayuda() {
     println!("  forja test                  (ejecuta todos los .fa en ejemplos/)");
     println!("  forja palabras");
     println!();
-    println!("GUI (importar gui) — la VM no dibuja ventanas:");
-    println!("  forja ejecutar app.fa           usa forja-rt-gui al vuelo (sin Rust ni Cargo)");
-    println!("  forja compilar app.fa app.exe   ejecutable autónomo con forja-rt-gui");
-    println!("  destino: nativo                 transpila a Rust y compila con cargo");
+    println!("UI inmediata nativa (importar \"std/ui\") — AOT sobre GDI, sin GPU:");
+    println!("  forja aot app.fa app.exe        compila la ventana al ejecutable");
+    println!("  FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=N app.exe  corre sin ventana (CI/ms)");
+    println!("  demos/ui/widgets.fa             catálogo de widgets + grilla de fotos");
     println!(
         "  forja explicar variable
 "

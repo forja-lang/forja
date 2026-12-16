@@ -80,13 +80,8 @@ jobs:
         run: |
           case "${{ inputs.crate }}" in
             forja-syntax) path="compiler/forja-syntax" ;;
-            forja-theme) path="library/gui-theme" ;;
-            forja-gui-core) path="library/gui-core" ;;
-            forja-gui-rt) path="library/gui-rt" ;;
             forja-rt) path="library/rt" ;;
             forja-wasm) path="library/wasm" ;;
-            forja-wasm-gui) path="library/wasm-gui" ;;
-            forja-android-rt) path="library/android" ;;
             *) echo "::error::crate desconocido: ${{ inputs.crate }}"; exit 1 ;;
           esac
           echo "path=$path" >> "$GITHUB_OUTPUT"
@@ -111,14 +106,6 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: parent
-
-      # Dependencias de sistema que necesitan winit/wayland en Linux.
-      # Son baratas y evitan fallos de link en `forja-gui-rt`.
-      - name: Dependencias de sistema
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libfontconfig1-dev
 
       - name: Formato
         working-directory: parent

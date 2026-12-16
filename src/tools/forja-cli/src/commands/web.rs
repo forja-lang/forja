@@ -206,11 +206,9 @@ pub(crate) fn cmd_web_build(args: &[String]) {
     // paquete sigue sirviendo: `ejecutar.sh` cae a `forja run main.fa`.
     let nombre_binario = if cfg!(windows) { "app.exe" } else { "app" };
     let ruta_binario = destino.join(nombre_binario);
-    let binario_ok = match forja::aot::AOTCompiler::compilar_con(
+    let binario_ok = match forja::aot::AOTCompiler::compilar(
         "main.fa",
         ruta_binario.to_str().unwrap_or("app"),
-        false,
-        false,
     ) {
         Ok(()) => true,
         Err(e) => {

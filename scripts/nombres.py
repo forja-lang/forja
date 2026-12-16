@@ -94,7 +94,7 @@ EXENTOS = {
     "src/tools/forja-lsp/src/main.rs",  # LSP / tower-lsp
     "src/tools/forja-dap/src/main.rs",  # DAP / VS Code
 }
-EXENTOS_PREFIJOS = ("src/lsp/", "library/gui-rt/src/icons.rs")  # structs del protocolo LSP que habla el editor
+EXENTOS_PREFIJOS = ("src/lsp/",)  # structs del protocolo LSP que habla el editor
 
 # Directorios que no son código propio.
 EXCLUIDOS = ("target", "node_modules", "patches", "fuzz", ".git", "docs", "scratch")

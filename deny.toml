@@ -32,5 +32,4 @@ deny = []
 unknown-registry = "warn"
 unknown-git = "deny"
 allow-git = [
-    "https://github.com/linebender/xilem",
 ]

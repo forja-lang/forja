@@ -81,7 +81,6 @@ jobs:
               - 'crates/**'
               - 'ejemplos/**'
               - 'scripts/**'
-              - 'patches/**'
               - 'build.rs'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -158,13 +157,6 @@ jobs:
       # Paquete de despliegue: se genera y se arranca desde dist/.
       - name: forja web build (paquete)
         run: bash scripts/probar-web-build.sh
-      # HTML de la GUI DOM validado con un DOM real (jsdom): labels, roles,
-      # dialog, progress. Se saltea solo si no hay node/npm o red.
-      - name: GUI DOM con DOM real
-        run: bash scripts/probar-dom.sh
-      # La demo wasm en un navegador headless (Chrome/Edge si están).
-      - name: Demo GUI DOM en navegador
-        run: bash scripts/probar-demo-dom.sh
       # Guardas del workflow de entrega: matriz de release, firmas y par WASM
       # del playground. Cuesta milisegundos y evita publicar un release roto.
       - name: cargo xtask tidy
@@ -412,71 +404,21 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           key: workspace-tests
-      # winit/wayland necesitan estas cabeceras para compilar forja-gui-rt
-      # en el host Linux.
-      - name: Dependencias de sistema (GUI)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libfontconfig1-dev
       - name: Tests de crates nativos
         run: |
           cargo test --workspace --locked --verbose \
-            --exclude forja-wasm \
-            --exclude forja-wasm-gui
+            --exclude forja-wasm
       - name: Instalar target WASM
         run: rustup target add wasm32-unknown-unknown
       - name: Check de crates WASM
         run: |
           cargo check --locked --verbose \
             -p forja-wasm \
-            -p forja-wasm-gui \
             --target wasm32-unknown-unknown
 
-  # Compilar el CLI para Android es validación, no entrega: no sube artefactos
-  # (los `.so`/AAR se empaquetan en `cd.yml`). Reusa el script que ya detecta el
-  # NDK y exporta los linkers por target.
-  android-check:
-    name: Android (${{ matrix.target }})
-    needs: [cambios, lint, elige-runner]
-    if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
-    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - aarch64-linux-android
-          - x86_64-linux-android
-          - armv7-linux-androideabi
-          - i686-linux-android
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Rust Cache
-        uses: swatinem/rust-cache@v2
-        with:
-          # Una caché por target: sin esto las 4 entradas de la matriz compiten
-          # por la misma clave y se invalidan entre sí.
-          key: android-${{ matrix.target }}
-          cache-on-failure: true
-      - name: Setup Android NDK
-        id: setup-ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: r27
-          add-to-path: false
-      - name: Compilar para ${{ matrix.target }}
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: bash scripts/build-android.sh "${{ matrix.target }}" release
-
   # auditoría de dependencias (RUSTSEC) sobre `Cargo.lock`.
-  # Bloqueante: al 2026-10-30 no hay vulnerabilidades. Los 6 avisos que sí
-  # aparecen son de crates "unmaintained" en transitivas de GUI/DBus (paste,
-  # rustybuzz, ttf-parser, zbus_names, zvariant, zvariant_derive): `cargo audit`
-  # los reporta como warning y no fallan el job.
+  # Bloqueante: los avisos de crates "unmaintained" en transitivas de red/DBus
+  # los reporta `cargo audit` como warning y no fallan el job.
   auditoria:
     name: Auditoría de dependencias (RUSTSEC)
     needs: [cambios, elige-runner]
