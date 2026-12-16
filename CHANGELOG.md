@@ -5,7 +5,9 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Sin publicar] - 2026-12-16 (eliminación de la GUI anterior)
+## [0.12.0] - 2026-12-16
+
+### Eliminación de la GUI anterior (Xilem/Masonry, Android, WASM-GUI)
 
 ### Eliminada la GUI retroalimentada (xilem/masonry) — la UI queda en `std/ui` + AOT
 
@@ -121,8 +123,6 @@ no requiere Cargo, Rust, Xilem ni GPU. El `forja.exe` del compilador no cambia
 de orden (la feature `gui` era opcional y no se enlazaba por defecto): la caída
 grande es en cada app distribuida y en el runtime gráfico, que pasó de ~24.8 MB
 a ~0.10–0.20 MB por ejecutable.
-
-## [Sin publicar] - 2026-12-16
 
 ### UI inmediata nativa (`std/ui`) — rediseño visual, rendimiento y fotos
 

@@ -6,8 +6,8 @@
 # versión (cd.yml, update-homebrew.sh, bump-version.sh) para no
 # copiarla a mano en ningún otro archivo.
 #
-#   bash scripts/version.sh        # 0.11.0
-#   bash scripts/version.sh --tag  # v0.11.0
+#   bash scripts/version.sh        # 0.12.0
+#   bash scripts/version.sh --tag  # v0.12.0
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
