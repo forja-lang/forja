@@ -172,3 +172,151 @@ ui.cerrar()
     assert_eq!(lineas[2], "campo_inicial=Ana", "{salida}");
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
+
+#[test]
+fn ui_headless_widgets_nuevos() {
+    // Interruptor, radio, selector (popup), stepper, contraseña, área de texto,
+    // pestañas y los widgets de datos (sin retorno: se comprueba que no rompen).
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("test", 800, 600)
+
+// Interruptor: click en la píldora (10,10; 42x22).
+ui.cuadro()
+variable tog = ui.interruptor("A", falso)
+ui.fin_cuadro()
+ui.mover(20.0, 20.0)
+ui.pulsar()
+ui.cuadro()
+tog = ui.interruptor("A", tog)
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+tog = ui.interruptor("A", tog)
+ui.fin_cuadro()
+escribir("toggle=" + a_texto(tog))
+
+// Radio: primero 3 opciones (items en y=10,39,68), click en la segunda.
+ui.cuadro()
+variable grupo = 0
+grupo = ui.grupo_radio(["uno", "dos", "tres"], grupo)
+ui.fin_cuadro()
+ui.mover(20.0, 49.0)
+ui.pulsar()
+ui.cuadro()
+grupo = ui.grupo_radio(["uno", "dos", "tres"], grupo)
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+grupo = ui.grupo_radio(["uno", "dos", "tres"], grupo)
+ui.fin_cuadro()
+escribir("grupo=" + a_texto(grupo))
+
+// Selector: caja en y=27..62; click abre; popup en y=62 con items de 35.
+ui.cuadro()
+variable plan = 0
+plan = ui.selector("Plan", ["A", "B", "C"], plan)
+ui.fin_cuadro()
+ui.mover(100.0, 40.0)
+ui.pulsar()
+ui.cuadro()
+plan = ui.selector("Plan", ["A", "B", "C"], plan)
+ui.fin_cuadro()
+ui.soltar()
+escribir("abierto=" + a_texto(ui.desplegable_abierto()))
+ui.mover(100.0, 150.0)
+ui.pulsar()
+ui.cuadro()
+plan = ui.selector("Plan", ["A", "B", "C"], plan)
+ui.fin_cuadro()
+ui.soltar()
+escribir("plan=" + a_texto(plan))
+
+// Stepper: - en x=10..45, valor 45..80, + en 80..115; fila y=27..62.
+ui.cuadro()
+variable n = ui.numero("Cant", 3.0, 1.0, 0.0, 10.0)
+ui.fin_cuadro()
+ui.mover(95.0, 40.0)
+ui.pulsar()
+ui.cuadro()
+n = ui.numero("Cant", n, 1.0, 0.0, 10.0)
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+n = ui.numero("Cant", n, 1.0, 0.0, 10.0)
+ui.fin_cuadro()
+escribir("numero=" + a_texto(n))
+
+// Contraseña: focus con click en el campo (y=27..62) y tecleo.
+ui.cuadro()
+variable clave = ui.contrasena("Clave", "x")
+ui.fin_cuadro()
+ui.mover(100.0, 40.0)
+ui.pulsar()
+ui.cuadro()
+ui.tecla(65)
+ui.tecla(66)
+clave = ui.contrasena("Clave", clave)
+ui.fin_cuadro()
+ui.soltar()
+escribir("clave=" + clave)
+
+// Área de texto: click y Enter entre dos letras.
+ui.cuadro()
+variable notas = ui.texto_largo("Notas", "h")
+ui.fin_cuadro()
+ui.mover(100.0, 40.0)
+ui.pulsar()
+ui.cuadro()
+ui.tecla(97)
+ui.tecla(13)
+ui.tecla(98)
+notas = ui.texto_largo("Notas", notas)
+ui.fin_cuadro()
+ui.soltar()
+escribir("notas=" + a_texto(longitud(notas)))
+
+// Pestañas: primero ~37 px (x=10..47), segunda desde x=51.
+ui.cuadro()
+variable tab = 0
+tab = ui.pestanas(["A", "B", "C"], tab)
+ui.fin_cuadro()
+ui.mover(60.0, 20.0)
+ui.pulsar()
+ui.cuadro()
+tab = ui.pestanas(["A", "B", "C"], tab)
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+tab = ui.pestanas(["A", "B", "C"], tab)
+ui.fin_cuadro()
+escribir("tab=" + a_texto(tab))
+
+// Widgets de datos: se dibujan sin romper y cuentan cuadros.
+ui.cuadro()
+ui.sub_titulo("datos")
+ui.insignia("ok", 1)
+ui.alerta("aviso", 2)
+ui.grafico_barras([1, 4, 2], 0.0)
+ui.progreso_circular(0.5, 48)
+ui.espacio(8.0)
+ui.fin_cuadro()
+escribir("frames=" + a_texto(ui.frames() > 0))
+ui.cerrar()
+"#;
+    let Some(exe) = compilar(fuente, "nuevos") else {
+        return;
+    };
+    let salida = correr(&exe, "0");
+    let lineas: Vec<&str> = salida.lines().collect();
+    assert_eq!(lineas[0], "toggle=verdadero", "{salida}");
+    assert_eq!(lineas[1], "grupo=1", "{salida}");
+    assert_eq!(lineas[2], "abierto=verdadero", "{salida}");
+    assert_eq!(lineas[3], "plan=2", "{salida}");
+    assert_eq!(lineas[4], "numero=4", "{salida}");
+    assert_eq!(lineas[5], "clave=xAB", "{salida}");
+    assert_eq!(lineas[6], "notas=4", "{salida}");
+    assert_eq!(lineas[7], "tab=1", "{salida}");
+    assert_eq!(lineas[8], "frames=verdadero", "{salida}");
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}

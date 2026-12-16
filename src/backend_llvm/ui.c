@@ -64,6 +64,10 @@ typedef struct {
 
 typedef struct {
     int64_t id;
+    /* Etiqueta del campo: el id es la posición del widget en el cuadro, así que
+     * sin la etiqueta dos campos de pestañas distintas en la misma posición
+     * compartirían el texto editado. */
+    char etiqueta[64];
     char texto[FORJA_UI_MAX_TEXTO];
 } ForjaUiCampo;
 
@@ -93,6 +97,7 @@ typedef struct {
     double fila_x, fila_y, fila_alto;
     int en_fila;
     double pila_x[FORJA_UI_MAX_PILAS], pila_y[FORJA_UI_MAX_PILAS];
+    double pila_h[FORJA_UI_MAX_PILAS];
     int pila_n;
     int64_t id_siguiente;
     int64_t activo_widget;
@@ -100,6 +105,19 @@ typedef struct {
     int64_t arrastre_widget;
     ForjaUiCampo campos[FORJA_UI_MAX_CAMPOS];
     int campos_n;
+    /* desplegable (`_ui_selector`): se dibuja al final del cuadro, encima del
+       resto, y el clic se resuelve en el cuadro siguiente. */
+    int64_t selector_abierto;      /* id abierto (0 = ninguno) */
+    double selector_x, selector_y, selector_alto;
+    int64_t selector_item_h;
+    void *selector_opciones;
+    int64_t selector_n;
+    int64_t selector_pendiente_id;
+    int64_t selector_pendiente_indice;
+    /* Alto de cada tarjeta medido en el cuadro anterior (auto-alto). */
+    double tarjetas_h[FORJA_UI_MAX_PILAS];
+    int tarjetas_n;
+    int tarjeta_contador;
     ForjaUiEstilo estilos[FORJA_UI_MAX_ESTILOS];
     int estilos_n;
     /* tiempos */
@@ -381,14 +399,19 @@ static int forja_ui_hover(double x, double y, double w, double h) {
     return forja_ui.mx >= x && forja_ui.mx < x + w && forja_ui.my >= y && forja_ui.my < y + h;
 }
 
-static ForjaUiCampo *forja_ui_campo_de(int64_t id) {
+static ForjaUiCampo *forja_ui_campo_de(int64_t id, const char *etiqueta) {
+    char clave[64];
+    snprintf(clave, sizeof clave, "%s", etiqueta ? etiqueta : "");
     for (int i = 0; i < forja_ui.campos_n; i++) {
-        if (forja_ui.campos[i].id == id) return &forja_ui.campos[i];
+        if (forja_ui.campos[i].id == id && strcmp(forja_ui.campos[i].etiqueta, clave) == 0) {
+            return &forja_ui.campos[i];
+        }
     }
     if (forja_ui.campos_n < FORJA_UI_MAX_CAMPOS) {
         ForjaUiCampo *c = &forja_ui.campos[forja_ui.campos_n++];
         memset(c, 0, sizeof *c);
         c->id = id;
+        snprintf(c->etiqueta, sizeof c->etiqueta, "%s", clave);
         return c;
     }
     return NULL;
@@ -438,8 +461,27 @@ void forja_ui_cerrar(void) {
     forja_ui.activa = 0;
 }
 
+/* Click en el desplegable abierto: se resuelve al empezar el cuadro y el
+ * selector devuelve el índice nuevo cuando le toque dibujarse. */
+static void forja_ui_resolver_desplegable(void) {
+    forja_ui.selector_pendiente_id = 0;
+    if (!forja_ui.selector_abierto || !forja_ui.recien_pulsado) return;
+    double alto_total = (double)forja_ui.selector_alto;
+    double x = forja_ui.selector_x, y = forja_ui.selector_y;
+    if (forja_ui.mx >= x && forja_ui.mx < x + forja_ui.lancho
+        && forja_ui.my >= y && forja_ui.my < y + alto_total && forja_ui.selector_item_h > 0) {
+        int64_t k = (int64_t)((forja_ui.my - y) / (double)forja_ui.selector_item_h);
+        if (k >= 0 && k < forja_ui.selector_n) {
+            forja_ui.selector_pendiente_id = forja_ui.selector_abierto;
+            forja_ui.selector_pendiente_indice = k;
+        }
+    }
+    forja_ui.selector_abierto = 0;
+}
+
 void forja_ui_cuadro(void) {
     forja_ui_bombear();
+    forja_ui_resolver_desplegable();
     forja_ui.inicio_ms = forja_ui_ahora_ms();
     forja_ui.id_siguiente = 0;
     forja_ui.teclas_n = 0;
@@ -448,6 +490,7 @@ void forja_ui_cuadro(void) {
     forja_ui.lancho = (double)forja_ui.ancho;
     forja_ui.en_fila = 0;
     forja_ui.pila_n = 0;
+    forja_ui.tarjeta_contador = 0;
     /* fondo */
     forja_ui_llenar(0, 0, (double)forja_ui.ancho, (double)forja_ui.alto, forja_ui_estilo()->fondo);
     /* Los click ya se consumieron en el cuadro anterior: se limpian después de
@@ -486,7 +529,29 @@ static void forja_ui_capturar(const char *ruta) {
     fclose(f);
 }
 
+static const char *forja_ui_texto_celda(void *arreglo, int64_t k);
+static double forja_ui_numero_celda(void *arreglo, int64_t k);
+
+/* Popup del desplegable: se pinta al final del cuadro para quedar encima. */
+static void forja_ui_dibujar_desplegable(void) {
+    if (!forja_ui.selector_abierto || !forja_ui.selector_opciones) return;
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double x = forja_ui.selector_x, y = forja_ui.selector_y;
+    int64_t ih = forja_ui.selector_item_h;
+    double alto = (double)(ih * forja_ui.selector_n) + 2.0 * 4.0;
+    forja_ui_redondo(x, y, forja_ui_ancho_util(), alto, e->radio, e->campo);
+    forja_ui_borde(x, y, forja_ui_ancho_util(), alto, e->radio, e->acento);
+    for (int64_t k = 0; k < forja_ui.selector_n; k++) {
+        double iy = y + 4.0 + (double)(k * ih);
+        int hover = forja_ui_hover(x, iy, forja_ui_ancho_util(), (double)ih);
+        if (hover) forja_ui_redondo(x + 2.0, iy, forja_ui_ancho_util() - 4.0, (double)ih - 2.0, e->radio / 2, e->acento_hover);
+        forja_ui_texto(x + (double)e->padding, iy + 2.0, forja_ui_texto_celda(forja_ui.selector_opciones, k),
+                       e->texto, e->tam_texto);
+    }
+}
+
 void forja_ui_fin_cuadro(void) {
+    forja_ui_dibujar_desplegable();
     forja_ui_presentar();
     double ahora = forja_ui_ahora_ms();
     forja_ui.ultimo_ms = ahora - forja_ui.inicio_ms;
@@ -506,16 +571,20 @@ static int64_t forja_ui_nuevo_id(void) { return ++forja_ui.id_siguiente; }
 
 void forja_ui_etiqueta(const char *texto) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    double x = forja_ui_siguiente_x(forja_ui_ancho_util());
-    forja_ui_texto(x, forja_ui.ly, texto ? texto : "", e->texto, e->tam_texto);
+    const char *t = texto ? texto : "";
+    double w = forja_ui.en_fila ? (double)forja_ui_texto_ancho(t) : 0.0;
+    double x = forja_ui_siguiente_x(w);
+    forja_ui_texto(x, forja_ui.ly, t, e->texto, e->tam_texto);
     forja_ui_avanzar((double)e->tam_texto);
 }
 
 void forja_ui_titulo(const char *texto) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    double x = forja_ui_siguiente_x(forja_ui_ancho_util());
+    const char *t = texto ? texto : "";
+    double w = forja_ui.en_fila ? (double)forja_ui_texto_ancho(t) : 0.0;
+    double x = forja_ui_siguiente_x(w);
     int64_t tam = e->tam_texto + 8;
-    forja_ui_texto(x, forja_ui.ly, texto ? texto : "", e->texto, tam);
+    forja_ui_texto(x, forja_ui.ly, t, e->texto, tam);
     forja_ui_avanzar((double)tam);
 }
 
@@ -624,7 +693,7 @@ const char *forja_ui_campo(const char *etiqueta, const char *valor) {
         if (hover) forja_ui.foco_widget = id;
         else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
     }
-    ForjaUiCampo *c = forja_ui_campo_de(id);
+    ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
     if (c) {
         if (forja_ui.foco_widget == id) {
             for (int i = 0; i < forja_ui.teclas_n; i++) {
@@ -685,6 +754,7 @@ void forja_ui_panel(void) {
     if (forja_ui.pila_n < FORJA_UI_MAX_PILAS) {
         forja_ui.pila_x[forja_ui.pila_n] = forja_ui.lx;
         forja_ui.pila_y[forja_ui.pila_n] = forja_ui.ly;
+        forja_ui.pila_h[forja_ui.pila_n] = 200.0;
         forja_ui.pila_n++;
     }
     forja_ui.lx = x + (double)e->padding;
@@ -697,7 +767,7 @@ void forja_ui_fin_panel(void) {
     if (forja_ui.pila_n > 0) {
         forja_ui.pila_n--;
         forja_ui.lx = forja_ui.pila_x[forja_ui.pila_n];
-        forja_ui.ly = forja_ui.pila_y[forja_ui.pila_n] + 200.0 + (double)e->espacio;
+        forja_ui.ly = forja_ui.pila_y[forja_ui.pila_n] + forja_ui.pila_h[forja_ui.pila_n] + (double)e->espacio;
     }
 }
 
@@ -722,6 +792,488 @@ void forja_ui_fin_fila(void) {
         forja_ui.ly = forja_ui.fila_y + forja_ui.fila_alto + (double)e->espacio;
     }
     if (forja_ui.pila_n > 0) forja_ui.pila_n--;
+}
+
+/* ── widgets de entrada y de datos ─────────────────────────────────────── */
+/* Lectura de celdas de un arreglo Forja (los primitivos reciben `ptr` al
+ * `ForjaArreglo`): texto si la casilla es texto; número si es escalar/decimal. */
+static const char *forja_ui_texto_celda(void *arreglo, int64_t k) {
+    ForjaArreglo *a = (ForjaArreglo *)arreglo;
+    if (!a || k < 0 || k >= a->len) return "";
+    int64_t tag = a->tags ? a->tags[k] : 0;
+    if (tag == FORJA_VALOR_TEXTO) return (const char *)(intptr_t)a->datos[k];
+    return "";
+}
+
+static double forja_ui_numero_celda(void *arreglo, int64_t k) {
+    ForjaArreglo *a = (ForjaArreglo *)arreglo;
+    if (!a || k < 0 || k >= a->len) return 0.0;
+    int64_t tag = a->tags ? a->tags[k] : 0;
+    if (tag == FORJA_VALOR_DEC) {
+        double d;
+        memcpy(&d, &a->datos[k], sizeof d);
+        return d;
+    }
+    return (double)a->datos[k];
+}
+
+static int64_t forja_ui_cantidad(void *arreglo) {
+    ForjaArreglo *a = (ForjaArreglo *)arreglo;
+    return a ? a->len : 0;
+}
+
+void forja_ui_subtitulo(const char *texto) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    const char *t = texto ? texto : "";
+    double w = forja_ui.en_fila ? (double)forja_ui_texto_ancho(t) : 0.0;
+    double x = forja_ui_siguiente_x(w);
+    forja_ui_texto(x, forja_ui.ly, t, e->texto_suave, e->tam_texto);
+    forja_ui_avanzar((double)e->tam_texto);
+}
+
+void forja_ui_espacio(double px) {
+    if (px < 0) px = 0;
+    if (forja_ui.en_fila) {
+        forja_ui.fila_x += px;
+    } else {
+        forja_ui.ly += px;
+    }
+}
+
+/* Interruptor (toggle): píldora con perilla. */
+int64_t forja_ui_interruptor(const char *texto, int64_t valor) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    double w = 42.0, h = 22.0;
+    double ancho_txt = (double)forja_ui_texto_ancho(texto ? texto : "");
+    double total = w + (texto && texto[0] ? 8.0 + ancho_txt : 0.0);
+    double x = forja_ui_siguiente_x(total);
+    double y = forja_ui.ly;
+    int hover = forja_ui_hover(x, y, total, h);
+    int click = 0;
+    if (forja_ui.recien_pulsado && hover) forja_ui.activo_widget = id;
+    if (forja_ui.recien_soltado && forja_ui.activo_widget == id) {
+        if (hover) click = 1;
+        forja_ui.activo_widget = 0;
+    }
+    int64_t nv = click ? !valor : valor;
+    forja_ui_redondo(x, y + 1.0, w, h - 2.0, (h - 2.0) / 2.0, nv ? e->acento : e->campo);
+    forja_ui_borde(x, y + 1.0, w, h - 2.0, (h - 2.0) / 2.0, nv ? e->acento : e->borde);
+    double lado = h - 6.0;
+    double bx = nv ? x + w - lado - 3.0 : x + 3.0;
+    forja_ui_redondo(bx, y + 3.0, lado, lado, lado / 2.0, e->texto);
+    if (texto && texto[0]) forja_ui_texto(x + w + 8.0, y + 2.0, texto, e->texto, e->tam_texto);
+    forja_ui_avanzar(h);
+    return nv;
+}
+
+/* Botón de opción (radio). Devuelve verdadero si se hizo clic: el llamador
+ * decide (el grupo lo dibuja `std/ui.grupo_radio`). */
+int64_t forja_ui_radio(const char *texto, int64_t seleccionado) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    const char *t = texto ? texto : "";
+    double lado = (double)e->tam_texto + 6.0;
+    double w = lado + 8.0 + (double)forja_ui_texto_ancho(t);
+    double x = forja_ui_siguiente_x(w);
+    double y = forja_ui.ly;
+    int hover = forja_ui_hover(x, y, w, lado);
+    int click = 0;
+    if (forja_ui.recien_pulsado && hover) forja_ui.activo_widget = id;
+    if (forja_ui.recien_soltado && forja_ui.activo_widget == id) {
+        if (hover) click = 1;
+        forja_ui.activo_widget = 0;
+    }
+    forja_ui_redondo(x, y, lado, lado, lado / 2.0, e->campo);
+    forja_ui_borde(x, y, lado, lado, lado / 2.0, seleccionado ? e->acento : e->borde);
+    if (seleccionado) {
+        double r = lado / 2.0;
+        forja_ui_redondo(x + r / 2.0, y + r / 2.0, r, r, r / 2.0, e->acento);
+    }
+    forja_ui_texto(x + lado + 8.0, y - 1.0, t, e->texto, e->tam_texto);
+    forja_ui_avanzar(lado);
+    return click;
+}
+
+/* Desplegable (combobox): la lista se dibuja al final del cuadro encima del
+ * resto y el clic se resuelve en el cuadro siguiente. */
+int64_t forja_ui_selector(const char *etiqueta, void *opciones, int64_t indice) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    double x = forja_ui.en_fila ? forja_ui.fila_x : forja_ui.lx;
+    double ancho = forja_ui_ancho_util();
+    double h = forja_ui_alto_rect();
+    if (etiqueta && etiqueta[0]) {
+        forja_ui_texto(x, forja_ui.ly, etiqueta, e->texto_suave, e->tam_texto);
+        forja_ui.ly += (double)e->tam_texto + 2.0;
+    }
+    double y = forja_ui.ly;
+    int64_t n = forja_ui_cantidad(opciones);
+    if (indice < 0) indice = 0;
+    if (indice >= n) indice = n > 0 ? n - 1 : 0;
+    if (forja_ui.selector_pendiente_id == id) indice = forja_ui.selector_pendiente_indice;
+    int hover = forja_ui_hover(x, y, ancho, h);
+    if (forja_ui.recien_pulsado && hover) {
+        if (forja_ui.selector_abierto == id) {
+            forja_ui.selector_abierto = 0;
+        } else {
+            forja_ui.selector_abierto = id;
+            forja_ui.selector_opciones = opciones;
+            forja_ui.selector_n = n;
+            forja_ui.selector_x = x;
+            forja_ui.selector_y = y + h;
+            forja_ui.selector_item_h = (int64_t)h;
+            forja_ui.selector_alto = (double)h * (double)n;
+        }
+    }
+    int abierto = forja_ui.selector_abierto == id;
+    forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
+    forja_ui_borde(x, y, ancho, h, e->radio, abierto || hover ? e->acento : e->borde);
+    forja_ui_texto(x + (double)e->padding, y + (double)e->padding - 1.0, forja_ui_texto_celda(opciones, indice),
+                   e->texto, e->tam_texto);
+    forja_ui_texto(x + ancho - (double)e->padding - 10.0, y + (double)e->padding - 1.0, "v",
+                   e->texto_suave, e->tam_texto);
+    forja_ui.ly += h + (double)e->espacio;
+    if (forja_ui.en_fila) forja_ui.fila_x += ancho;
+    return indice;
+}
+
+/* Entrada numérica con botones - y +. Devuelve el valor nuevo. */
+double forja_ui_entrada_numero(const char *etiqueta, double valor, double paso, double minimo, double maximo) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    double x = forja_ui.en_fila ? forja_ui.fila_x : forja_ui.lx;
+    double h = forja_ui_alto_rect();
+    if (etiqueta && etiqueta[0]) {
+        forja_ui_texto(x, forja_ui.ly, etiqueta, e->texto_suave, e->tam_texto);
+        forja_ui.ly += (double)e->tam_texto + 2.0;
+    }
+    double y = forja_ui.ly;
+    double btn = h;
+    int clic_menos = 0, clic_mas = 0;
+    if (forja_ui.recien_pulsado && forja_ui_hover(x, y, btn, btn)) forja_ui.activo_widget = id;
+    if (forja_ui.recien_soltado && forja_ui.activo_widget == id) {
+        if (forja_ui_hover(x, y, btn, btn)) clic_menos = 1;
+        forja_ui.activo_widget = 0;
+    }
+    if (forja_ui.recien_pulsado && forja_ui_hover(x + 2 * btn, y, btn, btn)) forja_ui.activo_widget = -id;
+    if (forja_ui.recien_soltado && forja_ui.activo_widget == -id) {
+        if (forja_ui_hover(x + 2 * btn, y, btn, btn)) clic_mas = 1;
+        forja_ui.activo_widget = 0;
+    }
+    if (clic_menos) valor -= paso;
+    if (clic_mas) valor += paso;
+    if (maximo > minimo) {
+        if (valor < minimo) valor = minimo;
+        if (valor > maximo) valor = maximo;
+    }
+    forja_ui_redondo(x, y, btn, h, e->radio, e->acento_hover);
+    forja_ui_texto(x + btn / 2.0 - 4.0, y + (double)e->padding - 1.0, "-", e->texto, e->tam_texto);
+    forja_ui_redondo(x + btn, y, btn, h, 0, e->campo);
+    char num[64];
+    snprintf(num, sizeof num, "%g", valor);
+    double ancho_num = (double)forja_ui_texto_ancho(num);
+    forja_ui_texto(x + btn + (btn - ancho_num) / 2.0, y + (double)e->padding - 1.0, num, e->texto, e->tam_texto);
+    forja_ui_redondo(x + 2 * btn, y, btn, h, e->radio, e->acento_hover);
+    forja_ui_texto(x + 2 * btn + btn / 2.0 - 4.0, y + (double)e->padding - 1.0, "+", e->texto, e->tam_texto);
+    forja_ui.ly += h + (double)e->espacio;
+    if (forja_ui.en_fila) forja_ui.fila_x += 3 * btn;
+    return valor;
+}
+
+/* Campo de texto con caracteres enmascarados (`*`): mismo estado que `campo`. */
+const char *forja_ui_password(const char *etiqueta, const char *valor) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    double x = forja_ui.en_fila ? forja_ui.fila_x : forja_ui.lx;
+    double ancho = forja_ui_ancho_util();
+    double h = forja_ui_alto_rect();
+    if (etiqueta && etiqueta[0]) {
+        forja_ui_texto(x, forja_ui.ly, etiqueta, e->texto_suave, e->tam_texto);
+        forja_ui.ly += (double)e->tam_texto + 2.0;
+    }
+    double y = forja_ui.ly;
+    forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
+    int hover = forja_ui_hover(x, y, ancho, h);
+    if (forja_ui.recien_pulsado) {
+        if (hover) forja_ui.foco_widget = id;
+        else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
+    }
+    ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
+    char *out = c ? c->texto : (char *)(valor ? valor : "");
+    if (c && forja_ui.foco_widget == id) {
+        for (int i = 0; i < forja_ui.teclas_n; i++) {
+            int ch = forja_ui.teclas[i];
+            size_t len = strlen(c->texto);
+            if (ch == 8) {
+                if (len > 0) c->texto[len - 1] = '\0';
+            } else if (ch >= 32 && ch < 127 && len + 1 < FORJA_UI_MAX_TEXTO) {
+                c->texto[len] = (char)ch;
+                c->texto[len + 1] = '\0';
+            }
+        }
+    }
+    if (c && !c->texto[0] && valor && valor[0]) snprintf(c->texto, sizeof c->texto, "%s", valor);
+    size_t len = strlen(out);
+    char *oculto = (char *)malloc(len + 1);
+    for (size_t i = 0; i < len; i++) oculto[i] = '*';
+    oculto[len] = '\0';
+    forja_ui_texto(x + (double)e->padding, y + (double)e->padding - 1.0, oculto, e->texto, e->tam_texto);
+    free(oculto);
+    forja_ui_borde(x, y, ancho, h, e->radio, forja_ui.foco_widget == id ? e->acento : e->borde);
+    forja_ui.ly += h + (double)e->espacio;
+    if (forja_ui.en_fila) forja_ui.fila_x += ancho;
+    return c ? forja_dup(c->texto) : forja_dup(valor ? valor : "");
+}
+
+/* Área de texto multilínea (4 líneas): Enter agrega un salto de línea. */
+const char *forja_ui_area_texto(const char *etiqueta, const char *valor) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    double x = forja_ui.en_fila ? forja_ui.fila_x : forja_ui.lx;
+    double ancho = forja_ui_ancho_util();
+    double h = forja_ui_alto_rect() * 4.0;
+    if (etiqueta && etiqueta[0]) {
+        forja_ui_texto(x, forja_ui.ly, etiqueta, e->texto_suave, e->tam_texto);
+        forja_ui.ly += (double)e->tam_texto + 2.0;
+    }
+    double y = forja_ui.ly;
+    forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
+    int hover = forja_ui_hover(x, y, ancho, h);
+    if (forja_ui.recien_pulsado) {
+        if (hover) forja_ui.foco_widget = id;
+        else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
+    }
+    ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
+    if (c && forja_ui.foco_widget == id) {
+        for (int i = 0; i < forja_ui.teclas_n; i++) {
+            int ch = forja_ui.teclas[i];
+            size_t len = strlen(c->texto);
+            if (ch == 8) {
+                if (len > 0) c->texto[len - 1] = '\0';
+            } else if ((ch == 13 || ch == 10) && len + 1 < FORJA_UI_MAX_TEXTO) {
+                c->texto[len] = '\n';
+                c->texto[len + 1] = '\0';
+            } else if (ch >= 32 && ch < 127 && len + 1 < FORJA_UI_MAX_TEXTO) {
+                c->texto[len] = (char)ch;
+                c->texto[len + 1] = '\0';
+            }
+        }
+    }
+    if (c && !c->texto[0] && valor && valor[0]) snprintf(c->texto, sizeof c->texto, "%s", valor);
+    const char *txt = c ? c->texto : (valor ? valor : "");
+    double ly = y + (double)e->padding;
+    char linea[FORJA_UI_MAX_TEXTO];
+    const char *p = txt;
+    while (*p != '\0') {
+        const char *nl = strchr(p, '\n');
+        size_t l = nl ? (size_t)(nl - p) : strlen(p);
+        if (l >= sizeof linea) l = sizeof linea - 1;
+        memcpy(linea, p, l);
+        linea[l] = '\0';
+        forja_ui_texto(x + (double)e->padding, ly, linea, e->texto, e->tam_texto);
+        ly += (double)e->tam_texto + 3.0;
+        if (!nl) break;
+        p = nl + 1;
+    }
+    forja_ui_borde(x, y, ancho, h, e->radio, forja_ui.foco_widget == id ? e->acento : e->borde);
+    forja_ui.ly += h + (double)e->espacio;
+    if (forja_ui.en_fila) forja_ui.fila_x += ancho;
+    return forja_dup(txt);
+}
+
+/* Colores de estado (insignia y alerta). */
+static ForjaUiColor forja_ui_color_estado(int64_t tipo) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    switch (tipo) {
+        case 1: return (ForjaUiColor){46, 125, 50};   /* éxito */
+        case 2: return (ForjaUiColor){230, 160, 40};  /* aviso */
+        case 3: return (ForjaUiColor){198, 60, 60};   /* error */
+        case 4: return (ForjaUiColor){110, 116, 130}; /* neutro */
+        default: return e->acento;                    /* info */
+    }
+}
+
+/* Insignia (badge): píldora chica con texto. `tipo`: 0 acento, 1 éxito,
+ * 2 aviso, 3 error, 4 neutro. */
+void forja_ui_insignia(const char *texto, int64_t tipo) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    const char *t = texto ? texto : "";
+    double tw = (double)forja_ui_texto_ancho(t);
+    double w = tw + 2.0 * (double)e->padding * 0.6 + 4.0;
+    double h = (double)e->tam_texto - 2.0;
+    if (h < 14.0) h = 14.0;
+    double x = forja_ui_siguiente_x(w);
+    double y = forja_ui.ly;
+    forja_ui_redondo(x, y, w, h, h / 2.0, forja_ui_color_estado(tipo));
+    forja_ui_texto(x + (double)e->padding * 0.6 + 2.0, y + 1.0, t, e->texto, e->tam_texto - 3);
+    forja_ui_avanzar(h);
+}
+
+/* Alerta (banner): barra de color a la izquierda y texto. Mismos tipos que la
+ * insignia. */
+void forja_ui_alerta(const char *texto, int64_t tipo) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double x = forja_ui_siguiente_x(forja_ui_ancho_util());
+    double ancho = forja_ui_ancho_util();
+    double h = forja_ui_alto_rect();
+    double y = forja_ui.ly;
+    ForjaUiColor c = forja_ui_color_estado(tipo);
+    ForjaUiColor tenue = {(int)(c.r * 0.25 + e->fondo.r * 0.75), (int)(c.g * 0.25 + e->fondo.g * 0.75),
+                          (int)(c.b * 0.25 + e->fondo.b * 0.75)};
+    forja_ui_redondo(x, y, ancho, h, e->radio, tenue);
+    forja_ui_llenar(x, y + 3.0, 4.0, h - 6.0, c);
+    forja_ui_texto(x + (double)e->padding + 6.0, y + (double)e->padding - 1.0, texto ? texto : "", e->texto, e->tam_texto);
+    forja_ui_avanzar(h);
+}
+
+/* Tarjeta: contenedor con título y borde, de alto fijo (`alto` = 0 → 200). */
+void forja_ui_tarjeta(const char *titulo, int64_t alto) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double x = forja_ui.lx, y = forja_ui.ly;
+    double ancho = forja_ui_ancho_util();
+    int idx = forja_ui.tarjeta_contador++;
+    double h = (double)alto;
+    /* `alto` 0 = auto: el alto del cuadro anterior. El primer cuadro usa una
+     * estimación; a partir del segundo la tarjeta mide lo que su contenido. */
+    if (h <= 0.0) {
+        h = idx < forja_ui.tarjetas_n ? forja_ui.tarjetas_h[idx] : 180.0;
+        if (h < 60.0) h = 60.0;
+    }
+    forja_ui_redondo(x, y, ancho, h, e->radio + 2, e->panel);
+    forja_ui_borde(x, y, ancho, h, e->radio + 2, e->borde);
+    if (titulo && titulo[0]) {
+        forja_ui_texto(x + (double)e->padding, y + (double)e->padding - 2.0, titulo, e->texto, e->tam_texto + 2);
+    }
+    if (forja_ui.pila_n < FORJA_UI_MAX_PILAS) {
+        forja_ui.pila_x[forja_ui.pila_n] = x;
+        forja_ui.pila_y[forja_ui.pila_n] = y;
+        forja_ui.pila_h[forja_ui.pila_n] = h;
+        forja_ui.pila_n++;
+    }
+    forja_ui.lx = x + (double)e->padding;
+    forja_ui.ly = y + (double)e->padding + (double)e->tam_texto + ((titulo && titulo[0]) ? 10.0 : 0.0);
+    forja_ui.en_fila = 0;
+}
+
+void forja_ui_fin_tarjeta(void) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    if (forja_ui.pila_n <= 0) return;
+    double fin = forja_ui.ly + (double)e->padding;
+    int idx = forja_ui.tarjeta_contador - 1;
+    if (idx >= 0 && idx < FORJA_UI_MAX_PILAS) {
+        if (idx >= forja_ui.tarjetas_n) forja_ui.tarjetas_n = idx + 1;
+        forja_ui.tarjetas_h[idx] = fin - forja_ui.pila_y[forja_ui.pila_n - 1];
+    }
+    forja_ui_fin_panel();
+}
+
+/* ¿Hay un desplegable abierto? Lo usa el test para saber que el popup se
+ * dibujó. */
+int64_t forja_ui_desplegable_abierto(void) { return forja_ui.selector_abierto != 0; }
+
+/* Progreso circular (anillo). */
+void forja_ui_progreso_circular(double valor, int64_t tam) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double d = tam > 0 ? (double)tam : 64.0;
+    double x = forja_ui_siguiente_x(forja_ui.en_fila ? d : 0.0);
+    double y = forja_ui.ly;
+    if (valor < 0) valor = 0;
+    if (valor > 1) valor = 1;
+#ifdef _WIN32
+    if (forja_ui.dc) {
+        HDC dc = (HDC)forja_ui.dc;
+        HGDIOBJ br_viejo = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        HPEN fondo = CreatePen(PS_SOLID, 6, forja_ui_rgb(e->campo));
+        HGDIOBJ pen_vieja = SelectObject(dc, fondo);
+        Ellipse(dc, (int)x, (int)y, (int)(x + d), (int)(y + d));
+        SelectObject(dc, pen_vieja);
+        DeleteObject(fondo);
+        if (valor > 0.001) {
+            HPEN frente = CreatePen(PS_SOLID, 6, forja_ui_rgb(e->acento));
+            pen_vieja = SelectObject(dc, frente);
+            int32_t cx = (int32_t)(x + d / 2.0), cy = (int32_t)(y + d / 2.0);
+            double r = d / 2.0;
+            double rad_ini = -3.141592653589793 / 2.0;
+            double rad_fin = rad_ini + 6.283185307179586 * valor;
+            int32_t xi = (int32_t)(cx + r * cos(rad_ini));
+            int32_t yi = (int32_t)(cy + r * sin(rad_ini));
+            int32_t xf = (int32_t)(cx + r * cos(rad_fin));
+            int32_t yf = (int32_t)(cy + r * sin(rad_fin));
+            Arc(dc, (int)x, (int)y, (int)(x + d), (int)(y + d), xi, yi, xf, yf);
+            SelectObject(dc, pen_vieja);
+            DeleteObject(frente);
+        }
+        SelectObject(dc, br_viejo);
+    }
+#endif
+    char pct[32];
+    snprintf(pct, sizeof pct, "%d%%", (int)(valor * 100.0 + 0.5));
+    if (valor > 0.001 && valor < 0.999) {
+        double tw = (double)forja_ui_texto_ancho(pct);
+        forja_ui_texto(x + (d - tw) / 2.0, y + d / 2.0 - (double)e->tam_texto / 2.0, pct, e->texto, e->tam_texto);
+    }
+    forja_ui_avanzar(d);
+}
+
+/* Gráfico de barras: `valores` es un arreglo Forja de números; `maximo` 0 =
+ * el mayor de ellos. */
+void forja_ui_grafico_barras(void *valores, double maximo) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double x = forja_ui_siguiente_x(forja_ui_ancho_util());
+    double ancho = forja_ui_ancho_util();
+    double y = forja_ui.ly;
+    double alto = 110.0;
+    forja_ui_redondo(x, y, ancho, alto, e->radio, e->campo);
+    int64_t n = forja_ui_cantidad(valores);
+    if (maximo <= 0.0) {
+        for (int64_t k = 0; k < n; k++) {
+            double v = forja_ui_numero_celda(valores, k);
+            if (v > maximo) maximo = v;
+        }
+    }
+    if (n > 0 && maximo > 0.0) {
+        double hueco = 6.0;
+        double bw = (ancho - 2.0 * (double)e->padding - hueco * (double)(n - 1)) / (double)n;
+        if (bw < 2.0) bw = 2.0;
+        for (int64_t k = 0; k < n; k++) {
+            double v = forja_ui_numero_celda(valores, k);
+            double h = (v / maximo) * (alto - 2.0 * (double)e->padding);
+            if (h < 0) h = 0;
+            if (h > alto - 2.0 * (double)e->padding) h = alto - 2.0 * (double)e->padding;
+            double bx = x + (double)e->padding + (double)k * (bw + hueco);
+            double by = y + alto - (double)e->padding - h;
+            forja_ui_redondo(bx, by, bw, h, e->radio / 2, e->acento);
+        }
+    }
+    forja_ui_avanzar(alto);
+}
+
+/* Pestañas: fila de solapas; devuelve el índice seleccionado. */
+int64_t forja_ui_pestanas(void *etiquetas, int64_t seleccionada) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = forja_ui_nuevo_id();
+    int64_t n = forja_ui_cantidad(etiquetas);
+    double x = forja_ui.lx;
+    double y = forja_ui.ly;
+    double h = forja_ui_alto_rect();
+    int64_t nuevo = seleccionada;
+    for (int64_t k = 0; k < n; k++) {
+        const char *t = forja_ui_texto_celda(etiquetas, k);
+        double w = (double)forja_ui_texto_ancho(t) + 2.0 * (double)e->padding + 8.0;
+        int hover = forja_ui_hover(x, y, w, h);
+        if (forja_ui.recien_pulsado && hover) forja_ui.activo_widget = id + k;
+        if (forja_ui.recien_soltado && forja_ui.activo_widget == id + k) {
+            if (hover) nuevo = k;
+            forja_ui.activo_widget = 0;
+        }
+        int activa = k == seleccionada;
+        forja_ui_redondo(x, y, w, h, e->radio, activa ? e->acento : (hover ? e->acento_hover : e->campo));
+        forja_ui_texto(x + (double)e->padding + 4.0, y + (double)e->padding - 1.0, t, e->texto, e->tam_texto);
+        x += w + 4.0;
+    }
+    forja_ui.ly += h + (double)e->espacio;
+    return nuevo;
 }
 
 /* ── estilo ─────────────────────────────────────────────────────────────── */

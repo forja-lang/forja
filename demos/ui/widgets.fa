@@ -1,0 +1,131 @@
+// Todos los widgets de la UI inmediata nativa (AOT), con pestañas y temas.
+// Correr:  forja aot demos/ui/widgets.fa widgets.exe  &&  ./widgets.exe
+// Headless: FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=5 FORJA_UI_CAPTURA=captura.bmp
+importar "std/ui"
+importar "std/matematica"
+
+funcion dos_d(v: Decimal) -> Texto {
+    retornar a_texto(redondear_a(v, 2))
+}
+
+funcion main() {
+    variable nombre = "Ana Pérez"
+    variable correo = "ana@forja.dev"
+    variable clave = "secreta"
+    variable notas = "Línea uno\nLínea dos"
+    variable planes = ["Básico", "Pro", "Empresa"]
+    variable plan = 1
+    variable frecuencia = ["Diaria", "Semanal", "Mensual"]
+    variable freq = 0
+    variable tamano = 1
+    variable sabor = 2
+    variable edad = 30.0
+    variable activo = verdadero
+    variable noticias = falso
+    variable cantidad = 3.0
+    variable pestaña = 0
+    variable tema_actual = "oscuro"
+    variable estado = "sin enviar"
+
+    si (!ui.iniciar("Forja UI - Widgets", 900, 1020)) {
+        escribir("no se pudo iniciar la UI")
+        retornar
+    }
+
+    mientras (ui.abierta()) {
+        ui.cuadro()
+
+        ui.titulo_ventana("Catálogo de widgets")
+        ui.etiqueta("cuadro " + a_texto(ui.frames()) +
+            "  ·  último: " + dos_d(ui.latencia_ms()) + " ms" +
+            "  ·  promedio: " + dos_d(ui.latencia_promedio_ms()) + " ms")
+        ui.separador()
+
+        pestaña = ui.pestanas(["Formulario", "Datos", "Estilo"], pestaña)
+
+        si (pestaña == 0) {
+            ui.tarjeta("Alta de usuario", 0)
+            nombre = ui.campo_texto("Nombre", nombre)
+            correo = ui.campo_texto("Correo", correo)
+            clave = ui.contrasena("Contraseña", clave)
+            notas = ui.texto_largo("Notas", notas)
+            plan = ui.selector("Plan", planes, plan)
+            ui.sub_titulo("Frecuencia")
+            freq = ui.grupo_radio(frecuencia, freq)
+            ui.sub_titulo("Tamaño")
+            sabor = ui.grupo_radio(["Chico", "Mediano", "Grande"], sabor)
+            edad = ui.deslizador("Edad", edad, 0.0, 100.0)
+            ui.fila()
+            activo = ui.interruptor("Activo", activo)
+            noticias = ui.casilla("Noticias", noticias)
+            ui.fin_fila()
+            cantidad = ui.numero("Cantidad", cantidad, 1.0, 0.0, 20.0)
+            ui.fin_tarjeta()
+
+            ui.empujar_estilo()
+            ui.tema("verde")
+            si (ui.boton_clic("Guardar")) {
+                estado = "guardado: " + nombre + " <" + correo + "> · plan=" +
+                    a_texto(plan) + " · freq=" + a_texto(freq) + " · cantidad=" + a_texto(cantidad)
+            }
+            ui.quitar_estilo()
+        }
+
+        si (pestaña == 1) {
+            ui.alerta("Información: este cuadro muestra los widgets de datos.", 0)
+            ui.alerta("Éxito: el formulario se guardó.", 1)
+            ui.alerta("Aviso: quedan pocos lugares.", 2)
+            ui.alerta("Error: no se pudo conectar con el servidor.", 3)
+            ui.fila()
+            ui.insignia("nuevo", 0)
+            ui.insignia("ok", 1)
+            ui.insignia("aviso", 2)
+            ui.insignia("error", 3)
+            ui.insignia("neutro", 4)
+            ui.fin_fila()
+            ui.sub_titulo("Gráfico de barras")
+            ui.grafico_barras([3, 7, 5, 9, 6, 8], 0.0)
+            ui.fila()
+            ui.progreso_circular(0.72, 72)
+            ui.espacio(16.0)
+            ui.etiqueta("72% completado")
+            ui.fin_fila()
+            ui.progreso(0.4)
+        }
+
+        si (pestaña == 2) {
+            ui.sub_titulo("Tema")
+            ui.fila()
+            si (ui.boton_clic("Oscuro")) { tema_actual = "oscuro" }
+            si (ui.boton_clic("Claro")) { tema_actual = "claro" }
+            si (ui.boton_clic("Violeta")) { tema_actual = "violeta" }
+            si (ui.boton_clic("Verde")) { tema_actual = "verde" }
+            si (ui.boton_clic("Ámbar")) { tema_actual = "ambar" }
+            ui.fin_fila()
+            ui.tema(tema_actual)
+            ui.etiqueta("Tema actual: " + tema_actual)
+            ui.empujar_estilo()
+            ui.color_estilo(4, 200, 60, 120)
+            ui.color_estilo(5, 230, 90, 150)
+            ui.color_estilo(6, 160, 40, 90)
+            ui.medida(0, 16)
+            ui.medida(1, 14)
+            si (ui.boton_clic("Botón con estilo propio")) { estado = "estilo propio" }
+            ui.quitar_estilo()
+            ui.tarjeta("Tarjeta de ejemplo", 0)
+            ui.etiqueta("Contenido dentro de una tarjeta.")
+            ui.fin_tarjeta()
+        }
+
+        ui.separador()
+        ui.etiqueta("estado: " + estado + "   ·   activo=" + a_texto(activo) +
+            "   ·   noticias=" + a_texto(noticias))
+        ui.fin_cuadro()
+    }
+
+    escribir("cuadros: " + a_texto(ui.frames()))
+    escribir("latencia promedio (ms): " + dos_d(ui.latencia_promedio_ms()))
+    ui.cerrar()
+}
+
+main()
