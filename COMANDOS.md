@@ -208,6 +208,13 @@ si (ui.iniciar("Demo", 900, 600)) {
   `fin_fila` (columnas de al menos `min` px que se reacomodan solas),
   `centrar_columna(ancho)` (columna centrada), `limitar_ancho(px)` y
   `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
+- Imágenes: `imagen(ruta, ancho, alto)` decodifica jpg/png/bmp con GDI+
+  (cacheada por ruta, 32bpp) y la escala bilineal; `ancho` 0 usa la celda o
+  columna y `alto` 0 conserva la proporción. `tarjeta`/`panel` se pueden poner
+  dentro de `fila_celdas`/`fila_responsiva`. `demos/ui/widgets.fa` muestra todo
+  el catálogo en una pantalla y una pestaña de fotos con grilla responsiva y
+  carga progresiva (`FORJA_UI_TAB=1` arranca en Fotos; fotos en
+  `demos/ui/fotos/`).
 - Estilo apilable: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto,
   3 texto suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
   `medida(ranura, valor)` (0 radio, 1 padding, 2 espacio, 3 tamaño de texto),

@@ -324,6 +324,7 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_centrar", "forja_ui_centrar", &[T::Dec], T::Nulo),
     ("_ui_fila_celdas", "forja_ui_fila_celdas", &[T::Int], T::Nulo),
     ("_ui_fila_responsiva", "forja_ui_fila_responsiva", &[T::Dec], T::Nulo),
+    ("_ui_imagen", "forja_ui_imagen", &[T::Texto, T::Dec, T::Dec], T::Bool),
     ("_ws_handshake_aceptar", "forja_ws_handshake_aceptar", &[T::Texto], T::Texto),
     (
         "_ws_frame_codificar",

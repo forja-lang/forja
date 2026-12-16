@@ -44,6 +44,28 @@
 #ifndef FW_SEMIBOLD
 #define FW_SEMIBOLD 600
 #endif
+#define FORJA_UI_MAX_IMAGENES 64
+
+#ifdef _WIN32
+/* GDI+ (API plana) para decodificar jpg/png/bmp a 32bpp una sola vez. */
+typedef struct { uint32_t version; void *callback; int no_bg; int no_codec; } ForjaUiGpEntrada;
+typedef struct { int x, y, w, h; } ForjaUiGpRect;
+typedef struct { unsigned w, h; int stride; int formato; void *scan0; uintptr_t reservado; } ForjaUiGpDatos;
+extern int GdiplusStartup(uintptr_t *token, const ForjaUiGpEntrada *entrada, void *salida);
+extern void GdiplusShutdown(uintptr_t token);
+extern int GdipCreateBitmapFromFile(const wchar_t *ruta, void **bmp);
+extern int GdipGetImageWidth(void *img, unsigned *w);
+extern int GdipGetImageHeight(void *img, unsigned *h);
+extern int GdipBitmapLockBits(void *bmp, const ForjaUiGpRect *r, unsigned flags, int fmt, ForjaUiGpDatos *datos);
+extern int GdipBitmapUnlockBits(void *bmp, ForjaUiGpDatos *datos);
+extern int GdipDisposeImage(void *img);
+#endif
+
+typedef struct {
+    char ruta[260];
+    int ancho, alto;
+    uint32_t *px;          /* BGRA opaco (como el DIB) */
+} ForjaUiImagen;
 
 typedef struct {
     int r, g, b;
@@ -85,7 +107,7 @@ typedef struct {
     char texto[FORJA_UI_MAX_TEXTO];
 } ForjaUiCampo;
 
-typedef enum { OP_LLENAR, OP_REDONDO, OP_BORDE, OP_LINEA, OP_ANILLO, OP_TEXTO } ForjaUiTipoOp;
+typedef enum { OP_LLENAR, OP_REDONDO, OP_BORDE, OP_LINEA, OP_ANILLO, OP_TEXTO, OP_IMAGEN } ForjaUiTipoOp;
 
 typedef struct {
     int32_t tipo;
@@ -143,6 +165,10 @@ typedef struct {
     void *ast_bmp;
     void *ast_bits;
     int ast_w, ast_h;
+    ForjaUiImagen imagenes[FORJA_UI_MAX_IMAGENES];
+    int imagenes_n;
+    int gdiplus_listo;
+    uintptr_t gdiplus_token;
     ForjaUiLista lista;   /* operaciones de este cuadro */
     ForjaUiLista prev;    /* las del cuadro anterior (referencia para diffs) */
     int prev_valido;
@@ -169,7 +195,13 @@ typedef struct {
     double pila_h[FORJA_UI_MAX_PILAS], pila_der[FORJA_UI_MAX_PILAS];
     int pila_cols[FORJA_UI_MAX_PILAS];
     double pila_min[FORJA_UI_MAX_PILAS];
+    int pila_en_fila[FORJA_UI_MAX_PILAS];
+    double pila_fx[FORJA_UI_MAX_PILAS], pila_fy[FORJA_UI_MAX_PILAS];
+    double pila_fa[FORJA_UI_MAX_PILAS];
+    int pila_idx[FORJA_UI_MAX_PILAS];
     int pila_n;
+    int img_xa[8192];
+    int img_tx[8192];
     int64_t id_siguiente;
     int64_t activo_widget;
     int64_t foco_widget;
@@ -179,7 +211,7 @@ typedef struct {
     /* desplegable (`_ui_selector`): se dibuja al final del cuadro, encima del
        resto, y el clic se resuelve en el cuadro siguiente. */
     int64_t selector_abierto;
-    double selector_x, selector_y, selector_alto;
+    double selector_x, selector_y, selector_alto, selector_w;
     int64_t selector_item_h;
     void *selector_opciones;
     int64_t selector_n;
@@ -670,7 +702,7 @@ static int forja_ui_glifo(ForjaUiFuente *f, int cp) {
     if (!forja_ui_scratch(f->cell_w, f->cell_h)) return f->cp_cell['?'];
     HDC dc = (HDC)forja_ui.ast_dc;
     unsigned char *bits = (unsigned char *)forja_ui.ast_bits;
-    memset(bits, 0, (size_t)f->cell_w * (size_t)f->cell_h * 4);
+    memset(bits, 0, (size_t)forja_ui.ast_w * (size_t)forja_ui.ast_h * 4);
     HGDIOBJ v = SelectObject(dc, (HGDIOBJ)f->h);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(255, 255, 255));
@@ -784,6 +816,135 @@ static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1) {
     (void)x0; (void)y0; (void)x1; (void)y1;
 }
 #endif
+
+static ForjaUiImagen *forja_ui_imagen_buscar(const char *ruta) {
+    if (!ruta || !ruta[0]) return NULL;
+    for (int i = 0; i < forja_ui.imagenes_n; i++) {
+        if (strcmp(forja_ui.imagenes[i].ruta, ruta) == 0) return &forja_ui.imagenes[i];
+    }
+    return NULL;
+}
+
+#ifdef _WIN32
+static ForjaUiImagen *forja_ui_imagen_cargar(const char *ruta) {
+    if (!ruta || !ruta[0]) return NULL;
+    ForjaUiImagen *ya = forja_ui_imagen_buscar(ruta);
+    if (ya) return ya;
+    if (forja_ui.imagenes_n >= FORJA_UI_MAX_IMAGENES) return NULL;
+    if (!forja_ui.gdiplus_listo) {
+        ForjaUiGpEntrada in;
+        memset(&in, 0, sizeof in);
+        in.version = 1;
+        uintptr_t tok = 0;
+        if (GdiplusStartup(&tok, &in, NULL) != 0) return NULL;
+        forja_ui.gdiplus_token = tok;
+        forja_ui.gdiplus_listo = 1;
+    }
+    wchar_t wruta[520];
+    if (MultiByteToWideChar(CP_UTF8, 0, ruta, -1, wruta, 520) <= 0) return NULL;
+    void *bmp = NULL;
+    if (GdipCreateBitmapFromFile(wruta, &bmp) != 0 || !bmp) return NULL;
+    unsigned iw = 0, ih = 0;
+    if (GdipGetImageWidth(bmp, &iw) != 0 || GdipGetImageHeight(bmp, &ih) != 0 || iw == 0 || ih == 0) {
+        GdipDisposeImage(bmp);
+        return NULL;
+    }
+    ForjaUiGpRect rect;
+    rect.x = 0;
+    rect.y = 0;
+    rect.w = (int)iw;
+    rect.h = (int)ih;
+    ForjaUiGpDatos datos;
+    memset(&datos, 0, sizeof datos);
+    if (GdipBitmapLockBits(bmp, &rect, 1u /*Read*/, 0x26200A /*32bppARGB*/, &datos) != 0 || !datos.scan0) {
+        GdipDisposeImage(bmp);
+        return NULL;
+    }
+    uint32_t *px = (uint32_t *)malloc((size_t)iw * (size_t)ih * 4u);
+    if (px) {
+        const unsigned char *base = (const unsigned char *)datos.scan0;
+        for (unsigned y = 0; y < ih; y++) {
+            const unsigned char *fila = base + (ptrdiff_t)y * (ptrdiff_t)datos.stride;
+            memcpy(px + (size_t)y * (size_t)iw, fila, (size_t)iw * 4u);
+        }
+    }
+    GdipBitmapUnlockBits(bmp, &datos);
+    GdipDisposeImage(bmp);
+    if (!px) return NULL;
+    ForjaUiImagen *im = &forja_ui.imagenes[forja_ui.imagenes_n++];
+    memset(im, 0, sizeof *im);
+    snprintf(im->ruta, sizeof im->ruta, "%s", ruta);
+    im->ancho = (int)iw;
+    im->alto = (int)ih;
+    im->px = px;
+    return im;
+}
+#else
+static ForjaUiImagen *forja_ui_imagen_cargar(const char *ruta) {
+    (void)ruta;
+    return NULL;
+}
+#endif
+
+/* Escalado bilineal de la imagen al rect (x,y,w,h), recortado al clip. */
+static void forja_ui_imagen_r(double x, double y, double w, double h, const char *ruta) {
+    if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
+    ForjaUiImagen *im = forja_ui_imagen_buscar(ruta);
+    if (!im || !im->px || im->ancho <= 0 || im->alto <= 0) return;
+    int x0 = (int)floor(x), y0 = (int)floor(y);
+    int x1 = (int)ceil(x + w), y1 = (int)ceil(y + h);
+    if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
+    if (y0 < forja_ui.clip_y0) y0 = forja_ui.clip_y0;
+    if (x1 > forja_ui.clip_x1) x1 = forja_ui.clip_x1;
+    if (y1 > forja_ui.clip_y1) y1 = forja_ui.clip_y1;
+    if (x0 >= x1 || y0 >= y1) return;
+    int ancho_span = x1 - x0;
+    if (ancho_span > 8192) { x1 = x0 + 8192; ancho_span = 8192; }
+    int iw = im->ancho, ih = im->alto;
+    double sx = (double)iw / w, sy = (double)ih / h;
+    for (int i = 0; i < ancho_span; i++) {
+        double fx = ((double)(x0 + i) + 0.5 - x) * sx - 0.5;
+        if (fx < 0.0) fx = 0.0;
+        if (fx > (double)(iw - 1)) fx = (double)(iw - 1);
+        int xa = (int)fx;
+        forja_ui.img_xa[i] = xa;
+        forja_ui.img_tx[i] = (int)((fx - (double)xa) * 256.0 + 0.5);
+    }
+    uint32_t *bits = forja_ui_bits();
+    for (int py = y0; py < y1; py++) {
+        double fy = ((double)py + 0.5 - y) * sy - 0.5;
+        if (fy < 0.0) fy = 0.0;
+        if (fy > (double)(ih - 1)) fy = (double)(ih - 1);
+        int ya = (int)fy;
+        int yb = ya + 1 < ih ? ya + 1 : ya;
+        int ty = (int)((fy - (double)ya) * 256.0 + 0.5);
+        int ty0 = 256 - ty;
+        const uint32_t *f0 = im->px + (size_t)ya * (size_t)iw;
+        const uint32_t *f1 = im->px + (size_t)yb * (size_t)iw;
+        uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho + x0;
+        for (int i = 0; i < ancho_span; i++, dst++) {
+            int xa = forja_ui.img_xa[i];
+            int xb = xa + 1 < iw ? xa + 1 : xa;
+            int tx = forja_ui.img_tx[i];
+            int tx0 = 256 - tx;
+            uint32_t p00 = f0[xa], p10 = f0[xb], p01 = f1[xa], p11 = f1[xb];
+            unsigned r00 = (p00 >> 16) & 255u, g00 = (p00 >> 8) & 255u, b00 = p00 & 255u;
+            unsigned r10 = (p10 >> 16) & 255u, g10 = (p10 >> 8) & 255u, b10 = p10 & 255u;
+            unsigned r01 = (p01 >> 16) & 255u, g01 = (p01 >> 8) & 255u, b01 = p01 & 255u;
+            unsigned r11 = (p11 >> 16) & 255u, g11 = (p11 >> 8) & 255u, b11 = p11 & 255u;
+            unsigned r0 = r00 * (unsigned)tx0 + r10 * (unsigned)tx;
+            unsigned g0 = g00 * (unsigned)tx0 + g10 * (unsigned)tx;
+            unsigned b0 = b00 * (unsigned)tx0 + b10 * (unsigned)tx;
+            unsigned r1 = r01 * (unsigned)tx0 + r11 * (unsigned)tx;
+            unsigned g1 = g01 * (unsigned)tx0 + g11 * (unsigned)tx;
+            unsigned b1 = b01 * (unsigned)tx0 + b11 * (unsigned)tx;
+            unsigned r = (r0 * (unsigned)ty0 + r1 * (unsigned)ty) >> 16;
+            unsigned g = (g0 * (unsigned)ty0 + g1 * (unsigned)ty) >> 16;
+            unsigned b = (b0 * (unsigned)ty0 + b1 * (unsigned)ty) >> 16;
+            *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+}
 
 static double forja_ui_texto_ancho(const char *s, int64_t tam) {
     return forja_ui_texto_ancho_peso(s, tam, FW_NORMAL);
@@ -954,6 +1115,10 @@ static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
             forja_ui_texto_raster(op->x, op->y, op->w, op->h,
                                   op->txt_len > 0 ? l->pool + op->txt_off : "",
                                   op->ancho, op->c, op->tam, op->alineacion, op->peso);
+            break;
+        case OP_IMAGEN:
+            forja_ui_imagen_r(op->x, op->y, op->w, op->h,
+                              op->txt_len > 0 ? l->pool + op->txt_off : "");
             break;
     }
 }
@@ -1358,6 +1523,17 @@ void forja_ui_cerrar(void) {
     forja_ui.ast_bmp = NULL;
     forja_ui.ast_bits = NULL;
 #endif
+    for (int i = 0; i < forja_ui.imagenes_n; i++) {
+        free(forja_ui.imagenes[i].px);
+        forja_ui.imagenes[i].px = NULL;
+    }
+    forja_ui.imagenes_n = 0;
+#ifdef _WIN32
+    if (forja_ui.gdiplus_listo) {
+        GdiplusShutdown(forja_ui.gdiplus_token);
+        forja_ui.gdiplus_listo = 0;
+    }
+#endif
     free(forja_ui.lista.ops);
     free(forja_ui.lista.pool);
     free(forja_ui.prev.ops);
@@ -1382,7 +1558,7 @@ static void forja_ui_resolver_desplegable(void) {
     if (!forja_ui.selector_abierto || !forja_ui.recien_pulsado) return;
     double alto_total = (double)forja_ui.selector_alto;
     double x = forja_ui.selector_x, y = forja_ui.selector_y;
-    if (forja_ui.mx >= x && forja_ui.mx < x + forja_ui_ancho_region()
+    if (forja_ui.mx >= x && forja_ui.mx < x + forja_ui.selector_w
         && forja_ui.my >= y && forja_ui.my < y + alto_total && forja_ui.selector_item_h > 0) {
         int64_t k = (int64_t)((forja_ui.my - y) / (double)forja_ui.selector_item_h);
         if (k >= 0 && k < forja_ui.selector_n) {
@@ -1434,6 +1610,42 @@ void forja_ui_centrar(double ancho) {
     if (ancho > max) ancho = max;
     forja_ui.lx = (double)e->padding + (max - ancho) / 2.0;
     forja_ui.borde_der = forja_ui.lx + ancho;
+}
+
+/* Dibuja una imagen (jpg/png/bmp) escalada. `ancho` 0 = ancho de la celda o
+ * columna; `alto` 0 = proporcional al ancho. Devuelve falso si no se pudo
+ * decodificar (no consume layout). */
+int64_t forja_ui_imagen(const char *ruta, double ancho, double alto) {
+    const char *t = ruta ? ruta : "";
+    ForjaUiImagen *im = forja_ui_imagen_cargar(t);
+    if (!im) return 0;
+    double w;
+    double x;
+    if (ancho > 0.0) {
+        w = ancho;
+        x = forja_ui_natural_x(w);
+    } else {
+        x = forja_ui_ancha_x(&w);
+    }
+    double h = alto > 0.0 ? alto : (w * (double)im->alto / (double)im->ancho);
+    if (h < 1.0) h = 1.0;
+    int len = (int)strlen(t);
+    ForjaUiOp *op = forja_ui_op(OP_IMAGEN);
+    if (op) {
+        int off = forja_ui_guardar_texto(t, len);
+        if (off < 0) {
+            forja_ui.lista.n--;
+        } else {
+            op->x = x;
+            op->y = forja_ui.ly;
+            op->w = w;
+            op->h = h;
+            op->txt_off = off;
+            op->txt_len = len;
+        }
+    }
+    forja_ui_avanzar(h);
+    return 1;
 }
 
 static void forja_ui_capturar(const char *ruta) {
@@ -1496,7 +1708,7 @@ static void forja_ui_dibujar_desplegable(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
     double x = forja_ui.selector_x, y = forja_ui.selector_y;
     int64_t ih = forja_ui.selector_item_h;
-    double w = forja_ui_ancho_region();
+    double w = forja_ui.selector_w;
     double alto = (double)(ih * forja_ui.selector_n) + 8.0;
     forja_ui_redondo(x, y + 2.0, w, alto, e->radio, e->campo);
     forja_ui_borde(x, y + 2.0, w, alto, e->radio, e->acento);
@@ -1678,6 +1890,7 @@ int64_t forja_ui_selector(const char *etiqueta, void *opciones, int64_t indice) 
             forja_ui.selector_n = n;
             forja_ui.selector_x = x;
             forja_ui.selector_y = y + h;
+            forja_ui.selector_w = ancho;
             forja_ui.selector_item_h = (int64_t)h;
             forja_ui.selector_alto = (double)h * (double)n;
         }
@@ -1944,41 +2157,95 @@ void forja_ui_separador(void) {
     forja_ui_avanzar(1);
 }
 
-void forja_ui_panel(void) {
+static void forja_ui_pila_empujar(int idx) {
+    if (forja_ui.pila_n >= FORJA_UI_MAX_PILAS) return;
+    int n = forja_ui.pila_n++;
+    forja_ui.pila_x[n] = forja_ui.lx;
+    forja_ui.pila_y[n] = forja_ui.ly;
+    forja_ui.pila_h[n] = 0.0;
+    forja_ui.pila_der[n] = forja_ui.borde_der;
+    forja_ui.pila_cols[n] = (int)forja_ui.fila_columnas;
+    forja_ui.pila_min[n] = forja_ui.fila_min;
+    forja_ui.pila_en_fila[n] = forja_ui.en_fila;
+    forja_ui.pila_fx[n] = forja_ui.fila_x;
+    forja_ui.pila_fy[n] = forja_ui.fila_y;
+    forja_ui.pila_fa[n] = forja_ui.fila_alto;
+    forja_ui.pila_idx[n] = idx;
+}
+
+/* Abre un contenedor (panel/tarjeta) que ya dibujo su fondo en (x,y,ancho). */
+static void forja_ui_caja_abrir(double x, double y, double ancho, double cabecera, int idx) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    double x = forja_ui.lx;
-    double y = forja_ui.ly;
-    double ancho = forja_ui_ancho_region();
-    double alto = 200.0;
-    forja_ui_redondo(x, y, ancho, alto, e->radio + 2, e->panel);
-    forja_ui_borde(x, y, ancho, alto, e->radio + 2, e->borde);
-    if (forja_ui.pila_n < FORJA_UI_MAX_PILAS) {
-        forja_ui.pila_x[forja_ui.pila_n] = x;
-        forja_ui.pila_y[forja_ui.pila_n] = y;
-        forja_ui.pila_h[forja_ui.pila_n] = alto;
-        forja_ui.pila_der[forja_ui.pila_n] = forja_ui.borde_der;
-        forja_ui.pila_cols[forja_ui.pila_n] = (int)forja_ui.fila_columnas;
-        forja_ui.pila_min[forja_ui.pila_n] = forja_ui.fila_min;
-        forja_ui.pila_n++;
-    }
+    forja_ui_pila_empujar(idx);
     forja_ui.lx = x + (double)e->padding;
     forja_ui.borde_der = x + ancho - (double)e->padding;
-    forja_ui.ly = y + (double)e->padding;
+    forja_ui.ly = y + (double)e->padding + cabecera;
     forja_ui.en_fila = 0;
     forja_ui.fila_columnas = 0;
     forja_ui.fila_min = 0.0;
 }
 
+static void forja_ui_caja_cerrar(double alto_caja) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    if (forja_ui.pila_n <= 0) return;
+    int n = forja_ui.pila_n - 1;
+    forja_ui.pila_n--;
+    int idx = forja_ui.pila_idx[n];
+    if (idx >= 0 && idx < FORJA_UI_MAX_PILAS) {
+        if (idx >= forja_ui.tarjetas_n) forja_ui.tarjetas_n = idx + 1;
+        forja_ui.tarjetas_h[idx] = alto_caja;
+    }
+    forja_ui.lx = forja_ui.pila_x[n];
+    forja_ui.borde_der = forja_ui.pila_der[n];
+    forja_ui.fila_columnas = forja_ui.pila_cols[n];
+    forja_ui.fila_min = forja_ui.pila_min[n];
+    forja_ui.en_fila = forja_ui.pila_en_fila[n];
+    forja_ui.fila_x = forja_ui.pila_fx[n];
+    forja_ui.fila_y = forja_ui.pila_fy[n];
+    if (forja_ui.en_fila > 0) {
+        double fa = forja_ui.pila_fa[n];
+        forja_ui.fila_alto = alto_caja > fa ? alto_caja : fa;
+        forja_ui.ly = forja_ui.pila_y[n];
+    } else {
+        forja_ui.fila_alto = forja_ui.pila_fa[n];
+        forja_ui.ly = forja_ui.pila_y[n] + alto_caja + (double)e->espacio;
+    }
+}
+
+/* Coloca un contenedor: en una fila de celdas toma la celda actual; si no, la
+ * columna completa. Devuelve x, y y ancho por los punteros. */
+static void forja_ui_caja_rect(double *x, double *y, double *ancho) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    if (forja_ui_en_celdas()) {
+        forja_ui_preparar_celda();
+        *x = forja_ui.fila_x;
+        *y = forja_ui.ly;
+        *ancho = forja_ui.celda_w;
+        forja_ui.fila_x += *ancho + (double)e->espacio;
+    } else {
+        *x = forja_ui.lx;
+        *y = forja_ui.ly;
+        *ancho = forja_ui_ancho_region();
+    }
+}
+
+void forja_ui_panel(void) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int idx = forja_ui.tarjeta_contador++;
+    double x, y, ancho;
+    forja_ui_caja_rect(&x, &y, &ancho);
+    double alto = idx < forja_ui.tarjetas_n ? forja_ui.tarjetas_h[idx] : 140.0;
+    if (alto < 40.0) alto = 40.0;
+    forja_ui_redondo(x, y, ancho, alto, e->radio + 2, e->panel);
+    forja_ui_borde(x, y, ancho, alto, e->radio + 2, e->borde);
+    forja_ui_caja_abrir(x, y, ancho, 0.0, idx);
+}
+
 void forja_ui_fin_panel(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    if (forja_ui.pila_n > 0) {
-        forja_ui.pila_n--;
-        forja_ui.lx = forja_ui.pila_x[forja_ui.pila_n];
-        forja_ui.ly = forja_ui.pila_y[forja_ui.pila_n] + forja_ui.pila_h[forja_ui.pila_n] + (double)e->espacio;
-        forja_ui.borde_der = forja_ui.pila_der[forja_ui.pila_n];
-        forja_ui.fila_columnas = forja_ui.pila_cols[forja_ui.pila_n];
-        forja_ui.fila_min = forja_ui.pila_min[forja_ui.pila_n];
-    }
+    if (forja_ui.pila_n <= 0) return;
+    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[forja_ui.pila_n - 1];
+    forja_ui_caja_cerrar(alto);
 }
 
 static void forja_ui_abrir_fila(int64_t cols, double min) {
@@ -1989,6 +2256,11 @@ static void forja_ui_abrir_fila(int64_t cols, double min) {
         forja_ui.pila_der[forja_ui.pila_n] = forja_ui.borde_der;
         forja_ui.pila_cols[forja_ui.pila_n] = (int)forja_ui.fila_columnas;
         forja_ui.pila_min[forja_ui.pila_n] = forja_ui.fila_min;
+        forja_ui.pila_en_fila[forja_ui.pila_n] = forja_ui.en_fila;
+        forja_ui.pila_fx[forja_ui.pila_n] = forja_ui.fila_x;
+        forja_ui.pila_fy[forja_ui.pila_n] = forja_ui.fila_y;
+        forja_ui.pila_fa[forja_ui.pila_n] = forja_ui.fila_alto;
+        forja_ui.pila_idx[forja_ui.pila_n] = -1;
         forja_ui.pila_n++;
     }
     forja_ui.en_fila++;
@@ -2064,9 +2336,9 @@ void forja_ui_alerta(const char *texto, int64_t tipo) {
 
 void forja_ui_tarjeta(const char *titulo, int64_t alto) {
     ForjaUiEstilo *e = forja_ui_estilo();
-    double x = forja_ui.lx, y = forja_ui.ly;
-    double ancho = forja_ui_ancho_region();
     int idx = forja_ui.tarjeta_contador++;
+    double x, y, ancho;
+    forja_ui_caja_rect(&x, &y, &ancho);
     double h = (double)alto;
     if (h <= 0.0) {
         h = idx < forja_ui.tarjetas_n ? forja_ui.tarjetas_h[idx] : 180.0;
@@ -2081,33 +2353,14 @@ void forja_ui_tarjeta(const char *titulo, int64_t alto) {
                             (double)tam + 8.0, titulo, e->texto, tam, 0, FW_SEMIBOLD);
         cabecera = (double)tam + 12.0;
     }
-    if (forja_ui.pila_n < FORJA_UI_MAX_PILAS) {
-        forja_ui.pila_x[forja_ui.pila_n] = x;
-        forja_ui.pila_y[forja_ui.pila_n] = y;
-        forja_ui.pila_h[forja_ui.pila_n] = h;
-        forja_ui.pila_der[forja_ui.pila_n] = forja_ui.borde_der;
-        forja_ui.pila_cols[forja_ui.pila_n] = (int)forja_ui.fila_columnas;
-        forja_ui.pila_min[forja_ui.pila_n] = forja_ui.fila_min;
-        forja_ui.pila_n++;
-    }
-    forja_ui.lx = x + (double)e->padding;
-    forja_ui.borde_der = x + ancho - (double)e->padding;
-    forja_ui.ly = y + (double)e->padding + cabecera;
-    forja_ui.en_fila = 0;
-    forja_ui.fila_columnas = 0;
-    forja_ui.fila_min = 0.0;
+    forja_ui_caja_abrir(x, y, ancho, cabecera, idx);
 }
 
 void forja_ui_fin_tarjeta(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
     if (forja_ui.pila_n <= 0) return;
-    double fin = forja_ui.ly + (double)e->padding;
-    int idx = forja_ui.tarjeta_contador - 1;
-    if (idx >= 0 && idx < FORJA_UI_MAX_PILAS) {
-        if (idx >= forja_ui.tarjetas_n) forja_ui.tarjetas_n = idx + 1;
-        forja_ui.tarjetas_h[idx] = fin - forja_ui.pila_y[forja_ui.pila_n - 1];
-    }
-    forja_ui_fin_panel();
+    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[forja_ui.pila_n - 1];
+    forja_ui_caja_cerrar(alto);
 }
 
 int64_t forja_ui_desplegable_abierto(void) { return forja_ui.selector_abierto != 0; }

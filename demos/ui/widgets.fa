@@ -1,16 +1,47 @@
-// Todos los widgets de la UI inmediata nativa (AOT), con pestañas, temas,
-// grilla responsiva y columna centrada.
+// Todos los widgets de la UI inmediata nativa (AOT) en una sola pantalla,
+// con una pestaña de carga progresiva de fotografías en grilla responsiva.
 //
 //   forja aot demos/ui/widgets.fa widgets.exe  &&  .\widgets.exe
-//   .\ui.ps1                                   (captura sin ventana)
+//   FORJA_UI_TAB=1 widgets.exe        (arranca en la pestaña de fotos)
+//
+// Las fotos salen de `demos/ui/fotos/` (o de `fotos/` si se corre desde ahí):
+// cualquier .jpg/.jpeg/.png/.bmp que se deje en esa carpeta aparece en la
+// grilla; la cabecera muestra los ms del cuadro (decodificación incluida).
 importar "std/ui"
 importar "std/matematica"
+importar "std/archivo"
+importar "std/resultado"
+importar "std/env"
 
 funcion dos_d(v: Decimal) -> Texto {
     retornar a_texto(redondear_a(v, 2))
 }
 
+funcion es_imagen(nombre: Texto) -> Booleano {
+    variable l = a_minusculas(nombre)
+    retornar termina_con(l, ".jpg") || termina_con(l, ".jpeg") ||
+        termina_con(l, ".png") || termina_con(l, ".bmp")
+}
+
+funcion lista_de_fotos() -> Arreglo<Texto> {
+    variable carpeta = "fotos"
+    si (!archivo.es_directorio(carpeta)) { carpeta = "demos/ui/fotos" }
+    variable rutas: Arreglo<Texto> = []
+    si (!archivo.es_directorio(carpeta)) { retornar rutas }
+    variable res = archivo.listar_directorio(carpeta)
+    si (resultado.es_error(res)) { retornar rutas }
+    variable nombres: Arreglo<Texto> = resultado.desenvolver_o(res, [])
+    variable i = 0
+    mientras (i < longitud(nombres)) {
+        variable n = nombres[i]
+        si (es_imagen(n)) { rutas.empujar(carpeta + "/" + n) }
+        i = i + 1
+    }
+    retornar rutas
+}
+
 funcion main() {
+    // Estado de los widgets del formulario.
     variable nombre = "Ana Pérez"
     variable correo = "ana@forja.dev"
     variable clave = "secreta"
@@ -24,18 +55,27 @@ funcion main() {
     variable activo = verdadero
     variable noticias = falso
     variable cantidad = 3.0
-    variable pestaña = 0
     variable tema_actual = "oscuro"
     variable estado = "sin enviar"
+    variable tab = env.obtener_entero("FORJA_UI_TAB", 0)
 
-    si (!ui.iniciar("Forja UI - Widgets", 920, 960)) {
+    // Estado de la pestaña de fotos.
+    variable fotos = lista_de_fotos()
+    variable total = longitud(fotos)
+    variable cargadas = 0
+    variable espera = 0
+    variable repetir_carga = verdadero
+    variable ultima = ""
+    variable k = 0
+
+    si (!ui.iniciar("Forja UI - Widgets y Fotos", 1240, 1020)) {
         escribir("no se pudo iniciar la UI")
         retornar
     }
 
     mientras (ui.abierta()) {
         ui.cuadro()
-        ui.centrar_columna(760.0)
+        ui.centrar_columna(1180.0)
 
         ui.titulo_ventana("Catálogo de widgets")
         ui.etiqueta("cuadro " + a_texto(ui.frames()) +
@@ -44,50 +84,18 @@ funcion main() {
             "  ·  ventana " + a_texto(ui.ancho()) + "x" + a_texto(ui.alto()))
         ui.separador()
 
-        pestaña = ui.pestanas(["Formulario", "Datos", "Estilo"], pestaña)
+        tab = ui.pestanas(["Todos los widgets", "Fotos"], tab)
 
-        si (pestaña == 0) {
-            ui.tarjeta("Alta de usuario", 0)
-            // Grilla responsiva: 2 columnas si entran (>= 300 px cada una),
-            // 1 si la ventana es angosta.
-            ui.fila_responsiva(300.0)
-            nombre = ui.campo_texto("Nombre", nombre)
-            correo = ui.campo_texto("Correo", correo)
-            clave = ui.contrasena("Contraseña", clave)
-            plan = ui.selector("Plan", planes, plan)
-            ui.fin_fila()
+        si (tab == 0) {
+            // Todo en una pantalla: tres columnas de tarjetas.
+            ui.fila_celdas(3)
 
-            ui.fila_responsiva(300.0)
-            notas = ui.texto_largo("Notas", notas)
-            edad = ui.deslizador("Edad", edad, 0.0, 100.0)
-            ui.fin_fila()
-
-            ui.sub_titulo("Frecuencia")
+            ui.tarjeta("Controles", 0)
             ui.fila()
-            freq = ui.grupo_radio(frecuencia, freq)
-            ui.fin_fila()
-
-            ui.sub_titulo("Tamaño")
-            ui.fila()
-            tamano = ui.grupo_radio(["Chico", "Mediano", "Grande"], tamano)
-            ui.fin_fila()
-
-            ui.fila()
-            activo = ui.interruptor("Activo", activo)
-            noticias = ui.casilla("Noticias", noticias)
-            ui.espacio(20.0)
-            cantidad = ui.numero("Cantidad", cantidad, 1.0, 0.0, 20.0)
-            ui.fin_fila()
-            ui.fin_tarjeta()
-
-            ui.fila()
-            ui.empujar_estilo()
-            ui.tema("verde")
             si (ui.boton_clic("Guardar")) {
                 estado = "guardado: " + nombre + " <" + correo + "> · plan=" +
-                    a_texto(plan) + " · freq=" + a_texto(freq) + " · cant=" + a_texto(cantidad)
+                    a_texto(plan) + " · cant=" + a_texto(cantidad)
             }
-            ui.quitar_estilo()
             si (ui.boton_clic("Enviar")) { estado = "enviado" }
             si (ui.boton_clic("Limpiar")) {
                 nombre = ""
@@ -95,13 +103,6 @@ funcion main() {
                 estado = "limpio"
             }
             ui.fin_fila()
-        }
-
-        si (pestaña == 1) {
-            ui.alerta("Información: este cuadro muestra los widgets de datos.", 0)
-            ui.alerta("Éxito: el formulario se guardó.", 1)
-            ui.alerta("Aviso: quedan pocos lugares.", 2)
-            ui.alerta("Error: no se pudo conectar con el servidor.", 3)
             ui.fila()
             ui.insignia("nuevo", 0)
             ui.insignia("ok", 1)
@@ -109,21 +110,28 @@ funcion main() {
             ui.insignia("error", 3)
             ui.insignia("neutro", 4)
             ui.fin_fila()
-            ui.sub_titulo("Gráfico de barras")
-            ui.grafico_barras([3, 7, 5, 9, 6, 8], 0.0)
             ui.fila()
-            ui.progreso_circular(0.72, 76)
-            ui.espacio(16.0)
-            ui.progreso_circular(0.45, 76)
-            ui.espacio(16.0)
-            ui.etiqueta("anillos de progreso")
+            activo = ui.interruptor("Activo", activo)
+            noticias = ui.casilla("Noticias", noticias)
             ui.fin_fila()
-            ui.progreso(0.4)
-            ui.etiqueta("barra de progreso")
-        }
+            ui.sub_titulo("Frecuencia")
+            ui.fila()
+            freq = ui.grupo_radio(frecuencia, freq)
+            ui.fin_fila()
+            ui.sub_titulo("Tamaño")
+            ui.fila()
+            tamano = ui.grupo_radio(["Chico", "Mediano", "Grande"], tamano)
+            ui.fin_fila()
+            plan = ui.selector("Plan", planes, plan)
+            cantidad = ui.numero("Cantidad", cantidad, 1.0, 0.0, 20.0)
+            ui.fin_tarjeta()
 
-        si (pestaña == 2) {
-            ui.sub_titulo("Tema")
+            ui.tarjeta("Entrada", 0)
+            nombre = ui.campo_texto("Nombre", nombre)
+            correo = ui.campo_texto("Correo", correo)
+            clave = ui.contrasena("Contraseña", clave)
+            notas = ui.texto_largo("Notas", notas)
+            edad = ui.deslizador("Edad", edad, 0.0, 100.0)
             ui.fila()
             si (ui.boton_clic("Oscuro")) { tema_actual = "oscuro" }
             si (ui.boton_clic("Claro")) { tema_actual = "claro" }
@@ -133,23 +141,61 @@ funcion main() {
             ui.fin_fila()
             ui.tema(tema_actual)
             ui.etiqueta("Tema actual: " + tema_actual)
-            ui.empujar_estilo()
-            ui.color_estilo(4, 200, 60, 120)
-            ui.color_estilo(5, 230, 90, 150)
-            ui.color_estilo(6, 160, 40, 90)
-            ui.medida(0, 16)
-            ui.medida(1, 14)
-            si (ui.boton_clic("Botón con estilo propio")) { estado = "estilo propio" }
-            ui.quitar_estilo()
-            ui.tarjeta("Tarjeta de ejemplo", 0)
-            ui.etiqueta("Contenido dentro de una tarjeta con alto automático.")
-            ui.insignia("tarjeta", 4)
             ui.fin_tarjeta()
+
+            ui.tarjeta("Datos y avisos", 0)
+            ui.alerta("Información: los datos se guardan al enviar.", 0)
+            ui.alerta("Éxito: el formulario se guardó.", 1)
+            ui.alerta("Aviso: quedan pocos lugares.", 2)
+            ui.alerta("Error: no se pudo conectar con el servidor.", 3)
+            ui.progreso(edad / 100.0)
+            ui.fila()
+            ui.progreso_circular(0.72, 76.0)
+            ui.espacio(16.0)
+            ui.progreso_circular(0.45, 76.0)
+            ui.espacio(16.0)
+            ui.etiqueta("progreso circular")
+            ui.fin_fila()
+            ui.sub_titulo("Gráfico de barras")
+            ui.grafico_barras([3, 7, 5, 9, 6, 8], 0.0)
+            ui.fin_tarjeta()
+
+            ui.fin_fila()
+
+            ui.etiqueta("estado: " + estado + "   ·   activo=" + a_texto(activo) +
+                "   ·   noticias=" + a_texto(noticias) + "   ·   clave=" + clave)
+        } sino {
+            // Pestaña de fotos: carga progresiva en una grilla responsiva.
+            ui.fila()
+            si (ui.boton_clic("Reiniciar")) { cargadas = 0; espera = 0 }
+            si (ui.boton_clic("Cargar todas")) { cargadas = total; espera = 0 }
+            repetir_carga = ui.casilla("Repetir la carga", repetir_carga)
+            ui.fin_fila()
+            ui.etiqueta("fotos en pantalla: " + a_texto(cargadas) + "/" + a_texto(total) +
+                "  ·  última cargada: " + ultima +
+                "  ·  FORJA_UI_TAB=1 para arrancar acá")
+            si (total == 0) {
+                ui.alerta("No hay imágenes en demos/ui/fotos/. Copiá .jpg/.png/.bmp ahí.", 2)
+            } sino {
+                ui.fila_responsiva(260.0)
+                k = 0
+                mientras (k < total) {
+                    si (k < cargadas) { ui.imagen(fotos[k], 0.0, 0.0) }
+                    k = k + 1
+                }
+                ui.fin_fila()
+            }
+            si (cargadas < total) {
+                ultima = fotos[cargadas]
+                cargadas = cargadas + 1
+            } sino {
+                si (repetir_carga) {
+                    espera = espera + 1
+                    si (espera > 40) { cargadas = 0; espera = 0 }
+                }
+            }
         }
 
-        ui.separador()
-        ui.etiqueta("estado: " + estado + "   ·   activo=" + a_texto(activo) +
-            "   ·   noticias=" + a_texto(noticias))
         ui.fin_cuadro()
     }
 

@@ -405,6 +405,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_centrar", "void (double)"),
     ("forja_ui_fila_celdas", "void (i64)"),
     ("forja_ui_fila_responsiva", "void (double)"),
+    ("forja_ui_imagen", "i64 (ptr, double, double)"),
     ("forja_proceso_pid_actual", "i64 ()"),
     ("forja_proceso_esta_ejecutando", "i64 (i64)"),
     ("forja_indice_a_texto_dinamico", "ptr (ptr, i64)"),
