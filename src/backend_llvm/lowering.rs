@@ -401,6 +401,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_grafico_barras", "void (ptr, double)"),
     ("forja_ui_pestanas", "i64 (ptr, i64)"),
     ("forja_ui_desplegable_abierto", "i64 ()"),
+    ("forja_ui_limitar_ancho", "void (double)"),
     ("forja_proceso_pid_actual", "i64 ()"),
     ("forja_proceso_esta_ejecutando", "i64 (i64)"),
     ("forja_indice_a_texto_dinamico", "ptr (ptr, i64)"),

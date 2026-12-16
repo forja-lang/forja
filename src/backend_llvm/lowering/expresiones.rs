@@ -320,6 +320,7 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_grafico_barras", "forja_ui_grafico_barras", &[T::Arreglo, T::Dec], T::Nulo),
     ("_ui_pestanas", "forja_ui_pestanas", &[T::Arreglo, T::Int], T::Int),
     ("_ui_desplegable_abierto", "forja_ui_desplegable_abierto", &[], T::Bool),
+    ("_ui_limitar_ancho", "forja_ui_limitar_ancho", &[T::Dec], T::Nulo),
     ("_ws_handshake_aceptar", "forja_ws_handshake_aceptar", &[T::Texto], T::Texto),
     (
         "_ws_frame_codificar",
