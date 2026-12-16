@@ -100,6 +100,28 @@ es la UI inmediata nativa **`std/ui`** (`library/std/ui.fa` +
   (`std/ui`, `forja aot`, modo headless, capturas en `demos/ui/`), actualizadas
   las tablas de submódulos, perfiles y claves de `forja.yaml`.
 
+#### Peso: antes (Xilem/Masonry) vs ahora (`std/ui` AOT)
+
+Medido en la máquina de desarrollo con los ejecutables de la GUI anterior que
+quedaron en `scratch/gui/` (builds de noviembre) frente a los actuales:
+
+| | Antes (Xilem/Masonry) | Ahora (`std/ui`, AOT) | Cambio |
+|---|---|---|---|
+| App GUI mínima (hola + botón) | `hola_gui.exe`: 24,801,864 B (23.65 MiB) | `mini_ui.exe`: 100,352 B (98 KiB) | **−24,701,512 B (−99.60 %) · 247× menor** |
+| App GUI completa (catálogo de widgets) | `contador_gui.exe`: 24,802,452 B | `widgets.exe`: 197,632 B (193 KiB) | **−24,604,820 B (−99.20 %) · 125× menor** |
+| Runtime gráfico | `forja-rt-gui-release.exe`: 24,801,280 B · `forja-rt-gui-thin.exe`: 24,802,304 B | incluido en el binario AOT (C + LLVM del programa) | — |
+| Runtime VM (`forja-rt.exe`) | 24.80 MB (runtime con GUI) | 6,180,864 B (5.89 MiB, sólo FBC) | −18.6 MB (−75 %) · 4.0× menor |
+| Compilador `forja.exe` (release) | — | 10,755,072 B (10.26 MiB) | — |
+| Dependencias (`Cargo.lock`) | 637 paquetes · 157,081 B | 263 paquetes · 59,925 B | **−374 paquetes (−58.7 %) · −97,156 B (−61.9 %)** |
+| Paquetes del stack gráfico | ~30 (xilem, masonry, wgpu, vello, parley, winit, naga, swash, skrifa, tiny-skia, fontique…) | 0 | — |
+| Compilar una app con UI | ~10–15 min en frío con Cargo (3m37s sólo el runtime GPU con ThinLTO; 8m14s con LTO fat) | `forja aot`: ~3.0 s mínima / ~4.1 s el catálogo | **~100–200× más rápido** |
+
+La app AOT incluye el runtime C de `std/ui` + `runtime.c` compilados por LLVM;
+no requiere Cargo, Rust, Xilem ni GPU. El `forja.exe` del compilador no cambia
+de orden (la feature `gui` era opcional y no se enlazaba por defecto): la caída
+grande es en cada app distribuida y en el runtime gráfico, que pasó de ~24.8 MB
+a ~0.10–0.20 MB por ejecutable.
+
 ## [Sin publicar] - 2026-12-16
 
 ### UI inmediata nativa (`std/ui`) — rediseño visual, rendimiento y fotos
