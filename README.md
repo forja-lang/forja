@@ -297,18 +297,30 @@ Forja genera distintos destinos a partir del mismo programa. Los dos **motores d
 
 La GUI de Forja es una **UI inmediata nativa** en `library/std/ui.fa` sobre
 primitivas C (`src/backend_llvm/ui.c`) que se compilan junto al programa con
-`forja aot`: ventana Win32, doble buffer de 32 bits, rasterizador propio con
-antialiasing, atlas de glifos, estilos apilables y latencia medida en ms por
-cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución. La antigua GUI
-retroalimentada (xilem/masonry) fue eliminada.
+`forja aot`: ventana nativa **multiplataforma** (Win32 en Windows, X11 en Linux,
+Cocoa en macOS), doble buffer de 32 bits, rasterizador propio con antialiasing,
+atlas de glifos, estilos apilables, imágenes jpg/png/bmp y latencia medida en
+ms por cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución. La antigua
+GUI retroalimentada (xilem/masonry) fue eliminada.
 
-> **Plataforma:** la ventana nativa de `std/ui` es **solo Windows** (Win32 +
-> GDI + GDI+ para imágenes). En Linux/macOS `forja aot` compila programas de
-> consola; una app con `std/ui` sólo corre en modo headless
-> (`FORJA_UI_HEADLESS=1`: lógica/layout/cronómetro, sin ventana ni dibujo) y
-> `ui.iniciar()` devuelve `falso` si se pide ventana. Una app con UI nativa pesa
-**~100–200 KB** (AOT) frente a **~24,8 MB** de la GUI anterior, y el proyecto
-pasó de 637 a 263 paquetes en `Cargo.lock`.
+> **Plataforma (multiplataforma de nacimiento):**
+> - **Windows**: ventana Win32 + GDI para rasterizar glifos una vez (al atlas);
+>   enlace `-lws2_32 -lgdi32`.
+> - **Linux**: ventana X11 (Xlib declarada a mano; **no** hace falta
+>   `libx11-dev` para compilar) enlazada contra `libX11.so.6`; glifos e
+>   imágenes con `stb_truetype` (fuente DejaVu o `FORJA_UI_FUENTE`) y
+>   `stb_image`; enlace `-lm -l:libX11.so.6 -pthread -ldl`. En runtime hacen
+>   falta `libX11.so.6` y `fonts-dejavu-core` (o indicar la fuente por variable
+>   de entorno).
+> - **macOS**: ventana Cocoa/AppKit con Objective-C (el runtime se escribe como
+>   `forja_rt.m` automáticamente); glifos e imágenes con `stb_truetype` (fuentes
+>   del sistema) y `stb_image`; enlace con los frameworks `Cocoa`,
+>   `CoreGraphics` y `CoreFoundation`.
+> - **Todas**: `FORJA_UI_HEADLESS=1` corre sin ventana y dibuja sobre el buffer
+>   (para capturas BMP y CI); `forja aot` compila programas de consola y de UI
+>   en las tres plataformas. Una app con UI nativa pesa **~150–260 KB** (AOT)
+>   frente a **~24,8 MB** de la GUI anterior, y el proyecto pasó de 637 a 263
+>   paquetes en `Cargo.lock`.
 
 ```powershell
 # Catálogo completo de widgets + grilla de fotos (AOT nativo)
@@ -400,7 +412,7 @@ componente —hecho / en progreso / planeado— vive en el
 
 - **Motores de ejecución (2):** intérprete *ForjaFast* (`compiler/forja-vm/src/vm_fast/`) y JIT *tiered* (`compiler/forja-vm/src/jit_tiered.rs`).
 - **Frontend reutilizable:** crates `forja-syntax` y `forja-types` (lexer, parser, AST, tipos).
-- **Salidas:** bytecode (VM/JIT), ensamblador x86-64/ARM64, Rust, AOT (LLVM/GDI con `std/ui`), WASM.
+- **Salidas:** bytecode (VM/JIT), ensamblador x86-64/ARM64, Rust, AOT (LLVM con `std/ui` en Win32/X11/Cocoa), WASM.
 - **Ecosistema:** `library/std` (47 módulos), 293 ejemplos, curso de 30 días, LSP + DAP, GC generacional, registro de paquetes local y releases precompilados.
 - **En progreso:** IR real (emisión AST→IR), backend LLVM y registry remoto.
 

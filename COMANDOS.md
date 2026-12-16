@@ -67,7 +67,8 @@ cargo run --release --bin forja -- run ejemplos/fundamentos/01_hola.fa
 
 > La **GUI anterior** (`importar gui` / xilem-masonry y `destino: nativo`/`gui`)
 > fue eliminada. La interfaz gráfica actual es **`std/ui`** (UI inmediata nativa):
-> se compila con `forja aot` y corre sobre GDI sin GPU. Ver la sección `std/ui`.
+> se compila con `forja aot` y corre con rasterizador software sin GPU sobre
+> Win32 (Windows), X11 (Linux) o Cocoa (macOS). Ver la sección `std/ui`.
 
 ### `forja build|compilar|construir <archivo> [salida]` — Ejecutable autónomo
 
@@ -134,8 +135,8 @@ HTTP cliente), `hilos`, `canales`, `exacto`.
 No cubierto, y por qué:
 
 - **GUI antigua (`std/gui`, xilem/masonry)**: eliminada del repo. La UI actual
-  (`std/ui`, inmediata, GDI) **sí** compila en AOT nativo; sus ejemplos viven en
-  `demos/ui/`.
+  (`std/ui`, inmediata, ventana nativa en Win32/X11/Cocoa) **sí** compila en AOT
+  nativo en las tres plataformas; sus ejemplos viven en `demos/ui/`.
 - **SQLite** (`_sqlite_*`): decisión de producto, no se vendoriza el amalgama.
 - **Primitivas grandes**: `_json_parsear`, `_h2_*`, `_ws_*`,
   `_proceso_ejecutar`, `_sha224/384/512`.
@@ -165,10 +166,12 @@ con claves ordenadas. Única divergencia deliberada: escribir `mapa.campo = v`
 `importar "std/ui"` da una UI inmediata al estilo de egui escrita para la ruta
 nativa: cada cuadro el programa describe los widgets, el runtime de C registra
 las operaciones y sólo repinta los rectángulos que cambiaron respecto del
-cuadro anterior (lista diferencial), sobre un DIB de 32 bits (doble buffer). El
-rasterizador es propio y con antialiasing; el texto se compone desde un atlas
-de glifos alfa 8 bits por fuente (GDI sólo se usa una vez por glifo nuevo).
-Sin árbol retenido y sin intérpretes: `forja aot` compila la UI al ejecutable.
+cuadro anterior (lista diferencial), sobre un búfer de 32 bits (doble buffer). El
+rasterizador es propio y con antialiasing; el texto se compone desde un atlas de
+glifos alfa 8 bits por fuente (en Windows GDI sólo se usa una vez por glifo
+nuevo; en Linux/macOS lo rasteriza `stb_truetype` la primera vez a partir de una
+TTF del sistema). Sin árbol retenido y sin intérpretes: `forja aot` compila la
+UI al ejecutable.
 
 ```forja
 importar "std/ui"
@@ -195,8 +198,9 @@ si (ui.iniciar("Demo", 900, 600)) {
   `fin_fila` (columnas de al menos `min` px que se reacomodan solas),
   `centrar_columna(ancho)` (columna centrada), `limitar_ancho(px)` y
   `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
-- Imágenes: `imagen(ruta, ancho, alto)` decodifica jpg/png/bmp con GDI+
-  (cacheada por ruta, 32bpp) y la escala bilineal; `ancho` 0 usa la celda o
+- Imágenes: `imagen(ruta, ancho, alto)` decodifica jpg/png/bmp con `stb_image`
+  en todas las plataformas (cacheada por ruta, 32bpp; sin GDI+) y la escala
+  bilineal; `ancho` 0 usa la celda o
   columna y `alto` 0 conserva la proporción. `tarjeta`/`panel` se pueden poner
   dentro de `fila_celdas`/`fila_responsiva`. `demos/ui/widgets.fa` muestra todo
   el catálogo en una pantalla y una pestaña de fotos con grilla responsiva y
@@ -209,22 +213,29 @@ si (ui.iniciar("Demo", 900, 600)) {
 - Latencia: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`. Cada
   `fin_cuadro()` mide el cuadro completo (widgets + dibujo + presentación) con
   `QueryPerformanceCounter` o `clock_gettime`.
-- Sin display / CI: `FORJA_UI_HEADLESS=1` (sin ventana; en Windows dibuja igual
-  sobre el DIB) y `FORJA_UI_FRAMES=N` para cortar solo; `FORJA_UI_SIN_CACHE=1`
-  desactiva el repintado diferencial (mide el peor caso, p. ej. cambio de
-  pestaña). La entrada se guiona con `mover(x, y)`, `pulsar()`, `soltar()` y
-  `tecla(c)`.
-- **Plataforma**: la ventana nativa es sólo **Windows** (Win32/GDI/GDI+). En
-  Linux/macOS `std/ui` sólo corre headless (`FORJA_UI_HEADLESS=1`: lógica,
-  layout y métricas, sin dibujo); `ui.iniciar()` devuelve `falso` si se pide
-  ventana. `forja aot` de programas de consola sí compila nativo en Linux/macOS
-  (los flags `-lgdi32 -lgdiplus -lws2_32` se agregan sólo en Windows).
+- Sin display / CI: `FORJA_UI_HEADLESS=1` (sin ventana; dibuja igual sobre el
+  búfer en las tres plataformas y permite capturas BMP) y `FORJA_UI_FRAMES=N`
+  para cortar solo; `FORJA_UI_SIN_CACHE=1` desactiva el repintado diferencial
+  (mide el peor caso, p. ej. cambio de pestaña). La entrada se guiona con
+  `mover(x, y)`, `pulsar()`, `soltar()` y `tecla(c)`.
+- **Plataforma (multiplataforma)**: ventana nativa en **Windows** (Win32, GDI
+  para glifos), **Linux** (X11 enlazando `libX11.so.6`, sin necesitar
+  `libx11-dev`) y **macOS** (Cocoa/AppKit en Objective-C: el runtime se escribe
+  como `forja_rt.m`). Texto: GDI en Windows, `stb_truetype` con DejaVu o
+  `FORJA_UI_FUENTE`/`FORJA_UI_FUENTE_NEGRITA` en Linux, y fuentes del sistema en
+  macOS. Imágenes: `stb_image` en todas (jpg/png/bmp), sin GDI+.
+  `forja aot` agrega los flags por sistema: `-lws2_32 -lgdi32` (Windows),
+  `-lm -l:libX11.so.6 -pthread` (Linux), frameworks `Cocoa`,
+  `CoreGraphics`, `CoreFoundation` (macOS). En Linux, para la ventana en
+  runtime hacen falta `libX11.so.6` y `fonts-dejavu-core` (o la variable de
+  fuente); headless no necesita servidor X.
 - Demo y medición: `demos/ui/` (`forja aot demos/ui/main.fa demo.exe` y
   `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe`). Tests:
   `tests/native_ui.rs`.
-- Peso: un ejecutable AOT con `std/ui` mide ~100–200 KB (~3–4 s de compilación),
-  frente a ~24,8 MB de la GUI Xilem/Masonry eliminada; `Cargo.lock` bajó de 637
-  a 263 paquetes (−58,7 %).
+- Peso: un ejecutable AOT con `std/ui` mide ~150–260 KB (~3–4 s de
+  compilación; incluye `stb_image`/`stb_truetype` vendorizados), frente a
+  ~24,8 MB de la GUI Xilem/Masonry eliminada; `Cargo.lock` bajó de 637 a 263
+  paquetes (−58,7 %).
 
 Los ejemplos que difieren por diseño (azar sin semilla, marcas de tiempo, orden
 de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.

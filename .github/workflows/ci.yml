@@ -312,8 +312,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
-      - name: Instalar clang
-        run: sudo apt-get update -qq && sudo apt-get install -y clang
+      - name: Instalar clang y runtime de UI
+        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
       - name: Compilar la CLI (release)
         run: cargo build --locked --release -p forja-cli
       - name: Medir y comparar con la baseline
@@ -340,8 +340,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
-      - name: Instalar clang
-        run: sudo apt-get update -qq && sudo apt-get install -y clang
+      - name: Instalar clang y runtime de UI
+        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
       - name: Compilar la CLI (release)
         run: cargo build --locked --release -p forja-cli
       - name: Comparar nativo vs VM
@@ -372,6 +372,12 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      # `std/ui` nativa: clang para AOT, libX11 para enlazar la ventana en Linux
+      # y fuentes DejaVu para el atlas de glifos (stb_truetype). En macOS ya
+      # vienen clang + Cocoa/AppKit en el runner.
+      - name: Instalar clang y runtime de UI (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
       - name: Compilar (--locked)
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
