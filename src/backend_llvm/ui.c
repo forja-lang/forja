@@ -1576,7 +1576,6 @@ void forja_ui_cuadro(void) {
     forja_ui.lista.n = 0;
     forja_ui.lista.pool_usado = 0;
     forja_ui.id_siguiente = 0;
-    forja_ui.teclas_n = 0;
     ForjaUiEstilo *e = forja_ui_estilo();
     forja_ui.lx = (double)e->padding;
     forja_ui.ly = (double)e->padding;
@@ -1728,6 +1727,7 @@ void forja_ui_fin_cuadro(void) {
     forja_ui.ultimo_ms = ahora - forja_ui.inicio_ms;
     forja_ui.total_ms += forja_ui.ultimo_ms;
     forja_ui.frames++;
+    forja_ui.teclas_n = 0;
     forja_ui.recien_pulsado = 0;
     forja_ui.recien_soltado = 0;
     const char *captura = getenv("FORJA_UI_CAPTURA");

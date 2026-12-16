@@ -1,0 +1,113 @@
+# Prueba de la capa de datos (SQLite vía dbhelper.exe) sin abrir ventana.
+#
+#   forja aot apps/tareas/prueba_db.fa apps/tareas/prueba_db.exe
+#   cd apps/tareas && ./prueba_db.exe
+importar "std/env"
+importar "std/resultado"
+importar "apps/tareas/db"
+
+variable fallos = 0
+
+funcion comprobar(nombre: Texto, ok: Booleano) {
+    si (ok) {
+        escribir("ok   " + nombre)
+    } sino {
+        escribir("FALLA " + nombre)
+        fallos = fallos + 1
+    }
+}
+
+funcion main() {
+    variable ruta = "tareas_prueba.db"
+    env.establecer("TAREAS_DB", ruta)
+    comprobar("db_iniciar", db.db_iniciar())
+
+    variable r1 = db.db_registrar("Prueba Uno", "uno@test.dev", "1234")
+    variable u1 = nuevo Usuario(0, "")
+    coincidir (r1) {
+        caso Ok(u) -> { u1 = u }
+        caso Error(e) -> { escribir("error registrar: " + e) }
+    }
+    comprobar("registrar", u1.id > 0 && u1.nombre == "Prueba Uno")
+
+    variable dup = falso
+    coincidir (db.db_registrar("Otro", "uno@test.dev", "9999")) {
+        caso Ok(_) -> { dup = verdadero }
+        caso Error(_) -> {}
+    }
+    comprobar("correo duplicado rechazado", !dup)
+
+    variable mal = falso
+    coincidir (db.db_login("uno@test.dev", "incorrecta")) {
+        caso Ok(_) -> { mal = verdadero }
+        caso Error(_) -> {}
+    }
+    comprobar("login con clave incorrecta rechazado", !mal)
+
+    variable u2 = nuevo Usuario(0, "")
+    coincidir (db.db_login("uno@test.dev", "1234")) {
+        caso Ok(u) -> { u2 = u }
+        caso Error(_) -> {}
+    }
+    comprobar("login correcto", u2.id == u1.id && u2.nombre == "Prueba Uno")
+
+    coincidir (db.db_crear(u1.id, "Comprar pan", "Integral", 0)) {
+        caso Ok(_) -> { comprobar("crear tarea", verdadero) }
+        caso Error(e) -> { comprobar("crear tarea: " + e, falso) }
+    }
+    coincidir (db.db_crear(u1.id, "Estudiar", "", 1)) {
+        caso Ok(_) -> { comprobar("crear tarea sin detalle", verdadero) }
+        caso Error(e) -> { comprobar("crear tarea sin detalle: " + e, falso) }
+    }
+    coincidir (db.db_crear(u1.id, "", "", 1)) {
+        caso Ok(_) -> { comprobar("titulo vacio rechazado", falso) }
+        caso Error(_) -> { comprobar("titulo vacio rechazado", verdadero) }
+    }
+
+    variable lista: Arreglo<Tarea> = []
+    coincidir (db.db_listar(u1.id)) {
+        caso Ok(l) -> { lista = l }
+        caso Error(_) -> {}
+    }
+    comprobar("listar devuelve 2 tareas", longitud(lista) == 2)
+    variable primera: Tarea = lista[0]
+    comprobar("primera por prioridad", primera.titulo == "Comprar pan" && primera.prioridad == 0 && !primera.hecha)
+
+    variable marcada = db.db_marcar(primera.id, u1.id, verdadero)
+    comprobar("marcar hecha", marcada)
+    coincidir (db.db_listar(u1.id)) {
+        caso Ok(l) -> { lista = l }
+        caso Error(_) -> {}
+    }
+    variable hecha_encontrada = falso
+    variable i = 0
+    mientras (i < longitud(lista)) {
+        variable t: Tarea = lista[i]
+        si (t.id == primera.id && t.hecha) { hecha_encontrada = verdadero }
+        i = i + 1
+    }
+    comprobar("listar refleja hecha", hecha_encontrada)
+
+    variable eliminadas = db.db_limpiar_hechas(u1.id)
+    comprobar("limpiar_hechas borra 1", eliminadas == 1)
+    coincidir (db.db_listar(u1.id)) {
+        caso Ok(l) -> { lista = l }
+        caso Error(_) -> {}
+    }
+    comprobar("queda 1 tarea", longitud(lista) == 1)
+    variable restante: Tarea = lista[0]
+    variable borrada = db.db_eliminar(restante.id, u1.id)
+    comprobar("eliminar", borrada)
+    coincidir (db.db_listar(u1.id)) {
+        caso Ok(l) -> { lista = l }
+        caso Error(_) -> {}
+    }
+    comprobar("lista vacia final", longitud(lista) == 0)
+
+    si (fallos == 0) {
+        escribir("TODO OK")
+    } sino {
+        escribir("FALLOS: " + a_texto(fallos))
+    }
+}
+main()

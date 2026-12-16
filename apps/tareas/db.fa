@@ -1,0 +1,213 @@
+# módulo: db
+# Descripción: persistencia SQLite local para la app de tareas. Habla con
+# `dbhelper.exe` (SQLite vía winsqlite3.dll) por línea de comandos usando
+# Base64 para los argumentos y JSON para las respuestas.
+#
+# No requiere cambios en el runtime de Forja: usa `std/proceso` (AOT) y
+# `std/json`.
+
+importar "std/proceso"
+importar "std/codificacion"
+importar "std/json"
+importar "std/hash"
+importar "std/archivo"
+importar "std/resultado"
+
+clase Usuario {
+    id: Entero
+    nombre: Texto
+    constructor(id: Entero, nombre: Texto) {
+        este.id = id
+        este.nombre = nombre
+    }
+}
+
+clase Tarea {
+    id: Entero
+    titulo: Texto
+    detalle: Texto
+    prioridad: Entero
+    hecha: Booleano
+    constructor(id: Entero, titulo: Texto, detalle: Texto, prioridad: Entero, hecha: Booleano) {
+        este.id = id
+        este.titulo = titulo
+        este.detalle = detalle
+        este.prioridad = prioridad
+        este.hecha = hecha
+    }
+}
+
+# Ruta al helper: mismo directorio si se corre desde la app, o desde la raíz.
+funcion db_helper() -> Texto {
+    si (archivo.existe_archivo("dbhelper.exe")) {
+        retornar "dbhelper.exe"
+    }
+    retornar "apps\\tareas\\dbhelper.exe"
+}
+
+# Arma la línea de comandos: op + argumentos en Base64 (sin espacios ni comillas).
+funcion db_llamar(op: Texto, args: Arreglo<Texto>) -> Texto {
+    variable cmd = db_helper() + " " + op
+    variable i = 0
+    mientras (i < longitud(args)) {
+        variable enc = codificacion.base64_codificar(args[i])
+        # Un argumento vacío desaparecería de la línea de comandos: se manda
+        # "=" (Base64 sin datos) para conservar la posición.
+        si (longitud(enc) == 0) { enc = "=" }
+        cmd = cmd + " " + enc
+        i = i + 1
+    }
+    variable res = proceso.ejecutar(cmd)
+    coincidir (res) {
+        caso Ok(salida) -> {
+            variable out = salida.stdout
+            si (longitud(out) == 0) {
+                retornar "{\"ok\":0,\"error\":\"No se pudo ejecutar dbhelper.exe\"}"
+            }
+            retornar out
+        }
+        caso Error(_) -> {
+            retornar "{\"ok\":0,\"error\":\"No se pudo lanzar dbhelper.exe\"}"
+        }
+    }
+}
+
+funcion db_parsear(texto: Texto) {
+    variable r = json.parsear(texto)
+    coincidir (r) {
+        caso Ok(dato) -> { retornar dato }
+        caso Error(_) -> { retornar nulo }
+    }
+}
+
+funcion db_exito(dato) -> Booleano {
+    si (dato == nulo) { retornar falso }
+    retornar a_texto(dato["ok"]) == "1"
+}
+
+funcion db_error_de(dato, por_defecto: Texto) -> Texto {
+    si (dato == nulo) { retornar por_defecto }
+    variable e: Texto = dato["error"]
+    si (longitud(e) == 0) { retornar por_defecto }
+    retornar e
+}
+
+# Inicializa la base y las tablas (usuarios, tareas). Llamar al arrancar.
+funcion db_iniciar() -> Booleano {
+    variable resp = db_llamar("init", [])
+    retornar db_exito(db_parsear(resp))
+}
+
+# Hash de contraseña con sal fija por correo (SHA-256 en hex).
+funcion db_hash_clave(email: Texto, clave: Texto) -> Texto {
+    variable r = hash.sha256("forja-tareas-m3:" + a_minusculas(email) + ":" + clave)
+    coincidir (r) {
+        caso Ok(h) -> { retornar h }
+        caso Error(_) -> { retornar "" }
+    }
+}
+
+funcion db_correo_valido(email: Texto) -> Booleano {
+    retornar contiene(email, "@") && contiene(email, ".") && longitud(email) >= 5
+}
+
+funcion db_registrar(nombre: Texto, email: Texto, clave: Texto) -> Resultado<Usuario, Texto> {
+    si (longitud(nombre) == 0 || longitud(email) == 0 || longitud(clave) == 0) {
+        retornar Error("Completá nombre, correo y contraseña")
+    }
+    si (longitud(nombre) > 22) {
+        retornar Error("El nombre puede tener hasta 22 caracteres")
+    }
+    si (!db_correo_valido(email)) {
+        retornar Error("Ingresá un correo válido (ej. ana@correo.com)")
+    }
+    si (longitud(clave) < 4) {
+        retornar Error("La contraseña debe tener al menos 4 caracteres")
+    }
+    variable resp = db_llamar("registrar", [nombre, email, db_hash_clave(email, clave)])
+    variable d = db_parsear(resp)
+    si (!db_exito(d)) {
+        retornar Error(db_error_de(d, "No se pudo crear la cuenta"))
+    }
+    variable idv: Entero = d["id"]
+    variable nom: Texto = d["nombre"]
+    retornar Ok(nuevo Usuario(idv, nom))
+}
+
+funcion db_login(email: Texto, clave: Texto) -> Resultado<Usuario, Texto> {
+    si (longitud(email) == 0 || longitud(clave) == 0) {
+        retornar Error("Ingresá correo y contraseña")
+    }
+    variable resp = db_llamar("login", [email, db_hash_clave(email, clave)])
+    variable d = db_parsear(resp)
+    si (!db_exito(d)) {
+        retornar Error(db_error_de(d, "Correo o contraseña incorrectos"))
+    }
+    variable idv: Entero = d["id"]
+    variable nom: Texto = d["nombre"]
+    retornar Ok(nuevo Usuario(idv, nom))
+}
+
+funcion db_listar(usuario_id: Entero) -> Resultado<Arreglo<Tarea>, Texto> {
+    variable lista: Arreglo<Tarea> = []
+    variable resp = db_llamar("listar", [a_texto(usuario_id)])
+    variable d = db_parsear(resp)
+    si (!db_exito(d)) {
+        retornar Error(db_error_de(d, "No se pudieron leer las tareas"))
+    }
+    variable crudas = d["tareas"]
+    variable i = 0
+    mientras (i < longitud(crudas)) {
+        variable m = crudas[i]
+        variable tid: Entero = m["id"]
+        variable tit: Texto = m["titulo"]
+        variable det: Texto = m["detalle"]
+        variable pri: Entero = m["prioridad"]
+        variable hc: Booleano = m["hecha"]
+        lista.empujar(nuevo Tarea(tid, tit, det, pri, hc))
+        i = i + 1
+    }
+    retornar Ok(lista)
+}
+
+funcion db_crear(usuario_id: Entero, titulo: Texto, detalle: Texto, prioridad: Entero) -> Resultado<Entero, Texto> {
+    si (longitud(titulo) == 0) {
+        retornar Error("El título no puede estar vacío")
+    }
+    si (longitud(titulo) > 46) {
+        retornar Error("El título puede tener hasta 46 caracteres")
+    }
+    si (longitud(detalle) > 74) {
+        retornar Error("El detalle puede tener hasta 74 caracteres")
+    }
+    si (prioridad < 0 || prioridad > 2) {
+        retornar Error("Prioridad inválida")
+    }
+    variable resp = db_llamar("crear", [a_texto(usuario_id), titulo, detalle, a_texto(prioridad)])
+    variable d = db_parsear(resp)
+    si (!db_exito(d)) {
+        retornar Error(db_error_de(d, "No se pudo guardar la tarea"))
+    }
+    variable idv: Entero = d["id"]
+    retornar Ok(idv)
+}
+
+funcion db_marcar(tarea_id: Entero, usuario_id: Entero, hecha: Booleano) -> Booleano {
+    variable h = "0"
+    si (hecha) { h = "1" }
+    variable resp = db_llamar("marcar", [a_texto(tarea_id), a_texto(usuario_id), h])
+    retornar db_exito(db_parsear(resp))
+}
+
+funcion db_eliminar(tarea_id: Entero, usuario_id: Entero) -> Booleano {
+    variable resp = db_llamar("eliminar", [a_texto(tarea_id), a_texto(usuario_id)])
+    retornar db_exito(db_parsear(resp))
+}
+
+funcion db_limpiar_hechas(usuario_id: Entero) -> Entero {
+    variable resp = db_llamar("limpiar_hechas", [a_texto(usuario_id)])
+    variable d = db_parsear(resp)
+    si (!db_exito(d)) { retornar 0 }
+    variable n: Entero = d["eliminadas"]
+    retornar n
+}

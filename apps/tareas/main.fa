@@ -1,0 +1,519 @@
+# Tareas M3 Expressive — app de tareas completa con Forja UI (AOT nativo)
+# y SQLite local. Sin cambios en el código del compilador: la UI se compone
+# desde std/ui + el módulo de diseño m3, y la base se opera con db + dbhelper.
+#
+#   forja aot apps/tareas/main.fa apps/tareas/tareas.exe
+#   cd apps/tareas && ./tareas.exe
+#
+# Variables de entorno para capturas/pruebas visuales:
+#   FORJA_TAREAS_PANTALLA=registro | app | nueva | perfil
+#   FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=N FORJA_UI_CAPTURA=salida.bmp
+
+importar "std/ui"
+importar "std/texto"
+importar "std/env"
+importar "std/resultado"
+importar "std/matematica"
+importar "apps/tareas/db"
+importar "apps/tareas/m3"
+
+funcion limpiar_espacios(t: Texto) -> Texto {
+    retornar texto.recortar_derecha(texto.recortar_izquierda(t))
+}
+
+funcion cargar_tareas(usuario_id: Entero) -> Arreglo<Tarea> {
+    variable vacia: Arreglo<Tarea> = []
+    coincidir (db.db_listar(usuario_id)) {
+        caso Ok(lista) -> { retornar lista }
+        caso Error(_) -> { retornar vacia }
+    }
+}
+
+funcion prioridad_texto(p: Entero) -> Texto {
+    si (p == 0) { retornar "Alta" }
+    si (p == 1) { retornar "Media" }
+    retornar "Baja"
+}
+
+funcion prioridad_tipo(p: Entero) -> Entero {
+    si (p == 0) { retornar 3 }
+    si (p == 1) { retornar 2 }
+    retornar 0
+}
+
+# Crea (si falta) la cuenta demo y tareas de ejemplo; devuelve el usuario.
+funcion usuario_demo() -> Usuario {
+    variable email = "demo@forja.dev"
+    variable clave = "demo1234"
+    variable u = nuevo Usuario(0, "")
+    coincidir (db.db_login(email, clave)) {
+        caso Ok(ok) -> { u = ok }
+        caso Error(_) -> {
+            coincidir (db.db_registrar("Ana Pérez", email, clave)) {
+                caso Ok(ok) -> { u = ok }
+                caso Error(_) -> { retornar nuevo Usuario(0, "") }
+            }
+        }
+    }
+    si (u.id > 0) {
+        variable actuales = cargar_tareas(u.id)
+        si (longitud(actuales) == 0) {
+            variable r = db.db_crear(u.id, "Preparar la presentación", "Repasar las diapositivas del sprint", 0)
+            variable r2 = db.db_crear(u.id, "Responder correos del equipo", "Priorizar los tres hilos abiertos", 1)
+            variable r3 = db.db_crear(u.id, "Caminar 30 minutos", "Salir antes de que caiga el sol", 1)
+            variable r4 = db.db_crear(u.id, "Regar las plantas", "", 2)
+            coincidir (r4) {
+                caso Ok(tid) -> {
+                    variable _m = db.db_marcar(tid, u.id, verdadero)
+                }
+                caso Error(_) -> {}
+            }
+        }
+    }
+    retornar u
+}
+
+funcion main() {
+    variable ancho = 480
+    variable alto = 920
+    si (!ui.iniciar("Tareas · M3 Expressive", ancho, alto)) {
+        retornar
+    }
+    m3.m3_aplicar()
+
+    variable db_ok = db.db_iniciar()
+
+    variable pantalla = "login"
+    variable nav = 0
+    variable filtro = 0
+    variable pagina = 0
+    variable mensaje = ""
+    variable mensaje_tipo = 0
+
+    variable login_email = ""
+    variable login_clave = ""
+    variable reg_nombre = ""
+    variable reg_email = ""
+    variable reg_clave = ""
+
+    variable usuario_id = 0
+    variable usuario_nombre = ""
+    variable usuario_email = ""
+    variable tareas: Arreglo<Tarea> = []
+
+    variable nuevo_titulo = ""
+    variable nuevo_detalle = ""
+    variable nueva_prioridad = 1
+
+    variable previa = resultado.desenvolver_o(env.obtener_variable("FORJA_TAREAS_PANTALLA"), "")
+    si (previa == "registro") {
+        pantalla = "registro"
+    }
+    si (previa == "app" || previa == "nueva" || previa == "perfil") {
+        variable demo = usuario_demo()
+        si (demo.id > 0) {
+            usuario_id = demo.id
+            usuario_nombre = demo.nombre
+            usuario_email = "demo@forja.dev"
+            tareas = cargar_tareas(usuario_id)
+            pantalla = "app"
+            si (previa == "nueva") { nav = 1 }
+            si (previa == "perfil") { nav = 2 }
+        }
+    }
+
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.centrar_columna(444.0)
+
+        si (!db_ok) {
+            m3.m3_hero_abrir()
+            m3.m3_display("Sin base de datos")
+            ui.sub_titulo("No se pudo iniciar SQLite (dbhelper.exe / winsqlite3.dll).")
+            m3.m3_cerrar()
+        } sino {
+            # ═══════════════ PANTALLAS DE ACCESO ═══════════════
+            si (pantalla == "login" || pantalla == "registro") {
+                m3.m3_hero_abrir()
+                ui.fila()
+                ui.insignia("M3 Expressive", 0)
+                ui.insignia("SQLite local", 1)
+                ui.fin_fila()
+                m3.m3_display("Tareas")
+                ui.sub_titulo("Organizá tu día con intención.")
+                m3.m3_cerrar()
+
+                ui.fila_celdas(2)
+                si (m3.m3_chip("Ingresar", pantalla == "login")) {
+                    pantalla = "login"
+                    mensaje = ""
+                }
+                si (m3.m3_chip("Crear cuenta", pantalla == "registro")) {
+                    pantalla = "registro"
+                    mensaje = ""
+                }
+                ui.fin_fila()
+
+                si (longitud(mensaje) > 0) {
+                    ui.alerta(mensaje, mensaje_tipo)
+                }
+
+                si (pantalla == "login") {
+                    m3.m3_card_abrir("Ingresar")
+                    login_email = ui.campo_texto("Correo electrónico", login_email)
+                    login_clave = ui.contrasena("Contraseña", login_clave)
+                    ui.fila_celdas(2)
+                    si (m3.m3_btn("Entrar")) {
+                        variable correo = limpiar_espacios(login_email)
+                        coincidir (db.db_login(correo, login_clave)) {
+                            caso Ok(u) -> {
+                                usuario_id = u.id
+                                usuario_nombre = u.nombre
+                                usuario_email = correo
+                                tareas = cargar_tareas(usuario_id)
+                                pantalla = "app"
+                                nav = 0
+                                filtro = 0
+                                pagina = 0
+                                mensaje = "¡Hola de nuevo, " + u.nombre + "!"
+                                mensaje_tipo = 1
+                            }
+                            caso Error(e) -> {
+                                mensaje = e
+                                mensaje_tipo = 3
+                            }
+                        }
+                    }
+                    si (m3.m3_btn_tonal("Probar demo")) {
+                        variable demo = usuario_demo()
+                        si (demo.id > 0) {
+                            usuario_id = demo.id
+                            usuario_nombre = demo.nombre
+                            usuario_email = "demo@forja.dev"
+                            tareas = cargar_tareas(usuario_id)
+                            pantalla = "app"
+                            nav = 0
+                            filtro = 0
+                            pagina = 0
+                            mensaje = "Cuenta demo: demo@forja.dev / demo1234"
+                            mensaje_tipo = 0
+                        } sino {
+                            mensaje = "No se pudo preparar la cuenta demo"
+                            mensaje_tipo = 3
+                        }
+                    }
+                    ui.fin_fila()
+                    ui.sub_titulo("Demo: demo@forja.dev · clave demo1234")
+                    m3.m3_card_cerrar()
+                } sino {
+                    m3.m3_card_abrir("Crear cuenta")
+                    reg_nombre = ui.campo_texto("Nombre", reg_nombre)
+                    reg_email = ui.campo_texto("Correo electrónico", reg_email)
+                    reg_clave = ui.contrasena("Contraseña (mínimo 4)", reg_clave)
+                    si (m3.m3_btn("Crear cuenta")) {
+                        variable n = limpiar_espacios(reg_nombre)
+                        variable c = limpiar_espacios(reg_email)
+                        coincidir (db.db_registrar(n, c, reg_clave)) {
+                            caso Ok(u) -> {
+                                usuario_id = u.id
+                                usuario_nombre = u.nombre
+                                usuario_email = c
+                                tareas = cargar_tareas(usuario_id)
+                                pantalla = "app"
+                                nav = 0
+                                filtro = 0
+                                pagina = 0
+                                mensaje = "¡Cuenta creada! Bienvenido/a, " + u.nombre + "."
+                                mensaje_tipo = 1
+                                reg_nombre = ""
+                                reg_email = ""
+                                reg_clave = ""
+                            }
+                            caso Error(e) -> {
+                                mensaje = e
+                                mensaje_tipo = 3
+                            }
+                        }
+                    }
+                    ui.sub_titulo("Tus datos quedan en tareas.db (SQLite local).")
+                    m3.m3_card_cerrar()
+                }
+                ui.fila_celdas(3)
+                m3.m3_stat_abrir(0)
+                m3.m3_numero("AOT")
+                ui.etiqueta("nativo")
+                m3.m3_stat_cerrar()
+                m3.m3_stat_abrir(1)
+                m3.m3_numero("SQLite")
+                ui.etiqueta("local")
+                m3.m3_stat_cerrar()
+                m3.m3_stat_abrir(2)
+                m3.m3_numero("M3")
+                ui.etiqueta("Expressive")
+                m3.m3_stat_cerrar()
+                ui.fin_fila()
+                ui.sub_titulo("Forja UI · AOT nativo · sin GPU")
+            } sino {
+                # ═══════════════ APP (SESIÓN INICIADA) ═══════════════
+                m3.m3_hero_abrir()
+                ui.sub_titulo("Mis tareas")
+                m3.m3_display("Hola, " + usuario_nombre)
+                ui.etiqueta("Cuadro " + a_texto(ui.frames()) + " · " + a_texto(redondear_a(ui.latencia_ms(), 2)) + " ms")
+                m3.m3_cerrar()
+
+                ui.fila_celdas(3)
+                si (m3.m3_nav("Tareas", nav == 0)) {
+                    nav = 0
+                    mensaje = ""
+                }
+                si (m3.m3_nav("Nueva", nav == 1)) {
+                    nav = 1
+                    mensaje = ""
+                }
+                si (m3.m3_nav("Perfil", nav == 2)) {
+                    nav = 2
+                    mensaje = ""
+                }
+                ui.fin_fila()
+
+                si (longitud(mensaje) > 0) {
+                    ui.alerta(mensaje, mensaje_tipo)
+                }
+
+                variable total = longitud(tareas)
+                variable hechas = 0
+                variable i = 0
+                mientras (i < total) {
+                    variable t: Tarea = tareas[i]
+                    si (t.hecha) { hechas = hechas + 1 }
+                    i = i + 1
+                }
+                variable pendientes = total - hechas
+
+                si (nav == 0) {
+                    # ─── Lista de tareas ───
+                    ui.fila_celdas(3)
+                    m3.m3_stat_abrir(0)
+                    m3.m3_numero(a_texto(pendientes))
+                    ui.etiqueta("Pendientes")
+                    m3.m3_stat_cerrar()
+                    m3.m3_stat_abrir(1)
+                    m3.m3_numero(a_texto(hechas))
+                    ui.etiqueta("Hechas")
+                    m3.m3_stat_cerrar()
+                    m3.m3_stat_abrir(2)
+                    m3.m3_numero(a_texto(total))
+                    ui.etiqueta("Totales")
+                    m3.m3_stat_cerrar()
+                    ui.fin_fila()
+
+                    si (total > 0) {
+                        m3.m3_progreso(hechas * 1.0 / total)
+                    }
+
+                    ui.fila_celdas(3)
+                    si (m3.m3_chip("Todas", filtro == 0)) { filtro = 0; pagina = 0 }
+                    si (m3.m3_chip("Pendientes", filtro == 1)) { filtro = 1; pagina = 0 }
+                    si (m3.m3_chip("Hechas", filtro == 2)) { filtro = 2; pagina = 0 }
+                    ui.fin_fila()
+
+                    variable visibles: Arreglo<Tarea> = []
+                    i = 0
+                    mientras (i < total) {
+                        variable t: Tarea = tareas[i]
+                        variable mostrar = verdadero
+                        si (filtro == 1) { mostrar = !t.hecha }
+                        si (filtro == 2) { mostrar = t.hecha }
+                        si (mostrar) { visibles.empujar(t) }
+                        i = i + 1
+                    }
+                    variable cant = longitud(visibles)
+                    variable paginas = 1
+                    mientras (paginas * 3 < cant) { paginas = paginas + 1 }
+                    si (pagina >= paginas) { pagina = paginas - 1 }
+                    si (pagina < 0) { pagina = 0 }
+
+                    si (total == 0) {
+                        m3.m3_card_abrir("")
+                        m3.m3_display("Nada por hacer")
+                        ui.sub_titulo("Creá tu primera tarea con el botón «Nueva».")
+                        si (m3.m3_btn("Crear primera tarea")) {
+                            nav = 1
+                            mensaje = ""
+                        }
+                        m3.m3_card_cerrar()
+                    } sino {
+                        si (cant == 0) {
+                            m3.m3_card_abrir("")
+                            ui.titulo_ventana("Sin tareas en este filtro")
+                            ui.sub_titulo("Probá con otro filtro o agregá una tarea nueva.")
+                            m3.m3_card_cerrar()
+                        } sino {
+                            variable accion_eliminar = 0
+                            variable accion_toggle = 0
+                            variable accion_hecha = falso
+                            variable inicio = pagina * 3
+                            variable fin = inicio + 3
+                            si (fin > cant) { fin = cant }
+                            variable k = inicio
+                            mientras (k < fin) {
+                                variable t: Tarea = visibles[k]
+                                m3.m3_tarea_abrir(t.prioridad, t.hecha)
+                                variable nuevo_estado = ui.casilla(t.titulo, t.hecha)
+                                si (nuevo_estado != t.hecha) {
+                                    accion_toggle = t.id
+                                    accion_hecha = nuevo_estado
+                                }
+                                ui.fila()
+                                ui.insignia(prioridad_texto(t.prioridad), prioridad_tipo(t.prioridad))
+                                si (t.hecha) { ui.insignia("Hecha", 1) }
+                                ui.espacio(6.0)
+                                si (m3.m3_chip_peligro("Quitar")) {
+                                    accion_eliminar = t.id
+                                }
+                                ui.fin_fila()
+                                si (longitud(t.detalle) > 0) {
+                                    ui.sub_titulo(t.detalle)
+                                }
+                                m3.m3_tarea_cerrar()
+                                k = k + 1
+                            }
+                            si (accion_eliminar > 0) {
+                                si (db.db_eliminar(accion_eliminar, usuario_id)) {
+                                    tareas = cargar_tareas(usuario_id)
+                                    mensaje = "Tarea eliminada"
+                                    mensaje_tipo = 0
+                                } sino {
+                                    mensaje = "No se pudo eliminar la tarea"
+                                    mensaje_tipo = 3
+                                }
+                            } sino {
+                                si (accion_toggle > 0) {
+                                    si (db.db_marcar(accion_toggle, usuario_id, accion_hecha)) {
+                                        tareas = cargar_tareas(usuario_id)
+                                        si (accion_hecha) {
+                                            mensaje = "¡Tarea completada!"
+                                            mensaje_tipo = 1
+                                        } sino {
+                                            mensaje = "Tarea marcada como pendiente"
+                                            mensaje_tipo = 0
+                                        }
+                                    } sino {
+                                        mensaje = "No se pudo actualizar la tarea"
+                                        mensaje_tipo = 3
+                                    }
+                                }
+                            }
+                        }
+                        si (paginas > 1) {
+                            ui.fila_celdas(3)
+                            si (m3.m3_chip("‹ Anterior", pagina > 0)) {
+                                si (pagina > 0) { pagina = pagina - 1 }
+                            }
+                            ui.etiqueta("Página " + a_texto(pagina + 1) + " de " + a_texto(paginas))
+                            si (m3.m3_chip("Siguiente ›", pagina < paginas - 1)) {
+                                si (pagina < paginas - 1) { pagina = pagina + 1 }
+                            }
+                            ui.fin_fila()
+                        }
+                    }
+                }
+
+                si (nav == 1) {
+                    # ─── Nueva tarea ───
+                    m3.m3_card_abrir("Nueva tarea")
+                    nuevo_titulo = ui.campo_texto("Título", nuevo_titulo)
+                    nuevo_detalle = ui.campo_texto("Detalle (opcional)", nuevo_detalle)
+                    ui.sub_titulo("Prioridad")
+                    ui.fila_celdas(3)
+                    si (m3.m3_chip("Alta", nueva_prioridad == 0)) { nueva_prioridad = 0 }
+                    si (m3.m3_chip("Media", nueva_prioridad == 1)) { nueva_prioridad = 1 }
+                    si (m3.m3_chip("Baja", nueva_prioridad == 2)) { nueva_prioridad = 2 }
+                    ui.fin_fila()
+                    ui.fila_celdas(2)
+                    si (m3.m3_btn_tonal("Cancelar")) {
+                        nav = 0
+                        mensaje = ""
+                    }
+                    si (m3.m3_btn("Agregar tarea")) {
+                        variable tit = limpiar_espacios(nuevo_titulo)
+                        variable det = limpiar_espacios(nuevo_detalle)
+                        coincidir (db.db_crear(usuario_id, tit, det, nueva_prioridad)) {
+                            caso Ok(_) -> {
+                                tareas = cargar_tareas(usuario_id)
+                                nuevo_titulo = ""
+                                nuevo_detalle = ""
+                                nueva_prioridad = 1
+                                nav = 0
+                                filtro = 0
+                                pagina = 0
+                                mensaje = "Tarea agregada"
+                                mensaje_tipo = 1
+                            }
+                            caso Error(e) -> {
+                                mensaje = e
+                                mensaje_tipo = 3
+                            }
+                        }
+                    }
+                    ui.fin_fila()
+                    m3.m3_card_cerrar()
+                }
+
+                si (nav == 2) {
+                    # ─── Perfil ───
+                    m3.m3_card_abrir("Tu cuenta")
+                    ui.insignia("Sesión activa", 1)
+                    ui.titulo_ventana(usuario_nombre)
+                    ui.etiqueta(usuario_email)
+                    ui.sub_titulo("Cuenta local · sesión en este dispositivo")
+                    m3.m3_card_cerrar()
+
+                    m3.m3_card_abrir("Resumen")
+                    ui.etiqueta("Tareas totales: " + a_texto(total))
+                    ui.etiqueta("Completadas: " + a_texto(hechas))
+                    ui.etiqueta("Pendientes: " + a_texto(pendientes))
+                    si (total > 0) { m3.m3_progreso(hechas * 1.0 / total) }
+                    si (hechas > 0) {
+                        si (m3.m3_btn_peligro("Borrar completadas (" + a_texto(hechas) + ")")) {
+                            variable n = db.db_limpiar_hechas(usuario_id)
+                            tareas = cargar_tareas(usuario_id)
+                            pagina = 0
+                            mensaje = "Completadas borradas: " + a_texto(n)
+                            mensaje_tipo = 0
+                        }
+                    }
+                    m3.m3_card_cerrar()
+
+                    m3.m3_card_abrir("Acerca de")
+                    ui.fila()
+                    ui.insignia("M3 Expressive", 0)
+                    ui.insignia("Forja UI AOT", 4)
+                    ui.insignia("SQLite", 1)
+                    ui.fin_fila()
+                    ui.sub_titulo("Base local: tareas.db junto a dbhelper.exe (winsqlite3.dll).")
+                    ui.sub_titulo("UI inmediata nativa sobre GDI, sin GPU ni Cargo.")
+                    m3.m3_card_cerrar()
+
+                    si (m3.m3_btn_tonal("Cerrar sesión")) {
+                        usuario_id = 0
+                        usuario_nombre = ""
+                        usuario_email = ""
+                        tareas = []
+                        pantalla = "login"
+                        nav = 0
+                        filtro = 0
+                        pagina = 0
+                        login_clave = ""
+                        mensaje = "Sesión cerrada"
+                        mensaje_tipo = 0
+                    }
+                }
+            }
+        }
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
+
+main()
