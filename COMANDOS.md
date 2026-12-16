@@ -177,7 +177,8 @@ con claves ordenadas. Única divergencia deliberada: escribir `mapa.campo = v`
 
 `importar "std/ui"` da una UI inmediata al estilo de egui escrita para la ruta
 nativa: cada cuadro el programa describe los widgets y el runtime de C los dibuja
-con GDI sobre un DIB de 32 bits (doble buffer). Sin árbol retenido y sin
+sobre un DIB de 32 bits (doble buffer) con rasterizador propio con antialiasing
+(GDI sólo para el texto, con fuentes cacheadas). Sin árbol retenido y sin
 intérpretes: `forja aot` compila la UI al ejecutable.
 
 ```forja
@@ -200,8 +201,11 @@ si (ui.iniciar("Demo", 900, 600)) {
   `campo_texto`, `contrasena`, `texto_largo`, `deslizador`, `numero`,
   `progreso`, `progreso_circular`, `grafico_barras`, `insignia`, `alerta`,
   `separador`, `espacio`, `panel`/`fin_panel`, `tarjeta`/`fin_tarjeta` (alto 0 =
-  automático), `fila`/`fin_fila` y `tema("oscuro" | "claro" | "violeta" |
-  "verde" | "ambar")` y `limitar_ancho(px)` para acotar la columna.
+  automático), `fila`/`fin_fila` (flujo natural con envoltura automática),
+  `fila_celdas(n)`/`fin_fila` (N columnas iguales), `fila_responsiva(min)`/
+  `fin_fila` (columnas de al menos `min` px que se reacomodan solas),
+  `centrar_columna(ancho)` (columna centrada), `limitar_ancho(px)` y
+  `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
 - Estilo apilable: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto,
   3 texto suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
   `medida(ranura, valor)` (0 radio, 1 padding, 2 espacio, 3 tamaño de texto),

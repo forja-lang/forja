@@ -29,8 +29,9 @@ $png = Join-Path $aqui "$nombre.png"
 Push-Location $aqui
 try {
     $env:FORJA_AOT_NATIVO_OBLIGATORIO = "1"
-    & $forja aot $src $exe | Out-Null
-    if (-not (Test-Path $exe)) { throw "no compiló $Demo (AOT nativo)" }
+    Remove-Item -ErrorAction SilentlyContinue $exe
+    & $forja aot $src $exe | Out-Host
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw "no compiló $Demo (AOT nativo)" }
     $env:FORJA_UI_HEADLESS = "1"
     $env:FORJA_UI_FRAMES = "$Frames"
     $env:FORJA_UI_CAPTURA = $bmp

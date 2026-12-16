@@ -276,12 +276,13 @@ ui.fin_cuadro()
 ui.soltar()
 escribir("notas=" + a_texto(longitud(notas)))
 
-// Pestañas: primero ~37 px (x=10..47), segunda desde x=51.
+// Pestañas: cada una mide texto + 2*padding + 8 (con padding 12 y "A" ~10 px
+// son ~42 px): la segunda empieza cerca de x=61.
 ui.cuadro()
 variable tab = 0
 tab = ui.pestanas(["A", "B", "C"], tab)
 ui.fin_cuadro()
-ui.mover(60.0, 20.0)
+ui.mover(70.0, 20.0)
 ui.pulsar()
 ui.cuadro()
 tab = ui.pestanas(["A", "B", "C"], tab)
@@ -318,5 +319,139 @@ ui.cerrar()
     assert_eq!(lineas[6], "notas=4", "{salida}");
     assert_eq!(lineas[7], "tab=1", "{salida}");
     assert_eq!(lineas[8], "frames=verdadero", "{salida}");
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}
+
+#[test]
+fn ui_headless_centrar_y_fila_celdas() {
+    // Columna centrada de 300 px en 500: lx = 12 + (476-300)/2 = 100.
+    // `fila_celdas(2)` parte el ancho util (300) en dos celdas de 145 con
+    // 10 de espacio: [100,245) y [255,400). El segundo boton solo responde
+    // si el layout de grilla coloca ahi al widget.
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("grid", 500, 400)
+ui.cuadro()
+ui.centrar_columna(300.0)
+ui.fila_celdas(2)
+variable a = ui.boton_clic("A")
+variable b = ui.boton_clic("B")
+ui.fin_fila()
+ui.fin_cuadro()
+ui.mover(260.0, 30.0)
+ui.pulsar()
+ui.cuadro()
+ui.centrar_columna(300.0)
+ui.fila_celdas(2)
+a = ui.boton_clic("A")
+b = ui.boton_clic("B")
+ui.fin_fila()
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+ui.centrar_columna(300.0)
+ui.fila_celdas(2)
+a = ui.boton_clic("A")
+b = ui.boton_clic("B")
+ui.fin_fila()
+ui.fin_cuadro()
+escribir("a=" + a_texto(a))
+escribir("b=" + a_texto(b))
+
+// Ventana angosta: con 400 px utiles (ventana 430) y minimo 300 solo entra
+// una columna, asi que el segundo campo cae en la fila siguiente.
+ui.cerrar()
+ui.iniciar("grid2", 430, 400)
+ui.cuadro()
+ui.centrar_columna(406.0)
+ui.fila_responsiva(300.0)
+variable x = ui.boton_clic("X")
+variable y = ui.boton_clic("Y")
+ui.fin_fila()
+ui.fin_cuadro()
+// El boton "Y" esta en la segunda fila (y ~ 12+38+10+19 = 79), no a la
+// derecha de "X".
+ui.mover(250.0, 30.0)
+ui.pulsar()
+ui.cuadro()
+ui.centrar_columna(406.0)
+ui.fila_responsiva(300.0)
+x = ui.boton_clic("X")
+y = ui.boton_clic("Y")
+ui.fin_fila()
+ui.fin_cuadro()
+ui.soltar()
+ui.cuadro()
+ui.centrar_columna(406.0)
+ui.fila_responsiva(300.0)
+x = ui.boton_clic("X")
+y = ui.boton_clic("Y")
+ui.fin_fila()
+ui.fin_cuadro()
+escribir("angosta_x=" + a_texto(x))
+escribir("angosta_y=" + a_texto(y))
+ui.cerrar()
+"#;
+    let Some(exe) = compilar(fuente, "grid") else {
+        return;
+    };
+    let salida = correr(&exe, "0");
+    let lineas: Vec<&str> = salida.lines().collect();
+    assert_eq!(
+        lineas,
+        vec!["a=falso", "b=verdadero", "angosta_x=falso", "angosta_y=falso"],
+        "{salida}"
+    );
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}
+
+/// Guarda de píxeles del rasterizador: un botón (rect redondeado con relleno
+/// accent) debe cubrir sus 4 bordes y dejar las esquinas redondeadas fuera.
+/// Cubre el bug de las bandas de núcleo que se comían borde derecho e inferior.
+#[test]
+fn ui_captura_pinta_bordes_y_esquinas_redondeadas() {
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("pix", 200, 100)
+ui.cuadro()
+ui.boton_clic("X")
+ui.fin_cuadro()
+ui.cerrar()
+"#;
+    if !hay_clang() {
+        return;
+    }
+    let Some(exe) = compilar(fuente, "pix") else {
+        return;
+    };
+    let bmp = exe.parent().unwrap().join("cap.bmp");
+    let salida = Command::new(&exe)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "1")
+        .env("FORJA_UI_CAPTURA", &bmp)
+        .output()
+        .expect("ejecutar");
+    assert!(salida.status.success());
+    let datos = std::fs::read(&bmp).expect("bmp");
+    // Cabecera BMP (54 bytes) + filas top-down BGRA de 200x100.
+    let (ancho, alto) = (200usize, 100usize);
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let i = 54 + (y * ancho + x) * 4;
+        (datos[i + 2], datos[i + 1], datos[i]) // R, G, B
+    };
+    let es_acento = |x: usize, y: usize| {
+        let (r, g, b) = px(x, y);
+        // (99, 102, 241) con margen para la cobertura AA.
+        b > 200 && r > 70 && g > 70
+    };
+    // Botón en (12,12), alto 38, ancho mínimo 96: (12..108, 12..50).
+    assert!(es_acento(30, 31), "centro: {:?}", px(30, 31));
+    assert!(es_acento(12, 31), "borde izquierdo: {:?}", px(12, 31));
+    assert!(es_acento(107, 31), "borde derecho: {:?}", px(107, 31));
+    assert!(es_acento(30, 12), "borde superior: {:?}", px(30, 12));
+    assert!(es_acento(30, 49), "borde inferior: {:?}", px(30, 49));
+    // Esquina fuera del radio: debe quedar el fondo (14,15,19), no el acento.
+    let (r, g, b) = px(12, 12);
+    assert!(r < 40 && g < 40 && b < 40, "esquina no redondeada: {:?}", (r, g, b));
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
