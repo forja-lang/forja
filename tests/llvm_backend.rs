@@ -7,7 +7,31 @@ use std::process::Command;
 
 /// Librerías extra del runtime: winsock (`runtime.c`) no está en la libc de
 /// Windows y hay que pedirla al linkear.
-const LINK_RUNTIME: &[&str] = if cfg!(windows) { &["-lws2_32", "-lgdi32", "-lgdiplus"] } else { &[] };
+const LINK_RUNTIME: &[&str] = if cfg!(windows) {
+    &["-lws2_32", "-lgdi32"]
+} else if cfg!(target_os = "linux") {
+    &["-lm", "-l:libX11.so.6", "-pthread"]
+} else if cfg!(target_os = "macos") {
+    &[
+        "-framework",
+        "Cocoa",
+        "-framework",
+        "CoreGraphics",
+        "-framework",
+        "CoreFoundation",
+    ]
+} else {
+    &["-lm", "-pthread"]
+};
+
+/// En macOS el runtime incluye la ventana Cocoa en Objective-C (`.m`).
+fn ruta_runtime(dir: &std::path::Path) -> PathBuf {
+    dir.join(if cfg!(target_os = "macos") {
+        "forja_rt.m"
+    } else {
+        "forja_rt.c"
+    })
+}
 
 fn ir(fuente: &str) -> String {
     forja::compilar_a_llvm(fuente).expect("LLVM IR")
@@ -45,7 +69,7 @@ fn ejecutar_nativo_con_codigo(fuente: &str) -> Option<(i32, String)> {
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
-    let rt = directorio.join("forja_rt.c");
+    let rt = ruta_runtime(&directorio);
     let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     std::fs::write(&ll, ir(fuente)).expect("escribir .ll");
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
@@ -1314,7 +1338,7 @@ main()
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
-    let rt = directorio.join("forja_rt.c");
+    let rt = ruta_runtime(&directorio);
     let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     std::fs::write(&ll, ir(fuente)).expect("escribir .ll");
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
@@ -1823,7 +1847,7 @@ fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
-    let rt = directorio.join("forja_rt.c");
+    let rt = ruta_runtime(&directorio);
     let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     let ir = forja::compilar_a_llvm_desde(fuente, &raiz_repo())
         .unwrap_or_else(|e| panic!("LLVM ({nombre}): {e:?}"));

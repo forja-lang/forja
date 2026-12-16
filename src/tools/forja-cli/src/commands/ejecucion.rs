@@ -15,37 +15,58 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     let ll = directorio.join("main.ll");
     std::fs::write(&ll, ir).map_err(|e| e.to_string())?;
     // Runtime de soporte (texto, arreglos, tiempo): se compila junto al .ll.
-    let rt = directorio.join("forja_rt.c");
+    // En macOS la parte de ventana es Objective-C (Cocoa): archivo .m.
+    let rt = directorio.join(if cfg!(target_os = "macos") {
+        "forja_rt.m"
+    } else {
+        "forja_rt.c"
+    });
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).map_err(|e| e.to_string())?;
+    // Apple Clang con Objective-C + LTO es frágil: en macOS sin -flto.
+    let banderas_opt: &[&str] = if cfg!(target_os = "macos") {
+        &["-O3", "-Wno-override-module"]
+    } else {
+        &["-O3", "-flto", "-Wno-override-module"]
+    };
     let (compilador, banderas) = if std::process::Command::new("clang")
         .arg("--version")
         .output()
         .is_ok()
     {
-        ("clang", vec!["-O3", "-flto", "-Wno-override-module"])
+        ("clang", banderas_opt.to_vec())
     } else if std::process::Command::new("cc")
         .arg("--version")
         .output()
         .is_ok()
     {
-        ("cc", vec!["-O3", "-flto"])
+        ("cc", banderas_opt.to_vec())
     } else if std::process::Command::new("gcc")
         .arg("--version")
         .output()
         .is_ok()
     {
-        ("gcc", vec!["-O3", "-flto"])
+        ("gcc", banderas_opt.to_vec())
     } else {
         return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
     let mut orden = std::process::Command::new(compilador);
     orden.args(banderas).arg("-o").arg(salida).arg(&ll).arg(&rt);
-    // winsock (`runtime.c`) no está en la libc de Windows: hay que linkearla.
-    #[cfg(windows)]
-    {
+    if cfg!(windows) {
+        // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");
         orden.arg("-lgdi32");
-        orden.arg("-lgdiplus");
+    } else if cfg!(target_os = "linux") {
+        // Ventana X11 (`ui.c`): se enlaza contra el runtime del sistema.
+        orden.arg("-lm");
+        orden.arg("-l:libX11.so.6");
+        orden.arg("-pthread");
+    } else if cfg!(target_os = "macos") {
+        orden.arg("-framework").arg("Cocoa");
+        orden.arg("-framework").arg("CoreGraphics");
+        orden.arg("-framework").arg("CoreFoundation");
+    } else {
+        orden.arg("-lm");
+        orden.arg("-pthread");
     }
     let out = orden
         .output()

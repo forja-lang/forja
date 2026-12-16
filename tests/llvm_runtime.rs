@@ -23,21 +23,34 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("forja_rt_test_{}_{}", std::process::id(), n));
     std::fs::create_dir_all(&dir).expect("dir temporal");
-    let rt = dir.join("forja_rt.c");
+    let rt = dir.join(if cfg!(target_os = "macos") {
+        "forja_rt.m"
+    } else {
+        "forja_rt.c"
+    });
     let main = dir.join("main.c");
     let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
     std::fs::write(&main, driver).expect("escribir driver");
     let mut cmd = Command::new("clang");
     cmd.args(["-O1", "-w", "-o"]).arg(&exe).arg(&main).arg(&rt);
-    // winsock (`runtime.c`) no está en la libc de Windows.
+    // winsock/GDI (`runtime.c`/`ui.c`) no están en la libc de Windows.
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
-        cmd.arg("-lgdiplus");
-    }
-    if !cfg!(windows) {
-        cmd.arg("-pthread");
+    } else if cfg!(target_os = "linux") {
+        cmd.args(["-lm", "-l:libX11.so.6", "-pthread"]);
+    } else if cfg!(target_os = "macos") {
+        cmd.args([
+            "-framework",
+            "Cocoa",
+            "-framework",
+            "CoreGraphics",
+            "-framework",
+            "CoreFoundation",
+        ]);
+    } else {
+        cmd.arg("-lm").arg("-pthread");
     }
     let salida = cmd.output().expect("clang");
     assert!(
@@ -415,9 +428,17 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
-        cmd.arg("-lgdiplus");
+    } else if cfg!(target_os = "macos") {
+        cmd.args([
+            "-framework",
+            "Cocoa",
+            "-framework",
+            "CoreGraphics",
+            "-framework",
+            "CoreFoundation",
+        ]);
     } else {
-        cmd.arg("-pthread");
+        cmd.arg("-lm").arg("-pthread");
     }
     let salida = cmd.output().expect("clang");
     assert!(

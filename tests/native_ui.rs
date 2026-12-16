@@ -10,9 +10,20 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const LINK_RUNTIME: &[&str] = if cfg!(windows) {
-    &["-lws2_32", "-lgdi32", "-lgdiplus"]
+    &["-lws2_32", "-lgdi32"]
+} else if cfg!(target_os = "linux") {
+    &["-lm", "-l:libX11.so.6", "-pthread"]
+} else if cfg!(target_os = "macos") {
+    &[
+        "-framework",
+        "Cocoa",
+        "-framework",
+        "CoreGraphics",
+        "-framework",
+        "CoreFoundation",
+    ]
 } else {
-    &[]
+    &["-lm", "-pthread"]
 };
 
 fn hay_clang() -> bool {
@@ -34,7 +45,11 @@ fn compilar(fuente: &str, nombre: &str) -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("forja_ui_{nombre}_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let ll = dir.join("main.ll");
-    let rt = dir.join("forja_rt.c");
+    let rt = dir.join(if cfg!(target_os = "macos") {
+        "forja_rt.m"
+    } else {
+        "forja_rt.c"
+    });
     let exe = dir.join(if cfg!(windows) { "ui.exe" } else { "ui" });
     let ir = forja::compilar_a_llvm_desde(fuente, &raiz())
         .unwrap_or_else(|e| panic!("LLVM ({nombre}): {e:?}"));
@@ -549,7 +564,7 @@ fn escribir_bmp32(ruta: &std::path::Path, w: usize, h: usize, r: u8, g: u8, b: u
     std::fs::write(ruta, d).unwrap();
 }
 
-/// `ui.imagen` decodifica un BMP (GDI+), lo escala y lo pinta en su rect;
+/// `ui.imagen` decodifica un BMP (stb_image), lo escala y lo pinta en su rect;
 /// una ruta inexistente devuelve falso y no ocupa layout.
 #[test]
 fn ui_imagen_decodifica_escala_y_falla_limpio() {
