@@ -7,6 +7,59 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### UI nativa multiplataforma: ventana X11 (Linux) y Cocoa (macOS), `stb_image`/`stb_truetype`
+
+- **Ventana nativa de `std/ui` en las tres plataformas** (`src/backend_llvm/ui.c`):
+  - **Linux (X11)**: backend X11 declarando a mano el subconjunto de Xlib que
+    se usa (tipos y structs de eventos con el mismo ABI que `<X11/Xlib.h>`), así
+    que compila **sin `libx11-dev`** y enlaza contra `libX11.so.6` (presente en
+    cualquier escritorio X11/XWayland). Selecciona `KeyPressMask`,
+    `ButtonPress/ReleaseMask`, `PointerMotionMask`, `ExposureMask`,
+    `StructureNotifyMask` y `FocusChangeMask`; traduce `KeyPress` con
+    `XLookupString` (ASCII + Backspace/Enter), botones 1/3, movimiento,
+    `Expose` (foco al quedar visible), `ConfigureNotify` (redimensionar
+    recreando el `XImage`), `ClientMessage` (`WM_DELETE_WINDOW`) y
+    `DestroyNotify`. Presenta con `XPutImage` sobre el búfer BGRA del doble
+    buffer; cursor flecha/I-beam con `XCreateFontCursor`.
+  - **macOS (Cocoa/AppKit)**: backend Objective-C (`NSApplication`,
+    `NSWindow`, `NSView` flipped que dibuja el búfer como `CGImage`, delegate
+    para cierre/redimensión/foco, eventos de ratón y teclado). El runtime se
+    escribe automáticamente como `forja_rt.m`; en macOS se compila sin `-flto`.
+  - **Windows**: sigue con Win32/GDI para los glifos y el mismo búfer DIB.
+- **Texto y fuentes**: `stb_truetype.h` vendorizado (`src/backend_llvm/`). En
+  Linux/macOS el atlas de glifos se rasteriza con `stbtt_GetGlyphBitmap` y
+  métricas de una TTF: DejaVu/Liberation/Noto del sistema en Linux o
+  `FORJA_UI_FUENTE`/`FORJA_UI_FUENTE_NEGRITA`; fuentes del sistema en macOS.
+  Windows conserva GDI para crear el atlas una sola vez.
+- **Imágenes**: `stb_image.h` vendorizado (jpg/png/bmp) reemplaza a GDI+ en las
+  tres plataformas; se eliminan las declaraciones GDI+ y `-lgdiplus` del
+  enlace. Arreglado en `stb_image.h` el rechazo de BMP *top-down* (altura
+  negativa, el formato que usa `FORJA_UI_CAPTURA`): `(int)s->img_y >
+  STBI_MAX_DIMENSIONS` (antes comparaba el `uint32_t` y cualquier altura
+  negativa parecía gigante).
+- **Runtime en Linux**: `runtime.c` incluye `<sys/wait.h>` y `<signal.h>` fuera
+  de Windows (faltaban para compilar `waitpid`/`kill` en Linux).
+- **`RUNTIME_C`** incluye ahora `stb_image.h` (sólo JPEG/PNG/BMP) y
+  `stb_truetype.h` con `STB_IMAGE_STATIC`/`STBTT_STATIC`.
+- **Flags de enlace por sistema** en `forja aot` (`commands/ejecucion.rs`) y en
+  los tests (`llvm_backend.rs`, `llvm_runtime.rs`, `native_ui.rs`): Windows
+  `-lws2_32 -lgdi32`; Linux `-lm -l:libX11.so.6 -pthread`; macOS frameworks
+  `Cocoa`, `CoreGraphics`, `CoreFoundation` (sin `-lm`: libSystem ya trae las
+  funciones matemáticas); otros Unix `-lm -pthread`. El archivo de runtime se escribe `.m` en macOS y `.c` en el resto.
+- **CI**: `build-and-test` (Linux) instala `clang fonts-dejavu-core libx11-6`;
+  los jobs de competencias y paridad agregan `fonts-dejavu-core libx11-6`.
+- **Verificado en Linux real** (WSL Ubuntu 26.04, clang 21): compilación y
+  ejecución del runtime con X11, texto `stb_truetype` (DejaVu), imágenes
+  JPG/PNG/BMP con `stb_image`, captura BMP, ventana X11 real en WSLg y un
+  programa Forja compilado a LLVM IR en Windows y enlazado/ejecutado en Linux
+  (headless y con ventana); **`cargo test --test native_ui` 9/9 también en Linux**
+  (WSL, clang 21, headless); ABI de los structs XEvent comparado campo a campo
+  contra `<X11/Xlib.h>`.
+- **Documentación**: `README.md`, `COMANDOS.md`, `demos/ui/README.md`,
+  `apps/tareas/README.md` y el sitio `docs/` actualizados: `std/ui` tiene
+  ventana nativa en Windows/Linux/macOS, sin GDI+; requisitos de runtime en
+  Linux (`libX11.so.6` + `fonts-dejavu-core`) y macOS (Cocoa del sistema).
+
 ### App de tareas M3 Expressive (`apps/tareas/`) y teclado real en la UI nativa
 
 - **Nueva app `apps/tareas/`** (fuera de `src/`, sin primitivas nuevas en el
@@ -43,11 +96,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Capturas en `apps/tareas/capturas/` (login, registro, tareas, nueva, perfil) y
   README propio con compilación, cuenta demo (`demo@forja.dev` / `demo1234`) y
   variables `FORJA_TAREAS_PANTALLA`/`FORJA_UI_HEADLESS`.
-- **Plataforma y linkeo**: documentado que la ventana nativa de `std/ui` es
-  sólo Windows (Win32/GDI/GDI+); en Linux/macOS corre headless. Arreglado en
-  `forja aot` (`commands/ejecucion.rs`) que `-lgdi32`/`-lgdiplus` se pasaban
-  sin `#[cfg(windows)]` y rompían el enlace nativo de consola en Linux/macOS
-  (ahora van junto a `-lws2_32` sólo en Windows).
+- **Plataforma y linkeo**: arreglado en `forja aot`
+  (`commands/ejecucion.rs`) que `-lgdi32`/`-lgdiplus` se pasaban sin
+  `#[cfg(windows)]` y rompían el enlace nativo de consola en Linux/macOS (ahora
+  los flags van por sistema). La limitación «sólo Windows» quedó reemplazada
+  por la sección **UI nativa multiplataforma** de arriba: hay ventana real en
+  Windows, Linux (X11) y macOS (Cocoa).
 
 ## [0.12.0] - 2026-12-16
 
@@ -153,8 +207,8 @@ quedaron en `scratch/gui/` (builds de noviembre) frente a los actuales:
 
 | | Antes (Xilem/Masonry) | Ahora (`std/ui`, AOT) | Cambio |
 |---|---|---|---|
-| App GUI mínima (hola + botón) | `hola_gui.exe`: 24,801,864 B (23.65 MiB) | `mini_ui.exe`: 100,352 B (98 KiB) | **−24,701,512 B (−99.60 %) · 247× menor** |
-| App GUI completa (catálogo de widgets) | `contador_gui.exe`: 24,802,452 B | `widgets.exe`: 197,632 B (193 KiB) | **−24,604,820 B (−99.20 %) · 125× menor** |
+| App GUI mínima (hola + botón) | `hola_gui.exe`: 24,801,864 B (23.65 MiB) | `mini_ui.exe`: 151,552 B (148 KiB) | **−24,650,312 B (−99.39 %) · 164× menor** |
+| App GUI completa (catálogo de widgets) | `contador_gui.exe`: 24,802,452 B | `widgets.exe`: 265,728 B (260 KiB) | **−24,536,724 B (−98.93 %) · 93× menor** |
 | Runtime gráfico | `forja-rt-gui-release.exe`: 24,801,280 B · `forja-rt-gui-thin.exe`: 24,802,304 B | incluido en el binario AOT (C + LLVM del programa) | — |
 | Runtime VM (`forja-rt.exe`) | 24.80 MB (runtime con GUI) | 6,180,864 B (5.89 MiB, sólo FBC) | −18.6 MB (−75 %) · 4.0× menor |
 | Compilador `forja.exe` (release) | — | 10,755,072 B (10.26 MiB) | — |

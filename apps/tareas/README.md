@@ -103,7 +103,8 @@ cd apps\tareas
 - Sin scroll en `std/ui`: la lista de tareas se pagina de a 3 tarjetas.
 - Las contraseñas usan SHA-256 con sal fija por correo (`std/hash`); alcanza
   para una app local de ejemplo, no es un KDF de producción (Argon2/bcrypt).
-- `dbhelper.exe` y `winsqlite3.dll` son Windows-específicos (la UI nativa de
-  `std/ui` también usa GDI de Windows).
+- `dbhelper.exe` y `winsqlite3.dll` son Windows-específicos: la UI de
+  `std/ui` ya es multiplataforma (Win32/X11/Cocoa), pero esta app usa SQLite
+  local vía `winsqlite3.dll`, así que la app completa corre hoy en Windows.
 - Un argumento vacío se codifica como `=` para que no desaparezca de la línea
   de comandos de `cmd /C`.

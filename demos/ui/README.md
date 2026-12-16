@@ -9,10 +9,11 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
   operaciones (rects redondeados, bordes, líneas, anillos, texto) en una lista;
   al cerrar el cuadro se compara con la anterior y **sólo se repintan los
   rectángulos que cambiaron** (un cuadro sin cambios no toca ningún píxel).
-  El rasterizador es propio y con antialiasing sobre un DIB de 32 bits (doble
-  buffer); el texto sale de un **atlas de glifos alfa 8 bits** por fuente
-  (GDI sólo se usa una vez por glifo nuevo, nunca en régimen). No hay
-  intérpretes en el medio.
+  El rasterizador es propio y con antialiasing sobre un búfer de 32 bits (doble
+  buffer); el texto sale de un **atlas de glifos alfa 8 bits** por fuente (en
+  Windows GDI sólo se usa una vez por glifo nuevo, nunca en régimen; en
+  Linux/macOS lo rasteriza `stb_truetype` la primera vez). No hay intérpretes
+  en el medio.
 - **Modular y personalizable**: todo widget se re-estiliza con la pila de
   estilo (`ui.empujar_estilo()`, `ui.color_estilo(...)`, `ui.medida(...)`,
   `ui.quitar_estilo()`): colores (fondo, panel, texto, texto suave, acento,
@@ -21,15 +22,18 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 - **Latencia en ms como métrica de primera clase**: cada `ui.fin_cuadro()` mide
   el cuadro completo (widgets + dibujo + presentación) con QPC/`monotonic` y lo
   expone con `ui.latencia_ms()`, `ui.latencia_promedio_ms()` y `ui.frames()`.
-- **Peso**: un ejecutable AOT con `std/ui` mide ~100–200 KB (`mini` 98 KiB,
-  `widgets.exe` 193 KiB) y compila en ~3–4 s; la GUI anterior Xilem/Masonry
+- **Peso**: un ejecutable AOT con `std/ui` mide ~150–260 KB (`mini` 148 KiB,
+  `widgets.exe` 260 KiB; incluye `stb_image` + `stb_truetype` para Linux/macOS,
+  y `tareas.exe` 215 KiB) y compila en ~3–4 s; la GUI anterior Xilem/Masonry
   pesaba ~24,8 MB por app. `Cargo.lock` bajó de 637 a 263 paquetes (−58,7 %).
 - **Capturas de referencia** (generadas con `ui.ps1`/headless, commiteadas):
   `widgets.png` (todos los widgets), `fotos.png` (grilla de fotos cargando) y
   `formulario.png`.
-- **Plataforma**: ventana nativa **sólo Windows** (Win32 + GDI + GDI+). En
-  Linux/macOS corre únicamente headless (sin dibujo); las apps de consola AOT
-  sí compilan nativo en Linux/macOS.
+- **Plataforma**: ventana nativa en **Windows** (Win32 + GDI para glifos),
+  **Linux** (X11 enlazando `libX11.so.6`, sin `libx11-dev`; fuentes DejaVu o
+  `FORJA_UI_FUENTE`) y **macOS** (Cocoa/AppKit en Objective-C, runtime `.m`).
+  Imágenes con `stb_image` en las tres (sin GDI+). Headless y capturas BMP
+  funcionan en todas; en Linux no hace falta servidor X para headless.
 - **Headless para CI**: `FORJA_UI_HEADLESS=1` corre sin ventana (dibuja igual
   en Windows sobre el DIB) y `FORJA_UI_FRAMES=N` corta solo; la entrada se
   guiona con `ui.mover(x, y)`, `ui.pulsar()`, `ui.soltar()` y `ui.tecla(c)`.
@@ -102,7 +106,7 @@ Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 | datos | `progreso`, `progreso_circular(v, tam)`, `grafico_barras(valores, max)`, `insignia(texto, tipo)` |
 | feedback | `alerta(texto, tipo)` (0 info, 1 éxito, 2 aviso, 3 error), `insignia` con los mismos tipos |
 | contenedores | `fila`/`fin_fila`, `fila_celdas(n)`/`fin_fila`, `fila_responsiva(min)`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` (las tarjetas y paneles se pueden poner dentro de celdas) |
-| imágenes | `imagen(ruta, ancho, alto)` — jpg/png/bmp decodificada con GDI+ (cacheada por ruta) y escalada bilineal; `ancho` 0 = ancho de celda/columna, `alto` 0 = proporcional; devuelve falso si falla |
+| imágenes | `imagen(ruta, ancho, alto)` — jpg/png/bmp decodificada con `stb_image` (cacheada por ruta) y escalada bilineal; `ancho` 0 = ancho de celda/columna, `alto` 0 = proporcional; devuelve falso si falla |
 | layout | `centrar_columna(ancho)`, `limitar_ancho(px)` |
 
 Estilo: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto, 3 texto
@@ -118,7 +122,7 @@ prearmados con `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
   Entrada, Datos y avisos), sin sub-pestañas.
 - **Fotos**: grilla responsiva (`fila_responsiva(260)`) con carga progresiva
   de una fotografía por cuadro; la cabecera muestra los ms del cuadro (la
-  decodificación GDI+ + el escalado bilineal de la foto nueva incluidos). Las
+  decodificación `stb_image` + el escalado bilineal de la foto nueva incluidos). Las
   fotos salen de `demos/ui/fotos/` (o `fotos/` si se corre desde ahí): se puede
   soltar cualquier `.jpg/.jpeg/.png/.bmp` ahí. Botones Reiniciar / Cargar todas
   y casilla para repetir la carga. `FORJA_UI_TAB=1` arranca en esta pestaña.
@@ -169,9 +173,11 @@ rasterizado por spans y el repintado por rectángulos sucios lo bajaron ~60×.
 
 ## Cómo está hecho
 
-- Imágenes: `ui.imagen` decodifica con GDI+ (API plana) a 32bpp BGRA y guarda
-  el buffer en una caché por ruta (hasta 64 imágenes); pintar es un escalado
-  bilineal entero; un cuadro donde no cambia ninguna imagen no se repinta.
+- Imágenes: `ui.imagen` decodifica con `stb_image` (jpg/png/bmp) a 32bpp y
+  guarda el buffer en una caché por ruta (hasta 64 imágenes); pintar es un
+  escalado bilineal entero; un cuadro donde no cambia ninguna imagen no se
+  repinta. `stb_image`/`stb_truetype` van vendorizados en `src/backend_llvm/`
+  y se incluyen en `RUNTIME_C`.
 - `src/backend_llvm/ui.c` — estado de la UI, layout en columna/fila/celdas con
   `fila_responsiva`, widgets inmediatos, pila de estilo, cronómetro y dibujo:
   lista de operaciones con comparación contra el cuadro anterior y repintado
@@ -179,9 +185,11 @@ rasterizado por spans y el repintado por rectángulos sucios lo bajaron ~60×.
   cobertura fraccional (SDF de rect redondeado con `sqrt` sólo en esquinas,
   relleno por spans con stores de 64 bits, bordes con banda de esquinas, líneas
   y anillos) y texto con atlas de glifos alfa 8 bits por (tamaño, peso) creado
-  bajo demanda con un DIB de raspado compartido. `WM_SIZE` recrea el
-  backbuffer e invalida la lista anterior. En Linux sólo corre headless (la
-  lógica y el cronómetro, sin dibujo).
+  bajo demanda con un búfer de raspado compartido (GDI en Windows;
+  `stb_truetype` en Linux/macOS). `WM_SIZE`/`ConfigureNotify`/`windowDidResize`
+  recrean el backbuffer e invalidan la lista anterior. La ventana es Win32 en
+  Windows, X11 en Linux y Cocoa en macOS; sin servidor gráfico queda
+  `FORJA_UI_HEADLESS=1`.
 - `library/std/ui.fa` — API pública en Forja sobre las primitivas `_ui_*`.
 - `tests/native_ui.rs` — clic, casilla, deslizador, campo, contraseña, área de
   texto, pestañas, selector y número con entrada guionada en headless, layout
