@@ -38,6 +38,12 @@
 #define FORJA_UI_MAX_PILAS 16
 #define FORJA_UI_MAX_TECLAS 32
 #define FORJA_UI_MAX_FUENTES 32
+#ifndef FW_NORMAL
+#define FW_NORMAL 400
+#endif
+#ifndef FW_SEMIBOLD
+#define FW_SEMIBOLD 600
+#endif
 
 typedef struct {
     int r, g, b;
@@ -79,11 +85,47 @@ typedef struct {
     char texto[FORJA_UI_MAX_TEXTO];
 } ForjaUiCampo;
 
+typedef enum { OP_LLENAR, OP_REDONDO, OP_BORDE, OP_LINEA, OP_ANILLO, OP_TEXTO } ForjaUiTipoOp;
+
+typedef struct {
+    int32_t tipo;
+    int32_t alineacion;
+    int32_t peso;
+    int32_t txt_off;
+    int32_t txt_len;
+    int64_t tam;
+    double x, y, w, h;
+    double r, grosor;
+    double x2, y2;
+    double desde, hasta;
+    double ancho;          /* ancho real del texto (medido con el atlas) */
+    ForjaUiColor c;
+} ForjaUiOp;
+
+typedef struct {
+    ForjaUiOp *ops;
+    int n, cap;
+    char *pool;
+    int pool_usado, pool_cap;
+} ForjaUiLista;
+
+typedef struct {
+    int x0, y0, x1, y1;
+} ForjaUiRect;
+
 typedef struct {
     int64_t tam;
     int peso;
-    void *h;
+    void *h;               /* HFONT */
     int alto;
+    int cell_w, cell_h;
+    int cols, filas;
+    int atlas_w, atlas_h;
+    int usado;
+    unsigned char *mapa;   /* alfa 8 bits: atlas_w x atlas_h */
+    int cp_cell[1024];
+    int cp_adv[1024];
+    unsigned char cp_caja[1024][4]; /* caja de tinta dentro de la celda */
 } ForjaUiFuente;
 
 typedef struct {
@@ -97,7 +139,15 @@ typedef struct {
     void *bmp;       /* HBITMAP */
     void *bmp_previo;
     void *datos;     /* bits del DIB */
-    int gdi_sucio;   /* hay llamadas GDI pendientes de volcar al DIB */
+    void *ast_dc;    /* HDC/DIB de raspado para glifos nuevos */
+    void *ast_bmp;
+    void *ast_bits;
+    int ast_w, ast_h;
+    ForjaUiLista lista;   /* operaciones de este cuadro */
+    ForjaUiLista prev;    /* las del cuadro anterior (referencia para diffs) */
+    int prev_valido;
+    int sin_cache;   /* FORJA_UI_SIN_CACHE=1: repintar todo siempre (bench) */
+    int clip_x0, clip_y0, clip_x1, clip_y1;
     void *ventana;   /* HWND */
     ForjaUiFuente fuentes[FORJA_UI_MAX_FUENTES];
     int fuentes_n;
@@ -208,201 +258,329 @@ static ForjaUiColor forja_ui_mezcla(ForjaUiColor a, ForjaUiColor b, double t) {
     return r;
 }
 
-/* ── dibujo: rasterizador con AA + GDI para el texto ────────────────────── */
-/* Antes de escribir los bits con CPU: volcar lo que GDI haya dejado en lote. */
-static void forja_ui_sync_dib(void) {
-#ifdef _WIN32
-    if (forja_ui.gdi_sucio) {
-        GdiFlush();
-        forja_ui.gdi_sucio = 0;
-    }
-#endif
+/* ── dibujo: lista de operaciones, rasterizador AA y texto con atlas ───── *
+ *
+ * Los widgets no dibujan: registran una operación (rect relleno, redondeado,
+ * borde, línea, anillo o texto) en la lista del cuadro. Al cerrarlo se compara
+ * la lista con la del cuadro anterior y sólo se rasterizan (y se copian a la
+ * ventana) los rectángulos donde cambió algo; un cuadro sin cambios no toca
+ * ni un píxel.
+ *
+ * El texto no usa GDI en el cuadro: cada fuente (tamaño, peso) tiene un atlas
+ * de alfa 8 bits creado una vez (ASCII se vuelca de una pasada; el resto de
+ * codepoints UTF-8 se añaden bajo demanda) y se compone con mezcla entera
+ * sobre los bits del DIB.
+ *
+ * Rasterizado: los rects con coordenadas enteras llenan por spans con stores
+ * de 64 bits; el antialiasing (SDF) sólo se evalúa en las bandas de borde y
+ * las esquinas. Las coordenadas fraccionarias caen al camino SDF genérico.
+ */
+
+static uint32_t *forja_ui_bits(void) { return (uint32_t *)forja_ui.datos; }
+
+static uint32_t forja_ui_color32(ForjaUiColor c) {
+    return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b | 0xFF000000u;
 }
 
-static void forja_ui_px(int x, int y, ForjaUiColor c, double a) {
-    if (!forja_ui.datos || a <= 0.0) return;
-    if (x < 0 || y < 0 || x >= (int)forja_ui.ancho || y >= (int)forja_ui.alto) return;
-    if (a > 1.0) a = 1.0;
-    unsigned char *p = (unsigned char *)forja_ui.datos
-                       + ((size_t)y * (size_t)forja_ui.ancho + (size_t)x) * 4;
-    if (a >= 0.999) {
-        p[0] = (unsigned char)c.b;
-        p[1] = (unsigned char)c.g;
-        p[2] = (unsigned char)c.r;
-        p[3] = 255;
-        return;
-    }
-    double ia = 1.0 - a;
-    p[0] = (unsigned char)(p[0] * ia + c.b * a + 0.5);
-    p[1] = (unsigned char)(p[1] * ia + c.g * a + 0.5);
-    p[2] = (unsigned char)(p[2] * ia + c.r * a + 0.5);
-    p[3] = 255;
+/* Mezcla `s` sobre `d` con alfa 0..255 (canales B,G,R en 32 bits). */
+static inline uint32_t forja_ui_mezclar32(uint32_t d, uint32_t s, unsigned a) {
+    if (a >= 255u) return s;
+    unsigned ia = 256u - a;
+    uint32_t rb = ((d & 0x00FF00FFu) * ia + (s & 0x00FF00FFu) * a) >> 8;
+    uint32_t g = ((d & 0x0000FF00u) * ia + (s & 0x0000FF00u) * a) >> 8;
+    return (rb & 0x00FF00FFu) | (g & 0x0000FF00u) | 0xFF000000u;
 }
 
-/* Distancia con signo a un rect redondeado (negativa adentro). sqrt sólo en
- * las 4 esquinas: el resto son distancias axiales. */
+static void forja_ui_span(int x0, int x1, int py, uint32_t s) {
+    if (py < forja_ui.clip_y0 || py >= forja_ui.clip_y1) return;
+    if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
+    if (x1 > forja_ui.clip_x1) x1 = forja_ui.clip_x1;
+    if (x0 >= x1) return;
+    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho + x0;
+    int n = x1 - x0;
+    if (n >= 8) {
+        if ((uintptr_t)p & 4u) { *p++ = s; n--; }
+        uint64_t s2 = ((uint64_t)s << 32) | (uint64_t)s;
+        uint64_t *q = (uint64_t *)p;
+        int m = n >> 1;
+        while (m >= 4) { q[0] = s2; q[1] = s2; q[2] = s2; q[3] = s2; q += 4; m -= 4; }
+        while (m-- > 0) *q++ = s2;
+        p = (uint32_t *)q;
+        n &= 1;
+    }
+    while (n-- > 0) *p++ = s;
+}
+
+static void forja_ui_px(int px, int py, uint32_t s, double a) {
+    if (px < forja_ui.clip_x0 || px >= forja_ui.clip_x1
+        || py < forja_ui.clip_y0 || py >= forja_ui.clip_y1) return;
+    if (a <= 0.0) return;
+    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho + px;
+    if (a >= 0.999) { *p = s; return; }
+    unsigned ia = (unsigned)(a * 256.0 + 0.5);
+    if (ia == 0) return;
+    *p = forja_ui_mezclar32(*p, s, ia > 255u ? 255u : ia);
+}
+
+/* Distancia con signo a un rect redondeado (negativa adentro); sqrt sólo en
+ * las 4 esquinas. */
 static double forja_ui_sdf_rect(double px, double py, double cx, double cy,
                                 double hw, double hh, double r) {
     double qx = fabs(px - cx) - (hw - r);
     double qy = fabs(py - cy) - (hh - r);
-    if (qx > 0 && qy > 0) return sqrt(qx * qx + qy * qy) - r;
+    if (qx > 0.0 && qy > 0.0) return sqrt(qx * qx + qy * qy) - r;
     double m = qx > qy ? qx : qy;
     return m - r;
 }
 
-/* Rect redondeado relleno (`grosor` 0) o contorno de `grosor` px. */
-static void forja_ui_forma(double x, double y, double w, double h, double r,
-                           ForjaUiColor c, double grosor) {
-    if (!forja_ui.datos || w <= 0 || h <= 0) return;
-    forja_ui_sync_dib();
+static void forja_ui_forma_sdf(double x, double y, double w, double h, double r,
+                               ForjaUiColor c, double grosor) {
+    if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
     if (r > w / 2.0) r = w / 2.0;
     if (r > h / 2.0) r = h / 2.0;
-    if (r < 0) r = 0;
-    int x0 = (int)x - 1, x1 = (int)(x + w) + 2;
-    int y0 = (int)y - 1, y1 = (int)(y + h) + 2;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > (int)forja_ui.ancho) x1 = (int)forja_ui.ancho;
-    if (y1 > (int)forja_ui.alto) y1 = (int)forja_ui.alto;
-    if (r <= 0.01 && grosor <= 0.0) {
-        for (int py = y0; py < y1; py++) {
-            unsigned char *fila = (unsigned char *)forja_ui.datos
-                                  + ((size_t)py * (size_t)forja_ui.ancho + (size_t)x0) * 4;
-            for (int px = x0; px < x1; px++) {
-                fila[0] = (unsigned char)c.b;
-                fila[1] = (unsigned char)c.g;
-                fila[2] = (unsigned char)c.r;
-                fila[3] = 255;
-                fila += 4;
-            }
-        }
-        return;
-    }
+    if (r < 0.0) r = 0.0;
+    uint32_t s = forja_ui_color32(c);
+    int x0 = (int)floor(x) - 1, x1 = (int)ceil(x + w) + 1;
+    int y0 = (int)floor(y) - 1, y1 = (int)ceil(y + h) + 1;
+    if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
+    if (y0 < forja_ui.clip_y0) y0 = forja_ui.clip_y0;
+    if (x1 > forja_ui.clip_x1) x1 = forja_ui.clip_x1;
+    if (y1 > forja_ui.clip_y1) y1 = forja_ui.clip_y1;
     double cx = x + w / 2.0, cy = y + h / 2.0, hw = w / 2.0, hh = h / 2.0;
-    /* Interior pleno (sin cobertura parcial): copia directa. */
-    double ix0 = ceil(x + r), ix1 = floor(x + w - r);
-    double iy0 = ceil(y + r), iy1 = floor(y + h - r);
-    if (grosor <= 0.0 && ix1 > ix0 && iy1 > iy0) {
-        int ax0 = (int)ix0 < x0 ? x0 : (int)ix0;
-        int ax1 = (int)ix1 > x1 ? x1 : (int)ix1;
-        int ay0 = (int)iy0 < y0 ? y0 : (int)iy0;
-        int ay1 = (int)iy1 > y1 ? y1 : (int)iy1;
-        for (int py = ay0; py < ay1; py++) {
-            unsigned char *fila = (unsigned char *)forja_ui.datos
-                                  + ((size_t)py * (size_t)forja_ui.ancho + (size_t)ax0) * 4;
-            for (int px = ax0; px < ax1; px++) {
-                fila[0] = (unsigned char)c.b;
-                fila[1] = (unsigned char)c.g;
-                fila[2] = (unsigned char)c.r;
-                fila[3] = 255;
-                fila += 4;
-            }
-        }
-    }
-    double lim_der = cx + hw - grosor - 0.5, lim_izq = cx - (hw - grosor - 0.5);
-    double lim_aba = cy + hh - grosor - 0.5, lim_arr = cy - (hh - grosor - 0.5);
     for (int py = y0; py < y1; py++) {
         double fy = (double)py + 0.5;
-        /* Interior pleno: en relleno ya se copió; en borde queda fuera. */
-        int en_nucleo_y = grosor > 0.0
-            ? (fy >= lim_arr && fy <= lim_aba)
-            : (fy > iy0 && fy < iy1);
         for (int px = x0; px < x1; px++) {
-            double fx = (double)px + 0.5;
-            if (en_nucleo_y) {
-                double izq = grosor > 0.0 ? lim_izq : ix0 + 1.0;
-                double der = grosor > 0.0 ? lim_der : ix1 - 1.0;
-                if (fx >= izq && fx <= der) {
-                    int salto = (int)der;   /* el for suma 1 después */
-                    if (salto > px) px = salto;
-                    continue;
-                }
-            }
-            double d = forja_ui_sdf_rect(fx, fy, cx, cy, hw, hh, r);
+            double d = forja_ui_sdf_rect((double)px + 0.5, fy, cx, cy, hw, hh, r);
             double cov = 0.5 - d;
             if (cov <= 0.0) continue;
             if (cov > 1.0) cov = 1.0;
             if (grosor > 0.0) {
-                double adentro = 0.5 - (d + grosor);
-                if (adentro > 0.0) cov -= (adentro > 1.0 ? 1.0 : adentro);
+                double ad = 0.5 - (d + grosor);
+                if (ad > 0.0) cov -= ad > 1.0 ? 1.0 : ad;
                 if (cov <= 0.0) continue;
             }
-            forja_ui_px(px, py, c, cov);
+            forja_ui_px(px, py, s, cov);
         }
     }
 }
 
-static void forja_ui_llenar(double x, double y, double w, double h, ForjaUiColor c) {
-    forja_ui_forma(x, y, w, h, 0.0, c, 0.0);
+static void forja_ui_rect_lleno(double x, double y, double w, double h, ForjaUiColor c) {
+    if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
+    if (x == floor(x) && y == floor(y) && w == floor(w) && h == floor(h)) {
+        int ix = (int)x, iy = (int)y, ix1 = ix + (int)w, iy1 = iy + (int)h;
+        if (ix < forja_ui.clip_x0) ix = forja_ui.clip_x0;
+        if (ix1 > forja_ui.clip_x1) ix1 = forja_ui.clip_x1;
+        if (iy < forja_ui.clip_y0) iy = forja_ui.clip_y0;
+        if (iy1 > forja_ui.clip_y1) iy1 = forja_ui.clip_y1;
+        if (ix >= ix1 || iy >= iy1) return;
+        uint32_t s = forja_ui_color32(c);
+        for (int py = iy; py < iy1; py++) forja_ui_span(ix, ix1, py, s);
+        return;
+    }
+    forja_ui_forma_sdf(x, y, w, h, 0.0, c, 0.0);
 }
 
-static void forja_ui_redondo(double x, double y, double w, double h, int64_t radio, ForjaUiColor c) {
-    forja_ui_forma(x, y, w, h, (double)radio, c, 0.0);
+static void forja_ui_redondo_r(double x, double y, double w, double h, double r, ForjaUiColor c) {
+    if (r <= 0.01) { forja_ui_rect_lleno(x, y, w, h, c); return; }
+    if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
+    if (x != floor(x) || y != floor(y) || w != floor(w) || h != floor(h) || r != floor(r)) {
+        forja_ui_forma_sdf(x, y, w, h, r, c, 0.0);
+        return;
+    }
+    int ix = (int)x, iy = (int)y, iw = (int)w, ih = (int)h, ir = (int)r;
+    if (ir > iw / 2) ir = iw / 2;
+    if (ir > ih / 2) ir = ih / 2;
+    uint32_t s = forja_ui_color32(c);
+    double cx = x + w / 2.0, cy = y + h / 2.0, hw = w / 2.0, hh = h / 2.0;
+    int py0 = iy > forja_ui.clip_y0 ? iy : forja_ui.clip_y0;
+    int py1 = iy + ih < forja_ui.clip_y1 ? iy + ih : forja_ui.clip_y1;
+    for (int py = py0; py < py1; py++) {
+        double fy = (double)py + 0.5;
+        double dy = fabs(fy - cy);
+        if (dy <= hh - ir) {
+            forja_ui_span(ix, ix + iw, py, s);
+            continue;
+        }
+        if (iw > 2 * ir) forja_ui_span(ix + ir, ix + iw - ir, py, s);
+        int b0 = ix < forja_ui.clip_x0 ? forja_ui.clip_x0 : ix;
+        int b1 = ix + ir > forja_ui.clip_x1 ? forja_ui.clip_x1 : ix + ir;
+        for (int px = b0; px < b1; px++) {
+            double d = forja_ui_sdf_rect((double)px + 0.5, fy, cx, cy, hw, hh, (double)ir);
+            forja_ui_px(px, py, s, 0.5 - d);
+        }
+        b0 = ix + iw - ir > forja_ui.clip_x0 ? ix + iw - ir : forja_ui.clip_x0;
+        b1 = ix + iw < forja_ui.clip_x1 ? ix + iw : forja_ui.clip_x1;
+        for (int px = b0; px < b1; px++) {
+            double d = forja_ui_sdf_rect((double)px + 0.5, fy, cx, cy, hw, hh, (double)ir);
+            forja_ui_px(px, py, s, 0.5 - d);
+        }
+    }
 }
 
-static void forja_ui_borde(double x, double y, double w, double h, int64_t radio, ForjaUiColor c) {
-    forja_ui_forma(x, y, w, h, (double)radio, c, 1.0);
+static void forja_ui_borde_px(int px, int py, double cx, double cy, double hw,
+                              double hh, double r, uint32_t s) {
+    double d = forja_ui_sdf_rect((double)px + 0.5, (double)py + 0.5, cx, cy, hw, hh, r);
+    double cov = 0.5 - d;
+    if (cov <= 0.0) return;
+    if (cov > 1.0) cov = 1.0;
+    double ad = 0.5 - (d + 1.0);
+    if (ad > 0.0) { cov -= ad > 1.0 ? 1.0 : ad; if (cov <= 0.0) return; }
+    forja_ui_px(px, py, s, cov);
 }
 
-static void forja_ui_linea(double x1, double y1, double x2, double y2, ForjaUiColor c) {
+static void forja_ui_borde_r(double x, double y, double w, double h, double r, ForjaUiColor c) {
+    if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
+    int entero = x == floor(x) && y == floor(y) && w == floor(w) && h == floor(h) && r == floor(r);
+    int ix = (int)x, iy = (int)y, iw = (int)w, ih = (int)h, ir = (int)r;
+    if (!entero || iw < 1 || ih < 1) {
+        forja_ui_forma_sdf(x, y, w, h, r, c, 1.0);
+        return;
+    }
+    if (ir > iw / 2) ir = iw / 2;
+    if (ir > ih / 2) ir = ih / 2;
+    if (ir == 0) {
+        forja_ui_rect_lleno(x, y, w, 1.0, c);
+        forja_ui_rect_lleno(x, y + h - 1.0, w, 1.0, c);
+        forja_ui_rect_lleno(x, y + 1.0, 1.0, h - 2.0, c);
+        forja_ui_rect_lleno(x + w - 1.0, y + 1.0, 1.0, h - 2.0, c);
+        return;
+    }
+    uint32_t s = forja_ui_color32(c);
+    double cx = x + w / 2.0, cy = y + h / 2.0, hw = w / 2.0, hh = h / 2.0;
+    int py0 = iy > forja_ui.clip_y0 ? iy : forja_ui.clip_y0;
+    int py1 = iy + ih < forja_ui.clip_y1 ? iy + ih : forja_ui.clip_y1;
+    for (int py = py0; py < py1; py++) {
+        double fy = (double)py + 0.5;
+        double dy = fabs(fy - cy);
+        if (dy <= hh - ir) {
+            forja_ui_span(ix, ix + 1, py, s);
+            forja_ui_span(ix + iw - 1, ix + iw, py, s);
+            continue;
+        }
+        if (py == iy || py == iy + ih - 1) {
+            forja_ui_span(ix + ir, ix + iw - ir, py, s);
+        }
+        int b0 = ix < forja_ui.clip_x0 ? forja_ui.clip_x0 : ix;
+        int b1 = ix + ir > forja_ui.clip_x1 ? forja_ui.clip_x1 : ix + ir;
+        for (int px = b0; px < b1; px++) {
+            forja_ui_borde_px(px, py, cx, cy, hw, hh, (double)ir, s);
+        }
+        b0 = ix + iw - ir > forja_ui.clip_x0 ? ix + iw - ir : forja_ui.clip_x0;
+        b1 = ix + iw < forja_ui.clip_x1 ? ix + iw : forja_ui.clip_x1;
+        for (int px = b0; px < b1; px++) {
+            forja_ui_borde_px(px, py, cx, cy, hw, hh, (double)ir, s);
+        }
+    }
+}
+
+static void forja_ui_linea_r(double x1, double y1, double x2, double y2, ForjaUiColor c) {
     if (!forja_ui.datos) return;
-    forja_ui_sync_dib();
+    uint32_t s = forja_ui_color32(c);
     double dx = x2 - x1, dy = y2 - y1;
     double largo2 = dx * dx + dy * dy;
     double radio = 1.1;
     int x0 = (int)floor(x1 < x2 ? x1 : x2) - 2, x1i = (int)ceil(x1 > x2 ? x1 : x2) + 2;
     int y0 = (int)floor(y1 < y2 ? y1 : y2) - 2, y1i = (int)ceil(y1 > y2 ? y1 : y2) + 2;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1i > (int)forja_ui.ancho) x1i = (int)forja_ui.ancho;
-    if (y1i > (int)forja_ui.alto) y1i = (int)forja_ui.alto;
+    if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
+    if (y0 < forja_ui.clip_y0) y0 = forja_ui.clip_y0;
+    if (x1i > forja_ui.clip_x1) x1i = forja_ui.clip_x1;
+    if (y1i > forja_ui.clip_y1) y1i = forja_ui.clip_y1;
     for (int py = y0; py < y1i; py++) {
         for (int px = x0; px < x1i; px++) {
             double fx = (double)px + 0.5 - x1, fy = (double)py + 0.5 - y1;
-            double t = largo2 > 0 ? (fx * dx + fy * dy) / largo2 : 0.0;
-            if (t < 0) t = 0;
-            if (t > 1) t = 1;
+            double t = largo2 > 0.0 ? (fx * dx + fy * dy) / largo2 : 0.0;
+            if (t < 0.0) t = 0.0;
+            if (t > 1.0) t = 1.0;
             double ax = fx - t * dx, ay = fy - t * dy;
             double cov = 0.5 + radio - sqrt(ax * ax + ay * ay);
-            if (cov > 0) forja_ui_px(px, py, c, cov > 1 ? 1 : cov);
+            if (cov > 0.0) forja_ui_px(px, py, s, cov > 1.0 ? 1.0 : cov);
         }
     }
 }
 
-/* Anillo (o arco): `desde`/`hasta` en radianes, 0 = arriba y sentido horario. */
-static void forja_ui_anillo(double cx, double cy, double radio, double grosor,
-                            double desde, double hasta, ForjaUiColor c) {
+static void forja_ui_anillo_r(double cx, double cy, double radio, double grosor,
+                              double desde, double hasta, ForjaUiColor c) {
     if (!forja_ui.datos) return;
-    forja_ui_sync_dib();
+    uint32_t s = forja_ui_color32(c);
     double medio = radio - grosor / 2.0;
     double r_ext = radio + 1.0;
-    int x0 = (int)(cx - r_ext), x1 = (int)(cx + r_ext) + 1;
-    int y0 = (int)(cy - r_ext), y1 = (int)(cy + r_ext) + 1;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > (int)forja_ui.ancho) x1 = (int)forja_ui.ancho;
-    if (y1 > (int)forja_ui.alto) y1 = (int)forja_ui.alto;
+    int x0 = (int)(cx - r_ext) - 1, x1 = (int)(cx + r_ext) + 2;
+    int y0 = (int)(cy - r_ext) - 1, y1 = (int)(cy + r_ext) + 2;
+    if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
+    if (y0 < forja_ui.clip_y0) y0 = forja_ui.clip_y0;
+    if (x1 > forja_ui.clip_x1) x1 = forja_ui.clip_x1;
+    if (y1 > forja_ui.clip_y1) y1 = forja_ui.clip_y1;
+    int completo = (hasta - desde) >= 6.283185307179586 - 0.001;
     for (int py = y0; py < y1; py++) {
+        double dy = (double)py + 0.5 - cy;
         for (int px = x0; px < x1; px++) {
-            double dx = (double)px + 0.5 - cx, dy = (double)py + 0.5 - cy;
+            double dx = (double)px + 0.5 - cx;
             double dist = sqrt(dx * dx + dy * dy);
-            double a_rad = sqrt((dist - medio) * (dist - medio));
-            double cov = 0.5 + grosor / 2.0 - a_rad;
+            double ar = fabs(dist - medio);
+            double cov = 0.5 + grosor / 2.0 - ar;
             if (cov <= 0.0) continue;
-            if (hasta - desde < 6.283185307179586 - 0.001) {
+            if (!completo) {
                 double ang = atan2(dx, -dy);
-                if (ang < 0) ang += 6.283185307179586;
+                if (ang < 0.0) ang += 6.283185307179586;
                 if (ang > hasta || ang < desde) continue;
             }
             if (cov > 1.0) cov = 1.0;
-            forja_ui_px(px, py, c, cov);
+            forja_ui_px(px, py, s, cov);
         }
     }
 }
 
-/* Texto: GDI con antialias gris, fuentes cacheadas por (tamaño, peso) y
- * ExtTextOutA (una pasada, sin el maquetado de DrawTextA). */
+/* ── texto: atlas de glifos y composición propia ───────────────────────── */
+static int forja_ui_cp_utf8(const unsigned char *p, int *largo) {
+    unsigned char c = p[0];
+    if (c < 0x80) { *largo = 1; return (int)c; }
+    if ((c & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+        *largo = 2;
+        return ((int)(c & 0x1F) << 6) | (int)(p[1] & 0x3F);
+    }
+    if ((c & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+        *largo = 3;
+        return ((int)(c & 0x0F) << 12) | ((int)(p[1] & 0x3F) << 6) | (int)(p[2] & 0x3F);
+    }
+    if ((c & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
+        *largo = 4;
+        return ((int)(c & 0x07) << 18) | ((int)(p[1] & 0x3F) << 12)
+               | ((int)(p[2] & 0x3F) << 6) | (int)(p[3] & 0x3F);
+    }
+    *largo = 1;
+    return '?';
+}
+
 #ifdef _WIN32
+static void forja_ui_guardar_celda(ForjaUiFuente *f, int idx, int cp, int adv,
+                                   const unsigned char *base, int stride) {
+    f->cp_cell[cp] = idx;
+    f->cp_adv[cp] = adv;
+    int gx = (idx % f->cols) * f->cell_w, gy = (idx / f->cols) * f->cell_h;
+    unsigned char *dst = f->mapa + (size_t)gy * (size_t)f->atlas_w + gx;
+    int x0 = f->cell_w, y0 = f->cell_h, x1 = 0, y1 = 0;
+    for (int y = 0; y < f->cell_h; y++) {
+        const unsigned char *r = base + (size_t)y * (size_t)stride;
+        unsigned char *d = dst + (size_t)y * (size_t)f->atlas_w;
+        for (int x = 0; x < f->cell_w; x++) {
+            unsigned a = r[x * 4];
+            if (r[x * 4 + 1] > a) a = r[x * 4 + 1];
+            if (r[x * 4 + 2] > a) a = r[x * 4 + 2];
+            d[x] = (unsigned char)a;
+            if (a) {
+                if (x < x0) x0 = x;
+                if (x + 1 > x1) x1 = x + 1;
+                if (y < y0) y0 = y;
+                if (y + 1 > y1) y1 = y + 1;
+            }
+        }
+    }
+    f->cp_caja[cp][0] = (unsigned char)x0;
+    f->cp_caja[cp][1] = (unsigned char)y0;
+    f->cp_caja[cp][2] = (unsigned char)x1;
+    f->cp_caja[cp][3] = (unsigned char)y1;
+}
+
 static ForjaUiFuente *forja_ui_fuente(int64_t tam, int peso) {
     for (int i = 0; i < forja_ui.fuentes_n; i++) {
         if (forja_ui.fuentes[i].tam == tam && forja_ui.fuentes[i].peso == peso) {
@@ -411,55 +589,286 @@ static ForjaUiFuente *forja_ui_fuente(int64_t tam, int peso) {
     }
     if (forja_ui.fuentes_n >= FORJA_UI_MAX_FUENTES) return &forja_ui.fuentes[0];
     ForjaUiFuente *f = &forja_ui.fuentes[forja_ui.fuentes_n++];
+    memset(f, 0, sizeof *f);
     f->tam = tam;
     f->peso = peso;
+    for (int i = 0; i < 1024; i++) f->cp_cell[i] = -1;
     f->h = (void *)CreateFontA(-(int)tam, 0, 0, 0, peso, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
                                DEFAULT_PITCH | FF_SWISS, "Segoe UI");
     f->alto = (int)tam + 2;
-    if (forja_ui.dc && f->h) {
-        HDC dc = (HDC)forja_ui.dc;
-        HGDIOBJ viejo = SelectObject(dc, (HGDIOBJ)f->h);
+    int maxadv = (int)tam + 4;
+    HDC pantalla = GetDC(NULL);
+    HDC mdc = pantalla ? CreateCompatibleDC(pantalla) : NULL;
+    if (mdc) {
+        HGDIOBJ v = SelectObject(mdc, (HGDIOBJ)f->h);
         TEXTMETRICA tm;
-        if (GetTextMetricsA(dc, &tm)) f->alto = (int)tm.tmHeight;
-        SelectObject(dc, viejo);
+        if (GetTextMetricsA(mdc, &tm)) {
+            f->alto = (int)tm.tmHeight;
+            if ((int)tm.tmMaxCharWidth > maxadv) maxadv = (int)tm.tmMaxCharWidth;
+        }
+        SelectObject(mdc, v);
+        DeleteDC(mdc);
     }
+    if (pantalla) ReleaseDC(NULL, pantalla);
+    f->cell_w = maxadv + 2;
+    if (f->cell_w < 4) f->cell_w = 4;
+    f->cell_h = f->alto + 2;
+    f->cols = 32;
+    f->filas = 16;
+    f->atlas_w = f->cols * f->cell_w;
+    f->atlas_h = f->filas * f->cell_h;
+    f->mapa = (unsigned char *)calloc((size_t)f->atlas_w * (size_t)f->atlas_h, 1);
     return f;
 }
 
-static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
-    if (!forja_ui.dc || !s) return 0.0;
-    HDC dc = (HDC)forja_ui.dc;
-    ForjaUiFuente *f = forja_ui_fuente(tam, peso);
-    HGDIOBJ viejo = SelectObject(dc, (HGDIOBJ)f->h);
-    SIZE sz;
-    if (!GetTextExtentPoint32A(dc, s, (int)strlen(s), &sz)) sz.cx = (LONG)(strlen(s) * 8);
-    SelectObject(dc, viejo);
-    return (double)sz.cx + 2.0;
+static int forja_ui_scratch(int w, int h) {
+    if (forja_ui.ast_dc && w <= forja_ui.ast_w && h <= forja_ui.ast_h) return 1;
+    if (forja_ui.ast_dc) {
+        DeleteDC((HDC)forja_ui.ast_dc);
+        if (forja_ui.ast_bmp) DeleteObject((HGDIOBJ)forja_ui.ast_bmp);
+        forja_ui.ast_dc = NULL;
+        forja_ui.ast_bmp = NULL;
+        forja_ui.ast_bits = NULL;
+    }
+    int aw = w > 16 ? w : 16, ah = h > 16 ? h : 16;
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = aw;
+    bi.bmiHeader.biHeight = -ah;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HDC pantalla = GetDC(NULL);
+    HBITMAP bmp = pantalla ? CreateDIBSection(pantalla, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    HDC dc = pantalla ? CreateCompatibleDC(pantalla) : NULL;
+    if (pantalla) ReleaseDC(NULL, pantalla);
+    if (!bmp || !dc || !bits) {
+        if (bmp) DeleteObject(bmp);
+        if (dc) DeleteDC(dc);
+        return 0;
+    }
+    SelectObject(dc, (HGDIOBJ)bmp);
+    forja_ui.ast_w = aw;
+    forja_ui.ast_h = ah;
+    forja_ui.ast_dc = dc;
+    forja_ui.ast_bmp = bmp;
+    forja_ui.ast_bits = bits;
+    return 1;
 }
+
+static int forja_ui_glifo(ForjaUiFuente *f, int cp) {
+    if (cp < 0 || cp >= 1024) cp = '?';
+    if (f->cp_cell[cp] >= 0) return f->cp_cell[cp];
+    if (cp < 32) cp = ' ';
+    if (f->cp_cell[cp] >= 0) return f->cp_cell[cp];
+    if (!f->mapa || f->usado >= f->cols * f->filas) {
+        return f->cp_cell['?'] >= 0 ? f->cp_cell['?'] : -1;
+    }
+    if (!forja_ui_scratch(f->cell_w, f->cell_h)) return f->cp_cell['?'];
+    HDC dc = (HDC)forja_ui.ast_dc;
+    unsigned char *bits = (unsigned char *)forja_ui.ast_bits;
+    memset(bits, 0, (size_t)f->cell_w * (size_t)f->cell_h * 4);
+    HGDIOBJ v = SelectObject(dc, (HGDIOBJ)f->h);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255, 255, 255));
+    wchar_t wc[2];
+    int nwc;
+    if (cp < 0x10000) {
+        wc[0] = (wchar_t)cp;
+        nwc = 1;
+    } else {
+        int u = cp - 0x10000;
+        wc[0] = (wchar_t)(0xD800 + (u >> 10));
+        wc[1] = (wchar_t)(0xDC00 + (u & 0x3FF));
+        nwc = 2;
+    }
+    SIZE sz;
+    if (!GetTextExtentPoint32W(dc, wc, nwc, &sz)) sz.cx = f->cell_w - 2;
+    ExtTextOutW(dc, 1, 1, 0, NULL, wc, (UINT)nwc, NULL);
+    GdiFlush();
+    int idx = f->usado++;
+    forja_ui_guardar_celda(f, idx, cp, sz.cx, bits, forja_ui.ast_w * 4);
+    SelectObject(dc, v);
+    return idx;
+}
+
+static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
+    if (!s || !s[0]) return 0.0;
+    ForjaUiFuente *f = forja_ui_fuente(tam, peso);
+    const unsigned char *p = (const unsigned char *)s;
+    int total = 0;
+    while (*p) {
+        int largo;
+        int cp = forja_ui_cp_utf8(p, &largo);
+        p += largo;
+        int idx = forja_ui_glifo(f, cp);
+        if (idx >= 0) total += f->cp_adv[cp];
+    }
+    return (double)total + 1.0;
+}
+
+static void forja_ui_texto_raster(double x, double y, double w, double h, const char *s,
+                                  double ancho, ForjaUiColor c, int64_t tam, int alineacion, int peso) {
+    if (!s || !s[0] || !forja_ui.datos) return;
+    ForjaUiFuente *f = forja_ui_fuente(tam, peso);
+    if (!f->mapa) return;
+    int xd;
+    if (alineacion == 1) xd = (int)floor(x + (w - ancho) / 2.0 + 0.5);
+    else if (alineacion == 2) xd = (int)floor(x + w - ancho + 0.5);
+    else xd = (int)floor(x + 0.5);
+    int yd = (int)floor(y + (h - (double)f->alto) / 2.0 + 0.5);
+    uint32_t s32 = forja_ui_color32(c);
+    const unsigned char *p = (const unsigned char *)s;
+    int pen = xd;
+    uint32_t *bits = forja_ui_bits();
+    while (*p) {
+        int largo;
+        int cp = forja_ui_cp_utf8(p, &largo);
+        p += largo;
+        int idx = forja_ui_glifo(f, cp);
+        if (idx < 0) continue;
+        int adv = f->cp_adv[cp];
+        int gx = (idx % f->cols) * f->cell_w, gy = (idx / f->cols) * f->cell_h;
+        int bx0 = f->cp_caja[cp][0], by0 = f->cp_caja[cp][1];
+        int bx1 = f->cp_caja[cp][2], by1 = f->cp_caja[cp][3];
+        if (bx1 > bx0 && by1 > by0) {
+            int dx0 = pen + bx0 - 1, dx1 = pen + bx1 - 1;
+            int oy0 = yd + by0 - 1, oy1 = yd + by1 - 1;
+            if (dx0 < forja_ui.clip_x0) dx0 = forja_ui.clip_x0;
+            if (dx1 > forja_ui.clip_x1) dx1 = forja_ui.clip_x1;
+            if (oy0 < forja_ui.clip_y0) oy0 = forja_ui.clip_y0;
+            if (oy1 > forja_ui.clip_y1) oy1 = forja_ui.clip_y1;
+            for (int py = oy0; py < oy1; py++) {
+                const unsigned char *src = f->mapa
+                    + (size_t)(gy + (py - yd + 1)) * (size_t)f->atlas_w + (size_t)gx;
+                uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho + dx0;
+                for (int px = dx0; px < dx1; px++, dst++) {
+                    unsigned a = src[px - pen + 1];
+                    if (!a) continue;
+                    if (a == 255u) { *dst = s32; continue; }
+                    *dst = forja_ui_mezclar32(*dst, s32, a);
+                }
+            }
+        }
+        pen += adv;
+    }
+}
+
+static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1) {
+    if (forja_ui.con_ventana && forja_ui.ventana && forja_ui.dc) {
+        if (x1 > (int)forja_ui.ancho) x1 = (int)forja_ui.ancho;
+        if (y1 > (int)forja_ui.alto) y1 = (int)forja_ui.alto;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x0 >= x1 || y0 >= y1) return;
+        HDC pantalla = GetDC((HWND)forja_ui.ventana);
+        BitBlt(pantalla, x0, y0, x1 - x0, y1 - y0, (HDC)forja_ui.dc, x0, y0, SRCCOPY);
+        ReleaseDC((HWND)forja_ui.ventana, pantalla);
+    }
+}
+#else
+static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
+    (void)tam;
+    (void)peso;
+    return s ? (double)strlen(s) * 8.0 + 1.0 : 0.0;
+}
+static void forja_ui_texto_raster(double x, double y, double w, double h, const char *s,
+                                  double ancho, ForjaUiColor c, int64_t tam, int alineacion, int peso) {
+    (void)x; (void)y; (void)w; (void)h; (void)s; (void)ancho;
+    (void)c; (void)tam; (void)alineacion; (void)peso;
+}
+static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1) {
+    (void)x0; (void)y0; (void)x1; (void)y1;
+}
+#endif
 
 static double forja_ui_texto_ancho(const char *s, int64_t tam) {
     return forja_ui_texto_ancho_peso(s, tam, FW_NORMAL);
 }
 
+/* ── registro de operaciones ───────────────────────────────────────────── */
+static ForjaUiOp *forja_ui_op(int32_t tipo) {
+    ForjaUiLista *l = &forja_ui.lista;
+    if (l->n >= l->cap) {
+        int nc = l->cap ? l->cap * 2 : 128;
+        ForjaUiOp *no = (ForjaUiOp *)realloc(l->ops, (size_t)nc * sizeof(ForjaUiOp));
+        if (!no) return NULL;
+        l->ops = no;
+        l->cap = nc;
+    }
+    ForjaUiOp *op = &l->ops[l->n++];
+    memset(op, 0, sizeof *op);
+    op->tipo = tipo;
+    return op;
+}
+
+static int forja_ui_guardar_texto(const char *s, int len) {
+    ForjaUiLista *l = &forja_ui.lista;
+    if (l->pool_usado + len + 1 > l->pool_cap) {
+        int nc = l->pool_cap ? l->pool_cap * 2 : 4096;
+        while (nc < l->pool_usado + len + 1) nc *= 2;
+        char *np = (char *)realloc(l->pool, (size_t)nc);
+        if (!np) return -1;
+        l->pool = np;
+        l->pool_cap = nc;
+    }
+    int off = l->pool_usado;
+    memcpy(l->pool + off, s, (size_t)len);
+    l->pool[off + len] = '\0';
+    l->pool_usado += len + 1;
+    return off;
+}
+
+static void forja_ui_llenar(double x, double y, double w, double h, ForjaUiColor c) {
+    ForjaUiOp *op = forja_ui_op(OP_LLENAR);
+    if (!op) return;
+    op->x = x; op->y = y; op->w = w; op->h = h; op->c = c;
+}
+
+static void forja_ui_redondo(double x, double y, double w, double h, int64_t radio, ForjaUiColor c) {
+    ForjaUiOp *op = forja_ui_op(OP_REDONDO);
+    if (!op) return;
+    op->x = x; op->y = y; op->w = w; op->h = h; op->r = (double)radio; op->c = c;
+}
+
+static void forja_ui_borde(double x, double y, double w, double h, int64_t radio, ForjaUiColor c) {
+    ForjaUiOp *op = forja_ui_op(OP_BORDE);
+    if (!op) return;
+    op->x = x; op->y = y; op->w = w; op->h = h; op->r = (double)radio; op->grosor = 1.0; op->c = c;
+}
+
+static void forja_ui_linea(double x1, double y1, double x2, double y2, ForjaUiColor c) {
+    ForjaUiOp *op = forja_ui_op(OP_LINEA);
+    if (!op) return;
+    op->x = x1; op->y = y1; op->x2 = x2; op->y2 = y2; op->c = c;
+}
+
+static void forja_ui_anillo(double cx, double cy, double radio, double grosor,
+                            double desde, double hasta, ForjaUiColor c) {
+    ForjaUiOp *op = forja_ui_op(OP_ANILLO);
+    if (!op) return;
+    op->x = cx; op->y = cy; op->r = radio; op->grosor = grosor;
+    op->desde = desde; op->hasta = hasta; op->c = c;
+}
+
 static void forja_ui_texto_peso(double x, double y, double w, double h, const char *s,
                                 ForjaUiColor c, int64_t tam, int alineacion, int peso) {
-    if (!forja_ui.dc || !s) return;
-    HDC dc = (HDC)forja_ui.dc;
-    ForjaUiFuente *f = forja_ui_fuente(tam, peso);
-    SelectObject(dc, (HGDIOBJ)f->h);
-    int n = (int)strlen(s);
-    SIZE sz;
-    if (!GetTextExtentPoint32A(dc, s, n, &sz)) sz.cx = n * 8;
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(c.r, c.g, c.b));
-    LONG xd;
-    if (alineacion == 1) xd = (LONG)(x + (w - (double)sz.cx) / 2.0);
-    else if (alineacion == 2) xd = (LONG)(x + w - (double)sz.cx);
-    else xd = (LONG)(x + 1.0);
-    LONG yd = (LONG)(y + (h - (double)f->alto) / 2.0);
-    ExtTextOutA(dc, xd, yd, 0, NULL, s, (UINT)n, NULL);
-    forja_ui.gdi_sucio = 1;
+    const char *t = s ? s : "";
+    int len = (int)strlen(t);
+    double ancho = forja_ui_texto_ancho_peso(t, tam, peso);
+    ForjaUiOp *op = forja_ui_op(OP_TEXTO);
+    if (!op) return;
+    op->x = x; op->y = y; op->w = w; op->h = h; op->c = c;
+    op->tam = tam; op->alineacion = alineacion; op->peso = peso; op->ancho = ancho;
+    if (len > 0) {
+        int off = forja_ui_guardar_texto(t, len);
+        if (off < 0) { forja_ui.lista.n--; return; }
+        op->txt_off = off;
+        op->txt_len = len;
+    }
 }
 
 static void forja_ui_texto_en(double x, double y, double w, double h, const char *s,
@@ -467,35 +876,183 @@ static void forja_ui_texto_en(double x, double y, double w, double h, const char
     forja_ui_texto_peso(x, y, w, h, s, c, tam, alineacion, FW_NORMAL);
 }
 
-static void forja_ui_presentar(void) {
-    if (forja_ui.con_ventana && forja_ui.ventana && forja_ui.dc) {
-        forja_ui_sync_dib();
-        HDC pantalla = GetDC((HWND)forja_ui.ventana);
-        BitBlt(pantalla, 0, 0, (int)forja_ui.ancho, (int)forja_ui.alto, (HDC)forja_ui.dc, 0, 0, SRCCOPY);
-        ReleaseDC((HWND)forja_ui.ventana, pantalla);
-    }
-}
-#else
-static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
-    (void)tam; (void)peso;
-    return s ? (double)strlen(s) * 8.0 : 0.0;
-}
-static double forja_ui_texto_ancho(const char *s, int64_t tam) {
-    return forja_ui_texto_ancho_peso(s, tam, 400);
-}
-static void forja_ui_texto_peso(double x, double y, double w, double h, const char *s,
-                                ForjaUiColor c, int64_t tam, int alineacion, int peso) {
-    (void)x; (void)y; (void)w; (void)h; (void)s; (void)c; (void)tam; (void)alineacion; (void)peso;
-}
-static void forja_ui_texto_en(double x, double y, double w, double h, const char *s,
-                              ForjaUiColor c, int64_t tam, int alineacion) {
-    (void)x; (void)y; (void)w; (void)h; (void)s; (void)c; (void)tam; (void)alineacion;
-}
-static void forja_ui_presentar(void) {}
-#endif
-
 static void forja_ui_texto(double x, double y, const char *s, ForjaUiColor c, int64_t tam) {
     forja_ui_texto_en(x, y, 4000.0, (double)tam + 3.0, s, c, tam, 0);
+}
+
+/* ── comparación de listas y repintado por rectángulos sucios ──────────── */
+static int forja_ui_op_igual(const ForjaUiLista *a, int i, const ForjaUiLista *b, int j) {
+    const ForjaUiOp *p = &a->ops[i];
+    const ForjaUiOp *q = &b->ops[j];
+    if (p->tipo != q->tipo || p->alineacion != q->alineacion || p->peso != q->peso
+        || p->tam != q->tam || p->x != q->x || p->y != q->y || p->w != q->w || p->h != q->h
+        || p->r != q->r || p->grosor != q->grosor || p->x2 != q->x2 || p->y2 != q->y2
+        || p->desde != q->desde || p->hasta != q->hasta || p->ancho != q->ancho
+        || p->c.r != q->c.r || p->c.g != q->c.g || p->c.b != q->c.b
+        || p->txt_len != q->txt_len) return 0;
+    if (p->txt_len > 0
+        && memcmp(a->pool + p->txt_off, b->pool + q->txt_off, (size_t)p->txt_len) != 0) return 0;
+    return 1;
+}
+
+static void forja_ui_bbox_op(const ForjaUiOp *op, int *x0, int *y0, int *x1, int *y1) {
+    double bx0, by0, bx1, by1;
+    switch (op->tipo) {
+        case OP_LINEA:
+            bx0 = op->x < op->x2 ? op->x : op->x2;
+            by0 = op->y < op->y2 ? op->y : op->y2;
+            bx1 = (op->x > op->x2 ? op->x : op->x2) + 1.0;
+            by1 = (op->y > op->y2 ? op->y : op->y2) + 1.0;
+            break;
+        case OP_ANILLO: {
+            double e = op->r + op->grosor / 2.0;
+            bx0 = op->x - e; by0 = op->y - e;
+            bx1 = op->x + e; by1 = op->y + e;
+            break;
+        }
+        case OP_TEXTO: {
+            double xd = op->x;
+            if (op->alineacion == 1) xd = op->x + (op->w - op->ancho) / 2.0;
+            else if (op->alineacion == 2) xd = op->x + op->w - op->ancho;
+            bx0 = xd - 1.0; by0 = op->y;
+            bx1 = xd + op->ancho + 1.0; by1 = op->y + op->h;
+            break;
+        }
+        default:
+            bx0 = op->x; by0 = op->y;
+            bx1 = op->x + op->w; by1 = op->y + op->h;
+            break;
+    }
+    int a = (int)floor(bx0) - 1, b = (int)floor(by0) - 1;
+    int c = (int)ceil(bx1) + 1, d = (int)ceil(by1) + 1;
+    if (a < 0) a = 0;
+    if (b < 0) b = 0;
+    if (c > (int)forja_ui.ancho) c = (int)forja_ui.ancho;
+    if (d > (int)forja_ui.alto) d = (int)forja_ui.alto;
+    *x0 = a; *y0 = b; *x1 = c; *y1 = d;
+}
+
+static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
+    const ForjaUiOp *op = &l->ops[i];
+    switch (op->tipo) {
+        case OP_LLENAR:
+            forja_ui_rect_lleno(op->x, op->y, op->w, op->h, op->c);
+            break;
+        case OP_REDONDO:
+            forja_ui_redondo_r(op->x, op->y, op->w, op->h, op->r, op->c);
+            break;
+        case OP_BORDE:
+            forja_ui_borde_r(op->x, op->y, op->w, op->h, op->r, op->c);
+            break;
+        case OP_LINEA:
+            forja_ui_linea_r(op->x, op->y, op->x2, op->y2, op->c);
+            break;
+        case OP_ANILLO:
+            forja_ui_anillo_r(op->x, op->y, op->r, op->grosor, op->desde, op->hasta, op->c);
+            break;
+        case OP_TEXTO:
+            forja_ui_texto_raster(op->x, op->y, op->w, op->h,
+                                  op->txt_len > 0 ? l->pool + op->txt_off : "",
+                                  op->ancho, op->c, op->tam, op->alineacion, op->peso);
+            break;
+    }
+}
+
+static void forja_ui_pintar_rect(const ForjaUiRect *r) {
+    forja_ui.clip_x0 = r->x0;
+    forja_ui.clip_y0 = r->y0;
+    forja_ui.clip_x1 = r->x1;
+    forja_ui.clip_y1 = r->y1;
+    const ForjaUiLista *l = &forja_ui.lista;
+    for (int i = 0; i < l->n; i++) {
+        int a, b, c, d;
+        forja_ui_bbox_op(&l->ops[i], &a, &b, &c, &d);
+        if (c <= r->x0 || a >= r->x1 || d <= r->y0 || b >= r->y1) continue;
+        forja_ui_pintar_op(l, i);
+    }
+    forja_ui.clip_x0 = 0;
+    forja_ui.clip_y0 = 0;
+    forja_ui.clip_x1 = (int)forja_ui.ancho;
+    forja_ui.clip_y1 = (int)forja_ui.alto;
+}
+
+static void forja_ui_presentar_cambios(void) {
+    ForjaUiRect sucias[32];
+    int nd = 0;
+    int todo = !forja_ui.prev_valido || forja_ui.sin_cache;
+    ForjaUiLista *act = &forja_ui.lista;
+    ForjaUiLista *ant = &forja_ui.prev;
+    if (!todo) {
+        int n = act->n > ant->n ? act->n : ant->n;
+        for (int i = 0; i < n; i++) {
+            if (i < act->n && i < ant->n && forja_ui_op_igual(act, i, ant, i)) continue;
+            int x0 = (int)forja_ui.ancho, y0 = (int)forja_ui.alto, x1 = 0, y1 = 0;
+            if (i < act->n) {
+                int a, b, c, d;
+                forja_ui_bbox_op(&act->ops[i], &a, &b, &c, &d);
+                if (a < x0) x0 = a;
+                if (b < y0) y0 = b;
+                if (c > x1) x1 = c;
+                if (d > y1) y1 = d;
+            }
+            if (i < ant->n) {
+                int a, b, c, d;
+                forja_ui_bbox_op(&ant->ops[i], &a, &b, &c, &d);
+                if (a < x0) x0 = a;
+                if (b < y0) y0 = b;
+                if (c > x1) x1 = c;
+                if (d > y1) y1 = d;
+            }
+            if (x1 <= x0 || y1 <= y0) continue;
+            if (nd >= 32) { todo = 1; break; }
+            sucias[nd].x0 = x0; sucias[nd].y0 = y0;
+            sucias[nd].x1 = x1; sucias[nd].y1 = y1;
+            nd++;
+        }
+        /* Fusionar rectángulos que se pisan (hasta 8; si no, cuadro completo). */
+        for (int i = 0; i < nd && !todo; i++) {
+            for (int j = i + 1; j < nd; j++) {
+                int x0 = sucias[i].x0 < sucias[j].x0 ? sucias[i].x0 : sucias[j].x0;
+                int y0 = sucias[i].y0 < sucias[j].y0 ? sucias[i].y0 : sucias[j].y0;
+                int x1 = sucias[i].x1 > sucias[j].x1 ? sucias[i].x1 : sucias[j].x1;
+                int y1 = sucias[i].y1 > sucias[j].y1 ? sucias[i].y1 : sucias[j].y1;
+                if (x0 < sucias[j].x1 && x1 > sucias[j].x0
+                    && y0 < sucias[j].y1 && y1 > sucias[j].y0) {
+                    sucias[i].x0 = x0; sucias[i].y0 = y0;
+                    sucias[i].x1 = x1; sucias[i].y1 = y1;
+                    sucias[j] = sucias[--nd];
+                    j = i;
+                }
+            }
+        }
+        if (nd > 8) todo = 1;
+        if (!todo) {
+            long area = 0;
+            for (int i = 0; i < nd; i++) {
+                area += (long)(sucias[i].x1 - sucias[i].x0) * (long)(sucias[i].y1 - sucias[i].y0);
+            }
+            if (area * 10 > (long)forja_ui.ancho * (long)forja_ui.alto * 6) todo = 1;
+        }
+    }
+    if (todo) {
+        ForjaUiRect todo_r;
+        todo_r.x0 = 0; todo_r.y0 = 0;
+        todo_r.x1 = (int)forja_ui.ancho; todo_r.y1 = (int)forja_ui.alto;
+        forja_ui_pintar_rect(&todo_r);
+        forja_ui_presentar_rect(0, 0, (int)forja_ui.ancho, (int)forja_ui.alto);
+    } else {
+        for (int i = 0; i < nd; i++) {
+            forja_ui_pintar_rect(&sucias[i]);
+            forja_ui_presentar_rect(sucias[i].x0, sucias[i].y0, sucias[i].x1, sucias[i].y1);
+        }
+    }
+    /* Intercambiar listas: la del cuadro pasa a ser la referencia anterior. */
+    ForjaUiLista tmp = forja_ui.prev;
+    forja_ui.prev = forja_ui.lista;
+    forja_ui.lista = tmp;
+    forja_ui.lista.n = 0;
+    forja_ui.lista.pool_usado = 0;
+    forja_ui.prev_valido = 1;
 }
 
 /* ── ventana Win32 y eventos ───────────────────────────────────────────── */
@@ -601,6 +1158,7 @@ static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
     forja_ui.bmp = NULL;
     forja_ui.datos = NULL;
     forja_ui_crear_dib();
+    forja_ui.prev_valido = 0;
 }
 
 static void forja_ui_bombear(void) {
@@ -763,6 +1321,8 @@ int64_t forja_ui_iniciar(const char *titulo, int64_t ancho, int64_t alto) {
     forja_ui.headless = hl && hl[0] == '1' && hl[1] == '\0';
     const char *fl = getenv("FORJA_UI_FRAMES");
     forja_ui.frames_limite = fl && fl[0] ? atoll(fl) : 0;
+    const char *sc = getenv("FORJA_UI_SIN_CACHE");
+    forja_ui.sin_cache = sc && sc[0] == '1' && sc[1] == '\0';
     if (forja_ui.headless) {
         forja_ui.activa = 1;
         forja_ui_crear_dib();
@@ -791,6 +1351,29 @@ void forja_ui_cerrar(void) {
 #endif
         forja_ui.ventana = NULL;
     }
+#ifdef _WIN32
+    if (forja_ui.ast_dc) DeleteDC((HDC)forja_ui.ast_dc);
+    if (forja_ui.ast_bmp) DeleteObject((HGDIOBJ)forja_ui.ast_bmp);
+    forja_ui.ast_dc = NULL;
+    forja_ui.ast_bmp = NULL;
+    forja_ui.ast_bits = NULL;
+#endif
+    free(forja_ui.lista.ops);
+    free(forja_ui.lista.pool);
+    free(forja_ui.prev.ops);
+    free(forja_ui.prev.pool);
+    memset(&forja_ui.lista, 0, sizeof forja_ui.lista);
+    memset(&forja_ui.prev, 0, sizeof forja_ui.prev);
+    for (int i = 0; i < forja_ui.fuentes_n; i++) {
+        free(forja_ui.fuentes[i].mapa);
+        forja_ui.fuentes[i].mapa = NULL;
+#ifdef _WIN32
+        if (forja_ui.fuentes[i].h) DeleteObject((HGDIOBJ)forja_ui.fuentes[i].h);
+        forja_ui.fuentes[i].h = NULL;
+#endif
+    }
+    forja_ui.fuentes_n = 0;
+    forja_ui.prev_valido = 0;
     forja_ui.activa = 0;
 }
 
@@ -814,6 +1397,8 @@ void forja_ui_cuadro(void) {
     forja_ui_bombear();
     forja_ui_resolver_desplegable();
     forja_ui.inicio_ms = forja_ui_ahora_ms();
+    forja_ui.lista.n = 0;
+    forja_ui.lista.pool_usado = 0;
     forja_ui.id_siguiente = 0;
     forja_ui.teclas_n = 0;
     ForjaUiEstilo *e = forja_ui_estilo();
@@ -926,7 +1511,7 @@ static void forja_ui_dibujar_desplegable(void) {
 
 void forja_ui_fin_cuadro(void) {
     forja_ui_dibujar_desplegable();
-    forja_ui_presentar();
+    forja_ui_presentar_cambios();
     double ahora = forja_ui_ahora_ms();
     forja_ui.ultimo_ms = ahora - forja_ui.inicio_ms;
     forja_ui.total_ms += forja_ui.ultimo_ms;
