@@ -1200,4 +1200,8 @@ pub fn compilar_a_llvm_texto(declaraciones: &[crate::ast::Declaracion]) -> Resul
 }
 
 /// Código C del runtime que debe enlazarse con el `.ll` generado.
-pub const RUNTIME_C: &str = include_str!("backend_llvm/runtime.c");
+pub const RUNTIME_C: &str = concat!(
+    include_str!("backend_llvm/runtime.c"),
+    "\n",
+    include_str!("backend_llvm/ui.c")
+);
