@@ -57,6 +57,27 @@ actual; `empujar_estilo()`/`quitar_estilo()` apilan un estilo para una región.
 Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 `alto()`, `raton_x()`, `raton_y()`, `pulsado()`.
 
+## Catálogo de widgets
+
+| categoría | widgets |
+|---|---|
+| texto | `titulo_ventana`, `sub_titulo`, `etiqueta` |
+| botones | `boton_clic` (devuelve si se soltó el clic adentro) |
+| selección | `casilla`, `interruptor`, `radio` + `grupo_radio(opciones, i)`, `selector(etiqueta, opciones, i)` (desplegable), `pestanas(etiquetas, i)` |
+| entrada | `campo_texto`, `contrasena`, `texto_largo` (multilínea), `deslizador`, `numero(etq, v, paso, min, max)` |
+| datos | `progreso`, `progreso_circular(v, tam)`, `grafico_barras(valores, max)`, `insignia(texto, tipo)` |
+| feedback | `alerta(texto, tipo)` (0 info, 1 éxito, 2 aviso, 3 error), `insignia` con los mismos tipos |
+| contenedores | `fila`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` |
+
+Estilo: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto, 3 texto
+suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
+`medida(ranura, v)` (0 radio, 1 padding, 2 espacio, 3 tamaño de texto),
+`empujar_estilo()`/`quitar_estilo()` para re-estilizar una región, y temas
+prearmados con `tema("oscuro" | "claro" | "violeta" | "verde" | "ambar")`.
+
+`demos/ui/widgets.fa` muestra todos en tres pestañas (Formulario, Datos, Estilo)
+con el cambio de tema en vivo.
+
 ## Medir latencia y ver el formulario
 
 ```bash

@@ -195,9 +195,14 @@ si (ui.iniciar("Demo", 900, 600)) {
 }
 ```
 
-- Widgets: `titulo`, `etiqueta`, `boton`, `casilla`, `deslizador`, `campo`,
-  `progreso`, `separador`, `panel`/`fin_panel`, `fila`/`fin_fila`.
-- Estilo apilable: `color(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto,
+- Widgets: `titulo_ventana`, `sub_titulo`, `etiqueta`, `boton_clic`, `casilla`,
+  `interruptor`, `radio` + `grupo_radio`, `selector` (desplegable), `pestanas`,
+  `campo_texto`, `contrasena`, `texto_largo`, `deslizador`, `numero`,
+  `progreso`, `progreso_circular`, `grafico_barras`, `insignia`, `alerta`,
+  `separador`, `espacio`, `panel`/`fin_panel`, `tarjeta`/`fin_tarjeta` (alto 0 =
+  automático), `fila`/`fin_fila` y `tema("oscuro" | "claro" | "violeta" |
+  "verde" | "ambar")`.
+- Estilo apilable: `color_estilo(ranura, r, g, b)` (0 fondo, 1 panel, 2 texto,
   3 texto suave, 4 acento, 5 acento hover, 6 acento activo, 7 borde, 8 campo),
   `medida(ranura, valor)` (0 radio, 1 padding, 2 espacio, 3 tamaño de texto),
   `empujar_estilo()`/`quitar_estilo()`.
