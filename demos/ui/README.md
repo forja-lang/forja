@@ -27,6 +27,9 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 - **Capturas de referencia** (generadas con `ui.ps1`/headless, commiteadas):
   `widgets.png` (todos los widgets), `fotos.png` (grilla de fotos cargando) y
   `formulario.png`.
+- **Plataforma**: ventana nativa **sólo Windows** (Win32 + GDI + GDI+). En
+  Linux/macOS corre únicamente headless (sin dibujo); las apps de consola AOT
+  sí compilan nativo en Linux/macOS.
 - **Headless para CI**: `FORJA_UI_HEADLESS=1` corre sin ventana (dibuja igual
   en Windows sobre el DIB) y `FORJA_UI_FRAMES=N` corta solo; la entrada se
   guiona con `ui.mover(x, y)`, `ui.pulsar()`, `ui.soltar()` y `ui.tecla(c)`.

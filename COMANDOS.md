@@ -214,7 +214,11 @@ si (ui.iniciar("Demo", 900, 600)) {
   desactiva el repintado diferencial (mide el peor caso, p. ej. cambio de
   pestaña). La entrada se guiona con `mover(x, y)`, `pulsar()`, `soltar()` y
   `tecla(c)`.
-- En Linux no hay backend de ventana: corre headless.
+- **Plataforma**: la ventana nativa es sólo **Windows** (Win32/GDI/GDI+). En
+  Linux/macOS `std/ui` sólo corre headless (`FORJA_UI_HEADLESS=1`: lógica,
+  layout y métricas, sin dibujo); `ui.iniciar()` devuelve `falso` si se pide
+  ventana. `forja aot` de programas de consola sí compila nativo en Linux/macOS
+  (los flags `-lgdi32 -lgdiplus -lws2_32` se agregan sólo en Windows).
 - Demo y medición: `demos/ui/` (`forja aot demos/ui/main.fa demo.exe` y
   `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe`). Tests:
   `tests/native_ui.rs`.

@@ -43,6 +43,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Capturas en `apps/tareas/capturas/` (login, registro, tareas, nueva, perfil) y
   README propio con compilación, cuenta demo (`demo@forja.dev` / `demo1234`) y
   variables `FORJA_TAREAS_PANTALLA`/`FORJA_UI_HEADLESS`.
+- **Plataforma y linkeo**: documentado que la ventana nativa de `std/ui` es
+  sólo Windows (Win32/GDI/GDI+); en Linux/macOS corre headless. Arreglado en
+  `forja aot` (`commands/ejecucion.rs`) que `-lgdi32`/`-lgdiplus` se pasaban
+  sin `#[cfg(windows)]` y rompían el enlace nativo de consola en Linux/macOS
+  (ahora van junto a `-lws2_32` sólo en Windows).
 
 ## [0.12.0] - 2026-12-16
 

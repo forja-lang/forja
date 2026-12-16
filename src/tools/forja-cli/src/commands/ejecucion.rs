@@ -42,9 +42,11 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     orden.args(banderas).arg("-o").arg(salida).arg(&ll).arg(&rt);
     // winsock (`runtime.c`) no está en la libc de Windows: hay que linkearla.
     #[cfg(windows)]
-    orden.arg("-lws2_32");
-    orden.arg("-lgdi32");
-    orden.arg("-lgdiplus");
+    {
+        orden.arg("-lws2_32");
+        orden.arg("-lgdi32");
+        orden.arg("-lgdiplus");
+    }
     let out = orden
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;

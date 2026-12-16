@@ -300,7 +300,13 @@ primitivas C (`src/backend_llvm/ui.c`) que se compilan junto al programa con
 `forja aot`: ventana Win32, doble buffer de 32 bits, rasterizador propio con
 antialiasing, atlas de glifos, estilos apilables y latencia medida en ms por
 cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución. La antigua GUI
-retroalimentada (xilem/masonry) fue eliminada: una app con UI nativa pesa
+retroalimentada (xilem/masonry) fue eliminada.
+
+> **Plataforma:** la ventana nativa de `std/ui` es **solo Windows** (Win32 +
+> GDI + GDI+ para imágenes). En Linux/macOS `forja aot` compila programas de
+> consola; una app con `std/ui` sólo corre en modo headless
+> (`FORJA_UI_HEADLESS=1`: lógica/layout/cronómetro, sin ventana ni dibujo) y
+> `ui.iniciar()` devuelve `falso` si se pide ventana. Una app con UI nativa pesa
 **~100–200 KB** (AOT) frente a **~24,8 MB** de la GUI anterior, y el proyecto
 pasó de 637 a 263 paquetes en `Cargo.lock`.
 
