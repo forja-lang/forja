@@ -27,13 +27,14 @@ funcion main() {
     variable tema_actual = "oscuro"
     variable estado = "sin enviar"
 
-    si (!ui.iniciar("Forja UI - Widgets", 900, 1020)) {
+    si (!ui.iniciar("Forja UI - Widgets", 660, 1020)) {
         escribir("no se pudo iniciar la UI")
         retornar
     }
 
     mientras (ui.abierta()) {
         ui.cuadro()
+        ui.limitar_ancho(620.0)
 
         ui.titulo_ventana("Catálogo de widgets")
         ui.etiqueta("cuadro " + a_texto(ui.frames()) +

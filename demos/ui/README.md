@@ -95,6 +95,17 @@ Con `FORJA_UI_HEADLESS=1` imprime al final `cuadros`, `latencia promedio (ms)` y
 `último cuadro (ms)`; `FORJA_UI_CAPTURA=<ruta.bmp>` vuelca el cuadro dibujado a
 un BMP (32 bits) para verlo sin ventana.
 
+Revisar el diseño sin ventana (compila, captura y convierte a PNG):
+
+```powershell
+.\ui.ps1                       # widgets.fa -> widgets.png
+.\ui.ps1 .\formulario.fa       # formulario.fa -> formulario.png
+```
+
+`ui.limitar_ancho(620.0)` acota el ancho de la columna del cuadro (un formulario
+de 560–620 px dentro de una ventana más ancha queda alineado; se reinicia cada
+cuadro).
+
 Medición en una máquina de desarrollo (headless, GDI incluido): el primer cuadro
 ~3 ms (creación de la fuente) y después ~0.36–0.43 ms por cuadro; 600 cuadros
 promedian ~0.38 ms.
