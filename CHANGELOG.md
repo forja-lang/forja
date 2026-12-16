@@ -5,6 +5,115 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-16
+
+### UI inmediata nativa (`std/ui`) — rediseño visual, rendimiento y fotos
+
+Todo el trabajo va sobre la ruta **AOT nativo** (`src/backend_llvm/ui.c` +
+`library/std/ui.fa`); no toca la VM ni la paridad de ejemplos.
+
+#### Rendimiento del cuadro
+
+Medición antes (catálogo `widgets.fa` 920x960, 300 cuadros headless): fondo
+0.68 ms (limpiar 3.5 MB del DIB + `GdiFlush` del texto), llamadas GDI
+`ExtTextOutA` 0.38 ms, medir texto 0.05 ms, formas 0.06 ms, código de la app
+0.03 ms → ~1.9 ms por cuadro. Después:
+
+| demo | régimen | promedio 300 | repintado completo (`FORJA_UI_SIN_CACHE=1`) |
+|------|---------|--------------|---------------------------------------------|
+| `main.fa` | 0.002 ms | **0.007 ms** | 0.16 ms |
+| `formulario.fa` (860x640) | 0.01–0.02 ms | **0.02 ms** | 0.20 ms |
+| `widgets.fa` pestaña Todos (1240x1020) | 0.015–0.03 ms | **0.08 ms** | 0.4 ms |
+| `widgets.fa` pestaña Fotos cargando 12 | 5–10 ms por foto nueva | **6.4 ms** (12 cuadros) | 5.6 ms (grilla 12) |
+
+- **Lista de operaciones + repintado por rectángulos sucios**: cada widget
+  registra una `ForjaUiOp` (llenar, redondo, borde, línea, anillo, texto,
+  imagen) en vez de dibujar; al cerrar el cuadro se compara campo a campo con
+  la lista anterior, se calculan rectángulos sucios (unión de bbox, fusión de
+  solapes, >60% de área o >8 rects → repintado completo) y se rasteriza con
+  clip por operación; a la ventana se hace `BitBlt` sólo de esas regiones. Un
+  cuadro sin cambios no toca ningún píxel. `FORJA_UI_SIN_CACHE=1` fuerza el
+  repintado completo (benchmark del peor caso).
+- **Atlas de glifos propio**: cada fuente (tamaño, peso) tiene un atlas alfa
+  8 bits (32x16 celdas) creado **bajo demanda**: cada codepoint se rasteriza
+  una única vez con `ExtTextOutW` sobre un DIB de raspado compartido, se
+  guarda su avance y caja de tinta, y después el texto se compone con mezcla
+  entera (`forja_ui_mezclar32`) sin GDI. UTF-8 completo (4 bytes, pares
+  surrogados incluidos). GDI quedó sólo en el arranque perezoso de glifos
+  nuevos; fuera del cuadro en régimen. 60× menos que `ExtTextOutA` por texto.
+- **Rasterizador por spans**: rellenos con coordenadas enteras por spans con
+  stores de 64 bits; rectángulo redondeado con filas rectas sólidas y SDF sólo
+  en las 4 bandas de esquina (`sqrt` únicamente en las esquinas); borde de 1 px
+  con bandas rectas + SDF en esquinas; líneas como cápsulas AA y anillos sin
+  `atan2` cuando son vuelta completa. Las coordenadas fraccionarias caen al
+  camino SDF genérico.
+- Dos bugs de base cazados con auto-chequeo/C: la banda de núcleo del borde se
+  comía el píxel siguiente al salto (faltaban borde derecho e inferior y había
+  un agujero de 1 px en el relleno) y, al reutilizar el DIB de raspado entre
+  fuentes de distinto tamaño, el `memset` limpiaba `cell_w*cell_h*4` bytes
+  lineales en vez de la capacidad real del DIB (fuentes chicas heredaban filas
+  del glifo grande → texto "fantasma"); ahora limpia `ast_w*ast_h*4`.
+
+#### Diseño, layout y widgets
+
+- **Rasterizador con antialiasing** para rectángulos redondeados, círculos,
+  anillos y líneas (antes `RoundRect` de GDI salía escalonado), con fuentes
+  cacheadas y centrado de texto por `TEXTMETRICA`.
+- **Layout**: `centrar_columna(ancho)` (columna centrada), `limitar_ancho(px)`
+  por borde derecho, `fila()` como flujo natural con envoltura automática,
+  `fila_celdas(n)` (N columnas iguales) y `fila_responsiva(min)` (grilla que
+  recalcula columnas según el ancho y envuelve sola). `WM_SIZE` recrea el DIB
+  e invalida la lista anterior. Los widgets con etiqueta (`campo_texto`,
+  `contrasena`, `texto_largo`, `selector`, `deslizador`, `numero`) ya no mueven
+  `ly` dentro de una fila: dibujan etiqueta + control en su celda y reportan el
+  alto total.
+- **Contenedores en celdas**: `tarjeta`/`panel` se pueden usar dentro de
+  `fila_celdas`/`fila_responsiva` (pila con estado de fila guardado:
+  `pila_en_fila/fx/fy/fa/idx`); `panel` pasó a alto automático medido como
+  `tarjeta`. El desplegable (`selector`) guarda `selector_w` al abrir y funciona
+  dentro de tarjetas.
+- **Estilos**: radios/paddings/espacios coherentes, título medido en semibold
+  (ya no se recorta), paleta base oscura/clara/violeta/verde/ámbar actualizada,
+  tarjeta con cabecera y alto automático.
+- **Imágenes (`ui.imagen(ruta, ancho, alto)`)**: `_ui_imagen` →
+  `forja_ui_imagen`; decodifica jpg/png/bmp con GDI+ (API plana declarada a
+  mano; link `-lgdiplus` en CLI y tests) a 32bpp BGRA una sola vez por ruta
+  (caché de 64, liberada en `cerrar` y `GdiplusShutdown`), y pinta con escalado
+  bilineal entero sobre el DIB (precomputa xa/tx para el span recortado al
+  clip). `ancho` 0 = ancho de celda/columna; `alto` 0 = proporcional; devuelve
+  `falso` sin ocupar layout si no se pudo decodificar. `library/std/ui.fa`
+  expone `ui.imagen(...)`.
+
+#### Demo `demos/ui/widgets.fa` y fotos
+
+- Pestaña **“Todos los widgets”** en una sola pantalla (1240x1020, columna
+  centrada de 1180) con 3 tarjetas en columnas: Controles (botones, insignias,
+  interruptor, casilla, radios, selector, stepper), Entrada (campos,
+  contraseña, notas, deslizador, temas y botón con estilo propio) y Datos y
+  avisos (4 alertas, progreso, anillos, barras).
+- Pestaña **“Fotos”**: grilla responsiva (`fila_responsiva(260)`, 4 columnas) con
+  carga progresiva de una foto por cuadro desde `demos/ui/fotos/` (cualquier
+  `.jpg/.jpeg/.png/.bmp` sirve), cabecera con `último`/`promedio` en ms
+  (decodificación + escalado incluidos), botones Reiniciar / Cargar todas,
+  casilla Repetir la carga y `FORJA_UI_TAB=1` para arrancar en Fotos. Se
+  incluyeron 12 fotos de muestra generadas (~412 KB).
+- Capturas de referencia en el repo: `demos/ui/widgets.png` (todos),
+  `demos/ui/fotos.png` (grilla) y `demos/ui/formulario.png`.
+
+#### Tests
+
+- `tests/native_ui.rs` (8/8): clic/casilla/deslizador/campo/contraseña/área de
+  texto/pestañas/selector/número con entrada guionada; layout en grilla y
+  centrado; captura BMP que verifica los 4 bordes y esquinas redondeadas de un
+  botón; captura tras clic en una casilla que verifica que la otra no cambió
+  (repintado sucio); `ui_imagen_decodifica_escala_y_falla_limpio` (BMP 2x2 →
+  color exacto escalado y ruta inexistente = falso sin layout);
+  `ui_tarjetas_en_celdas_se_colocan_lado_a_lado` (fondo de panel en ambas
+  celdas y hueco con fondo de ventana). Registrado en `compiler/forja/Cargo.toml`.
+- Nota de la suite: `llvm_backend` puede fallar 2 tests por colisión de
+  temporales cuando se corre en paralelo con otros targets; al repetir da
+  111/111.
+
 ## [0.9.6] - sin publicar
 
 ### GUI — el runtime que ya viene con Forja ahora funciona
