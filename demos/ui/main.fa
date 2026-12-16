@@ -1,0 +1,54 @@
+// Demo de la UI inmediata nativa (AOT): formulario con estilo apilado.
+// Con FORJA_UI_HEADLESS=1 y FORJA_UI_FRAMES=120 corre sin ventana y mide ms.
+importar "std/ui"
+
+funcion main() {
+    variable contador = 0
+    variable activo = verdadero
+    variable volumen = 50.0
+    variable nombre = "Ana"
+
+    si (!ui.iniciar("Forja UI", 900, 600)) {
+        escribir("no se pudo iniciar la UI")
+        retornar
+    }
+
+    mientras (ui.abierta()) {
+        ui.cuadro()
+
+        ui.titulo_ventana("Forja UI")
+        ui.etiqueta("contador: " + a_texto(contador))
+
+        ui.fila()
+        si (ui.boton_clic("+1")) { contador = contador + 1 }
+        si (ui.boton_clic("-1")) { contador = contador - 1 }
+        ui.fin_fila()
+
+        activo = ui.casilla("activo", activo)
+        volumen = ui.deslizador("volumen", volumen, 0.0, 100.0)
+        nombre = ui.campo_texto("nombre", nombre)
+
+        ui.empujar_estilo()
+        ui.color_estilo(4, 40, 160, 90)
+        ui.color_estilo(5, 60, 190, 110)
+        ui.medida(0, 14)
+        ui.boton_clic("con estilo propio")
+        ui.quitar_estilo()
+
+        ui.progreso(volumen / 100.0)
+        ui.separador()
+
+        ui.panel()
+        ui.etiqueta("panel: " + nombre + " / activo=" + a_texto(activo))
+        ui.fin_panel()
+
+        ui.fin_cuadro()
+    }
+
+    escribir("cuadros: " + a_texto(ui.frames()))
+    escribir("latencia promedio (ms): " + a_texto(ui.latencia_promedio_ms()))
+    escribir("último cuadro (ms): " + a_texto(ui.latencia_ms()))
+    ui.cerrar()
+}
+
+main()

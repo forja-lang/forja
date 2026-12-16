@@ -330,3 +330,7 @@ path = "../../tests/sandbox_nativos.rs"
 [[test]]
 name = "hilos_capturas"
 path = "../../tests/hilos_capturas.rs"
+
+[[test]]
+name = "native_ui"
+path = "../../tests/native_ui.rs"
