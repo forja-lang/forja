@@ -218,6 +218,9 @@ si (ui.iniciar("Demo", 900, 600)) {
 - Demo y medición: `demos/ui/` (`forja aot demos/ui/main.fa demo.exe` y
   `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 ./demo.exe`). Tests:
   `tests/native_ui.rs`.
+- Peso: un ejecutable AOT con `std/ui` mide ~100–200 KB (~3–4 s de compilación),
+  frente a ~24,8 MB de la GUI Xilem/Masonry eliminada; `Cargo.lock` bajó de 637
+  a 263 paquetes (−58,7 %).
 
 Los ejemplos que difieren por diseño (azar sin semilla, marcas de tiempo, orden
 de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.

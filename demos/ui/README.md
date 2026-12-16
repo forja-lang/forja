@@ -21,6 +21,9 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
 - **Latencia en ms como métrica de primera clase**: cada `ui.fin_cuadro()` mide
   el cuadro completo (widgets + dibujo + presentación) con QPC/`monotonic` y lo
   expone con `ui.latencia_ms()`, `ui.latencia_promedio_ms()` y `ui.frames()`.
+- **Peso**: un ejecutable AOT con `std/ui` mide ~100–200 KB (`mini` 98 KiB,
+  `widgets.exe` 193 KiB) y compila en ~3–4 s; la GUI anterior Xilem/Masonry
+  pesaba ~24,8 MB por app. `Cargo.lock` bajó de 637 a 263 paquetes (−58,7 %).
 - **Capturas de referencia** (generadas con `ui.ps1`/headless, commiteadas):
   `widgets.png` (todos los widgets), `fotos.png` (grilla de fotos cargando) y
   `formulario.png`.
