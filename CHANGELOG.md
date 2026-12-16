@@ -25,11 +25,21 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `std/proceso`, Base64 y `std/json`. Los argumentos vacíos se mandan como `=`
   para que `cmd /C` no los descarte. `TAREAS_DB` permite una base temporal en
   la prueba `prueba_db.fa` (16 comprobaciones, `TODO OK`).
-- **Fix de teclado real** (`src/backend_llvm/ui.c`, 2 líneas): `cuadro()`
-  reseteaba `teclas_n` después de `bombear()`, así que todo `WM_CHAR` real se
-  descartaba y los campos de la UI no aceptaban teclado (sólo funcionaba
-  `ui.tecla()` guionado). Ahora se limpia en `fin_cuadro()`; los inputs de la
-  app reciben teclado de verdad (probado con mensajes de ventana posteados).
+- **Fix de teclado real** (`src/backend_llvm/ui.c`): `cuadro()` reseteaba
+  `teclas_n` después de `bombear()`, así que todo `WM_CHAR` real se descartaba
+  y los campos de la UI no aceptaban teclado (sólo funcionaba `ui.tecla()`
+  guionado). Ahora se limpia en `fin_cuadro()`; los inputs reciben teclado de
+  verdad (probado con clic físico + `SendKeys`).
+- **Foco al primer clic, caret e I-beam** (`ui.c`): `WM_LBUTTONDOWN` ahora
+  llama `SetForegroundWindow`+`SetFocus` (y `WM_MOUSEACTIVATE` devuelve
+  `MA_ACTIVATE`), la ventana toma foco al crearse y un solo clic deja el campo
+  listo para escribir. Los campos enfocados dibujan **borde de foco de 2 px**
+  y un **caret vertical parpadeante** (2 px color acento, al final del texto;
+  la fase se reinicia al enfocar o teclear y se oculta/visible con periodo
+  530 ms sin cambiar la cantidad de operaciones, así el diff sólo repinta el
+  rectángulo del caret). Al pasar el ratón sobre un campo se muestra el cursor
+  **I-beam** (`WM_SETCURSOR` + flag por cuadro). Test nuevo en
+  `tests/native_ui.rs`: `ui_campo_un_clic_enfoca_y_muestra_caret` (9/9).
 - Capturas en `apps/tareas/capturas/` (login, registro, tareas, nueva, perfil) y
   README propio con compilación, cuenta demo (`demo@forja.dev` / `demo1234`) y
   variables `FORJA_TAREAS_PANTALLA`/`FORJA_UI_HEADLESS`.

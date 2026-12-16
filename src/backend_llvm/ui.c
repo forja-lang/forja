@@ -182,6 +182,9 @@ typedef struct {
     int pulsado;
     int recien_pulsado;
     int recien_soltado;
+    int cursor_texto;      /* hay un campo de texto bajo el raton */
+    int cursor_texto_prev;
+    double caret_ms;       /* ultima actividad de teclado/foco (fase del caret) */
     int teclas[FORJA_UI_MAX_TECLAS];
     int teclas_n;
     /* layout */
@@ -1227,6 +1230,15 @@ static void forja_ui_redimensionar(int64_t nw, int64_t nh);
 
 static LRESULT CALLBACK forja_ui_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
+        case WM_MOUSEACTIVATE:
+            SetFocus(h);
+            return MA_ACTIVATE;
+        case WM_SETCURSOR:
+            if (LOWORD(l) == HTCLIENT) {
+                SetCursor(LoadCursorA(NULL, forja_ui.cursor_texto ? (LPCSTR)IDC_IBEAM : (LPCSTR)IDC_ARROW));
+                return TRUE;
+            }
+            break;
         case WM_MOUSEMOVE:
             forja_ui.mx = (double)(short)LOWORD(l);
             forja_ui.my = (double)(short)HIWORD(l);
@@ -1236,6 +1248,10 @@ static LRESULT CALLBACK forja_ui_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             forja_ui.my = (double)(short)HIWORD(l);
             forja_ui.pulsado = 1;
             forja_ui.recien_pulsado = 1;
+            /* Un solo clic en un campo debe dejar la ventana activa y con foco
+               de teclado (antes el primer clic podia quedar solo en activacion). */
+            SetForegroundWindow(h);
+            SetFocus(h);
             return 0;
         case WM_LBUTTONUP:
             forja_ui.mx = (double)(short)LOWORD(l);
@@ -1260,8 +1276,9 @@ static LRESULT CALLBACK forja_ui_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             PostQuitMessage(0);
             return 0;
         default:
-            return DefWindowProcA(h, m, w, l);
+            break;
     }
+    return DefWindowProcA(h, m, w, l);
 }
 
 static int forja_ui_crear_ventana(const char *titulo) {
@@ -1282,6 +1299,8 @@ static int forja_ui_crear_ventana(const char *titulo) {
     if (!forja_ui.ventana) return 0;
     ShowWindow((HWND)forja_ui.ventana, SW_SHOW);
     UpdateWindow((HWND)forja_ui.ventana);
+    SetForegroundWindow((HWND)forja_ui.ventana);
+    SetFocus((HWND)forja_ui.ventana);
     forja_ui.con_ventana = 1;
     return 1;
 }
@@ -1576,6 +1595,7 @@ void forja_ui_cuadro(void) {
     forja_ui.lista.n = 0;
     forja_ui.lista.pool_usado = 0;
     forja_ui.id_siguiente = 0;
+    forja_ui.cursor_texto = 0;
     ForjaUiEstilo *e = forja_ui_estilo();
     forja_ui.lx = (double)e->padding;
     forja_ui.ly = (double)e->padding;
@@ -1730,6 +1750,12 @@ void forja_ui_fin_cuadro(void) {
     forja_ui.teclas_n = 0;
     forja_ui.recien_pulsado = 0;
     forja_ui.recien_soltado = 0;
+#ifdef _WIN32
+    if (forja_ui.cursor_texto != forja_ui.cursor_texto_prev) {
+        forja_ui.cursor_texto_prev = forja_ui.cursor_texto;
+        SetCursor(LoadCursorA(NULL, forja_ui.cursor_texto ? (LPCSTR)IDC_IBEAM : (LPCSTR)IDC_ARROW));
+    }
+#endif
     const char *captura = getenv("FORJA_UI_CAPTURA");
     if (captura && captura[0]
         && (forja_ui.frames_limite == 0 || forja_ui.frames >= forja_ui.frames_limite)) {
@@ -1944,6 +1970,25 @@ double forja_ui_entrada_numero(const char *etiqueta, double valor, double paso, 
     return valor;
 }
 
+/* Barra de insercion parpadeante al final del texto de un campo enfocado.
+ * Cuando esta oculta se registra del color de fondo del campo para no cambiar
+ * la cantidad de operaciones (el diff solo repinta el rectangulo del caret). */
+static void forja_ui_caret(double tx, double y, double h, const char *texto, int64_t tam,
+                           ForjaUiColor c, ForjaUiColor fondo) {
+    double w = (double)forja_ui_texto_ancho(texto ? texto : "", tam);
+    double cx = tx + (w > 1.0 ? w : 1.0);
+    double t = forja_ui_ahora_ms() - forja_ui.caret_ms;
+    int visible = t < 530.0 || (((int64_t)(t / 530.0)) % 2 == 0);
+    forja_ui_llenar(cx, y + 12.0, 2.0, h - 24.0, visible ? c : fondo);
+}
+
+/* Borde de foco M3 (2 px) para campos de texto. */
+static void forja_ui_foco_borde(double x, double y, double ancho, double h, int64_t radio,
+                                ForjaUiColor c) {
+    forja_ui_borde(x, y, ancho, h, radio, c);
+    forja_ui_borde(x + 1.0, y + 1.0, ancho - 2.0, h - 2.0, radio, c);
+}
+
 const char *forja_ui_campo(const char *etiqueta, const char *valor) {
     ForjaUiEstilo *e = forja_ui_estilo();
     int64_t id = forja_ui_nuevo_id();
@@ -1959,13 +2004,21 @@ const char *forja_ui_campo(const char *etiqueta, const char *valor) {
     }
     forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
     int hover = forja_ui_hover(x, y, ancho, h);
+    if (hover) forja_ui.cursor_texto = 1;
     if (forja_ui.recien_pulsado) {
-        if (hover) forja_ui.foco_widget = id;
-        else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
+        if (hover) {
+            forja_ui.foco_widget = id;
+            forja_ui.caret_ms = forja_ui_ahora_ms();
+        } else if (forja_ui.foco_widget == id) {
+            forja_ui.foco_widget = 0;
+        }
     }
+    int enfocado = forja_ui.foco_widget == id;
+    if (enfocado && forja_ui.teclas_n > 0) forja_ui.caret_ms = forja_ui_ahora_ms();
     ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
+    const char *mostrar = valor ? valor : "";
     if (c) {
-        if (forja_ui.foco_widget == id) {
+        if (enfocado) {
             for (int i = 0; i < forja_ui.teclas_n; i++) {
                 int ch = forja_ui.teclas[i];
                 size_t len = strlen(c->texto);
@@ -1978,13 +2031,16 @@ const char *forja_ui_campo(const char *etiqueta, const char *valor) {
             }
         }
         if (!c->texto[0] && valor && valor[0]) snprintf(c->texto, sizeof c->texto, "%s", valor);
-        forja_ui_texto_en(x + (double)e->padding, y, ancho - 2.0 * (double)e->padding, h, c->texto, e->texto,
-                          e->tam_texto, 0);
-    } else {
-        forja_ui_texto_en(x + (double)e->padding, y, ancho - 2.0 * (double)e->padding, h, valor ? valor : "",
-                          e->texto, e->tam_texto, 0);
+        mostrar = c->texto;
     }
-    forja_ui_borde(x, y, ancho, h, e->radio, forja_ui.foco_widget == id ? e->acento : e->borde);
+    forja_ui_texto_en(x + (double)e->padding, y, ancho - 2.0 * (double)e->padding, h, mostrar,
+                      e->texto, e->tam_texto, 0);
+    if (enfocado) {
+        forja_ui_caret(x + (double)e->padding, y, h, mostrar, e->tam_texto, e->acento, e->campo);
+        forja_ui_foco_borde(x, y, ancho, h, e->radio, e->acento);
+    } else {
+        forja_ui_borde(x, y, ancho, h, e->radio, e->borde);
+    }
     forja_ui_avanzar((y - y0) + h);
     return c ? forja_dup(c->texto) : forja_dup(valor ? valor : "");
 }
@@ -2004,13 +2060,20 @@ const char *forja_ui_password(const char *etiqueta, const char *valor) {
     }
     forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
     int hover = forja_ui_hover(x, y, ancho, h);
+    if (hover) forja_ui.cursor_texto = 1;
     if (forja_ui.recien_pulsado) {
-        if (hover) forja_ui.foco_widget = id;
-        else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
+        if (hover) {
+            forja_ui.foco_widget = id;
+            forja_ui.caret_ms = forja_ui_ahora_ms();
+        } else if (forja_ui.foco_widget == id) {
+            forja_ui.foco_widget = 0;
+        }
     }
+    int enfocado = forja_ui.foco_widget == id;
+    if (enfocado && forja_ui.teclas_n > 0) forja_ui.caret_ms = forja_ui_ahora_ms();
     ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
     char *out = c ? c->texto : (char *)(valor ? valor : "");
-    if (c && forja_ui.foco_widget == id) {
+    if (c && enfocado) {
         for (int i = 0; i < forja_ui.teclas_n; i++) {
             int ch = forja_ui.teclas[i];
             size_t len = strlen(c->texto);
@@ -2029,8 +2092,13 @@ const char *forja_ui_password(const char *etiqueta, const char *valor) {
     oculto[len] = '\0';
     forja_ui_texto_en(x + (double)e->padding, y, ancho - 2.0 * (double)e->padding, h, oculto, e->texto,
                       e->tam_texto, 0);
+    if (enfocado) {
+        forja_ui_caret(x + (double)e->padding, y, h, oculto, e->tam_texto, e->acento, e->campo);
+        forja_ui_foco_borde(x, y, ancho, h, e->radio, e->acento);
+    } else {
+        forja_ui_borde(x, y, ancho, h, e->radio, e->borde);
+    }
     free(oculto);
-    forja_ui_borde(x, y, ancho, h, e->radio, forja_ui.foco_widget == id ? e->acento : e->borde);
     forja_ui_avanzar((y - y0) + h);
     return c ? forja_dup(c->texto) : forja_dup(valor ? valor : "");
 }
@@ -2050,12 +2118,19 @@ const char *forja_ui_area_texto(const char *etiqueta, const char *valor) {
     }
     forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
     int hover = forja_ui_hover(x, y, ancho, h);
+    if (hover) forja_ui.cursor_texto = 1;
     if (forja_ui.recien_pulsado) {
-        if (hover) forja_ui.foco_widget = id;
-        else if (forja_ui.foco_widget == id) forja_ui.foco_widget = 0;
+        if (hover) {
+            forja_ui.foco_widget = id;
+            forja_ui.caret_ms = forja_ui_ahora_ms();
+        } else if (forja_ui.foco_widget == id) {
+            forja_ui.foco_widget = 0;
+        }
     }
+    int enfocado = forja_ui.foco_widget == id;
+    if (enfocado && forja_ui.teclas_n > 0) forja_ui.caret_ms = forja_ui_ahora_ms();
     ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
-    if (c && forja_ui.foco_widget == id) {
+    if (c && enfocado) {
         for (int i = 0; i < forja_ui.teclas_n; i++) {
             int ch = forja_ui.teclas[i];
             size_t len = strlen(c->texto);
@@ -2087,7 +2162,18 @@ const char *forja_ui_area_texto(const char *etiqueta, const char *valor) {
         if (!nl) break;
         p = nl + 1;
     }
-    forja_ui_borde(x, y, ancho, h, e->radio, forja_ui.foco_widget == id ? e->acento : e->borde);
+    if (enfocado) {
+        /* Caret al final de la ultima linea del area de texto. */
+        char ultima[FORJA_UI_MAX_TEXTO];
+        ultima[0] = '\0';
+        const char *ult = strrchr(txt, '\n');
+        snprintf(ultima, sizeof ultima, "%s", ult ? ult + 1 : txt);
+        forja_ui_caret(x + (double)e->padding, ly - (double)e->tam_texto - 4.0, (double)e->tam_texto + 4.0,
+                       ultima, e->tam_texto, e->acento, e->campo);
+        forja_ui_foco_borde(x, y, ancho, h, e->radio, e->acento);
+    } else {
+        forja_ui_borde(x, y, ancho, h, e->radio, e->borde);
+    }
     forja_ui_avanzar((y - y0) + h);
     return forja_dup(txt);
 }

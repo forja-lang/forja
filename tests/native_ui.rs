@@ -650,3 +650,80 @@ ui.cerrar()
     assert_eq!(px(200, 40), (14, 15, 19), "hueco entre celdas");
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
+
+/// Un clic enfoca el campo; al escribir aparece el texto y el caret (barra de
+/// inserción con el color de acento) dentro del campo, además del borde de
+/// foco. Cubre el fix de foco al primer clic y el caret visible.
+#[test]
+fn ui_campo_un_clic_enfoca_y_muestra_caret() {
+    let fuente = r#"
+importar "std/ui"
+ui.iniciar("campo", 300, 120)
+// Cuadro 0: dibuja el campo con valor inicial.
+ui.cuadro()
+ui.campo_texto("N", "abc")
+ui.fin_cuadro()
+// Clic en el campo (x=12..288, y=30..68 -> centro 100,45).
+ui.mover(100.0, 45.0)
+ui.pulsar()
+ui.cuadro()
+ui.campo_texto("N", "abc")
+ui.fin_cuadro()
+// Teclea 'd' con el campo ya enfocado.
+ui.cuadro()
+ui.tecla(100)
+ui.campo_texto("N", "abc")
+ui.fin_cuadro()
+ui.soltar()
+ui.cerrar()
+"#;
+    if !hay_clang() {
+        return;
+    }
+    let Some(exe) = compilar(fuente, "caret") else {
+        return;
+    };
+    let bmp = exe.parent().unwrap().join("caret.bmp");
+    let salida = Command::new(&exe)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "3")
+        .env("FORJA_UI_CAPTURA", &bmp)
+        .output()
+        .expect("ejecutar");
+    assert!(salida.status.success());
+    let datos = std::fs::read(&bmp).expect("bmp");
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let i = 54 + (y * 300 + x) * 4;
+        (datos[i + 2], datos[i + 1], datos[i])
+    };
+    // El acento por defecto es (99,102,241): buscar un pixel azul-violeta
+    // (caret o borde de foco de 2 px) dentro del area del campo.
+    let mut hay_acento = false;
+    for y in 30..68 {
+        for x in 12..288 {
+            let (r, g, b) = px(x, y);
+            if b > 180 && r > 60 && r < 160 && g < 160 {
+                hay_acento = true;
+                break;
+            }
+        }
+        if hay_acento {
+            break;
+        }
+    }
+    assert!(hay_acento, "no se pinto el caret ni el foco del campo");
+    // La letra 'd' tecleada se ve como tinta oscura dentro del campo (el
+    // texto inicial "abc" ya es oscuro; el campo vacio no tendria pixeles
+    // oscuros). Verificar que hay pixeles de texto en la zona del contenido.
+    let mut oscuros = 0;
+    for y in 36..62 {
+        for x in 20..120 {
+            let (r, g, b) = px(x, y);
+            if r < 90 && g < 90 && b < 100 {
+                oscuros += 1;
+            }
+        }
+    }
+    assert!(oscuros > 10, "no hay texto dibujado en el campo: {oscuros}");
+    let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+}

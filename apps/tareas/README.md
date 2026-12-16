@@ -91,12 +91,15 @@ cd apps\tareas
 
 ## Notas de diseño y límites
 
-- La UI se compone **sin tocar el compilador** salvo un arreglo de 2 líneas en
-  `src/backend_llvm/ui.c`: `forja_ui_cuadro()` limpiaba `teclas_n` *después* de
-  `bombear()`, descartando todo `WM_CHAR` real (los campos no aceptaban teclado
-  de verdad); ahora se limpia en `fin_cuadro()`. No se agregó ninguna primitiva
-  ni widget nuevo al runtime: `m3.fa` usa la pila de estilos y los widgets que
-  ya expone `std/ui`.
+- La UI se compone **sin agregar primitivas ni widgets al runtime**; `m3.fa`
+  usa la pila de estilos y los widgets que ya expone `std/ui`. En
+  `src/backend_llvm/ui.c` sólo se corrigió el manejo de entrada/indicadores de
+  los campos: el teclado real (`WM_CHAR` se descartaba al limpiar `teclas_n`
+  después de `bombear()`), el foco al primer clic (`SetForegroundWindow` +
+  `SetFocus` en `WM_LBUTTONDOWN`), el **caret parpadeante** con borde de foco
+  de 2 px en el campo enfocado y el cursor **I-beam** sobre los inputs.
+- Un solo clic enfoca un input (borde violeta de 2 px + caret parpadeante al
+  final del texto + cursor I-beam al pasar por encima).
 - Sin scroll en `std/ui`: la lista de tareas se pagina de a 3 tarjetas.
 - Las contraseñas usan SHA-256 con sal fija por correo (`std/hash`); alcanza
   para una app local de ejemplo, no es un KDF de producción (Argon2/bcrypt).
