@@ -75,6 +75,28 @@ comprobar_texto("comando crudo ECHO", crudo["valor"], "eco")
 
 redis.eliminar(r, clave)
 redis.desconectar(r)
+
+# Pool de conexiones: reutiliza una conexión libre.
+variable pool = redis.pool_crear(HOST_PLACEHOLDER, PUERTO_PLACEHOLDER, 2)
+variable c1 = redis.pool_tomar(pool)
+comprobar_texto("pool: PING", redis.ping(c1), "PONG")
+redis.pool_devolver(pool, c1)
+variable c2 = redis.pool_tomar(pool)
+comprobar_texto("pool: reutiliza libre y responde", redis.ping(c2), "PONG")
+redis.pool_devolver(pool, c2)
+redis.pool_cerrar(pool)
+
+# Pub/Sub bloqueante: suscriptor + publicador.
+variable sub = redis.conectar(HOST_PLACEHOLDER, PUERTO_PLACEHOLDER)
+comprobar("pubsub: suscribir", redis.suscribir(sub, ["forja:test:canal"]))
+variable pub = redis.conectar(HOST_PLACEHOLDER, PUERTO_PLACEHOLDER)
+redis.publicar(pub, "forja:test:canal", "hola pubsub")
+variable msg = redis.recibir_mensaje(sub)
+comprobar("pubsub: mensaje recibido", msg != nulo && msg["canal"] == "forja:test:canal" && msg["mensaje"] == "hola pubsub")
+redis.desuscribir(sub, ["forja:test:canal"])
+redis.desconectar(sub)
+redis.desconectar(pub)
+
 resumen()
 EOF
 

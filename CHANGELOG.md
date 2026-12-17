@@ -26,8 +26,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `.github/workflows/ci.yml`: el job `lint`, que corre `probar-redis.sh`, ahora
   declara un servicio `redis:7-alpine` en `127.0.0.1:6379` con healthcheck (antes
   el script se salteaba en CI por no haber Redis).
+- **`std/redis`**: pool de conexiones (`pool_crear`/`pool_tomar`/`pool_devolver`/
+  `pool_cerrar`), reconexión automática en `comando_crudo` ante socket caído,
+  y pub/sub bloqueante (`suscribir`, `desuscribir`, `recibir_mensaje`).
+  `scripts/probar-redis.sh` suma pruebas de pool y pub/sub (corre en CI con el
+  service Redis).
+- **`std/datos`**: pool de conexiones SQLite (`pool_abrir`, `pool_tomar`,
+  `pool_devolver`, `pool_cerrar`) con reutilización/cierre al superar el tope.
 - **Pendiente del ítem 6**: servidor concurrente (hilos por conexión + estado
-  compartido), TLS servidor, multipart, gzip, pool SQLite/Redis y pub/sub.
+  compartido; bloqueado por el clonado de montículo de la VM y el techo de
+  500k instrucciones), TLS servidor (`_tls_aceptar` inexistente) y gzip binario
+  (el envío HTTP nativo es sólo C-string).
 
 ### Ejemplos GUI portados a `std/ui` (se elimina la dependencia de la GUI vieja)
 
