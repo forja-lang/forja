@@ -1,55 +1,97 @@
 {
   "casos": {
     "concurrencia": {
-      "forja_ms": 48,
-      "ratio": 1.02,
-      "rust_ms": 47
+      "forja_bin_kib": 111.0,
+      "forja_ms": 7.0,
+      "forja_rss_mib": 5.5,
+      "ratio": 1.0,
+      "rust_bin_kib": 193.0,
+      "rust_ms": 7.0,
+      "rust_rss_mib": 4.21
     },
     "dispatch": {
-      "forja_ms": 66,
-      "ratio": 1.03,
-      "rust_ms": 64
+      "forja_bin_kib": 106.5,
+      "forja_ms": 13.0,
+      "forja_rss_mib": 5.46,
+      "ratio": 0.967,
+      "rust_bin_kib": 136.0,
+      "rust_ms": 13.44,
+      "rust_rss_mib": 4.08
     },
     "erroresanidados": {
-      "forja_ms": 261,
-      "ratio": 0.19,
-      "rust_ms": 1392
+      "forja_bin_kib": 106.0,
+      "forja_ms": 203.0,
+      "forja_rss_mib": 648.0,
+      "ratio": 0.236,
+      "rust_bin_kib": 138.0,
+      "rust_ms": 859.73,
+      "rust_rss_mib": 582.36
     },
     "ffi": {
-      "forja_ms": 47,
-      "ratio": 1.04,
-      "rust_ms": 45
+      "forja_bin_kib": 106.0,
+      "forja_ms": 16.0,
+      "forja_rss_mib": 5.46,
+      "ratio": 0.95,
+      "rust_bin_kib": 134.5,
+      "rust_ms": 16.84,
+      "rust_rss_mib": 4.12
     },
     "hash": {
-      "forja_ms": 387,
-      "ratio": 1.01,
-      "rust_ms": 382
+      "forja_bin_kib": 108.0,
+      "forja_ms": 313.0,
+      "forja_rss_mib": 645.48,
+      "ratio": 1.48,
+      "rust_bin_kib": 139.0,
+      "rust_ms": 211.5,
+      "rust_rss_mib": 105.77
     },
     "memcache": {
-      "forja_ms": 264,
-      "ratio": 0.94,
-      "rust_ms": 282
+      "forja_bin_kib": 107.0,
+      "forja_ms": 183.0,
+      "forja_rss_mib": 133.46,
+      "ratio": 0.956,
+      "rust_bin_kib": 135.0,
+      "rust_ms": 191.34,
+      "rust_rss_mib": 131.6
     },
     "overflowpanic": {
-      "forja_ms": 51,
-      "ratio": 0.61,
-      "rust_ms": 84
+      "forja_bin_kib": 106.0,
+      "forja_ms": 14.0,
+      "forja_rss_mib": 5.46,
+      "ratio": 0.514,
+      "rust_bin_kib": 135.0,
+      "rust_ms": 27.25,
+      "rust_rss_mib": 4.08
     },
     "parseo": {
-      "forja_ms": 546,
-      "ratio": 1.03,
-      "rust_ms": 531
+      "forja_bin_kib": 106.5,
+      "forja_ms": 618.0,
+      "forja_rss_mib": 310.34,
+      "ratio": 1.289,
+      "rust_bin_kib": 138.0,
+      "rust_ms": 479.52,
+      "rust_rss_mib": 4.09
     },
     "stress": {
-      "forja_ms": 118,
-      "ratio": 0.42,
-      "rust_ms": 279
+      "forja_bin_kib": 105.5,
+      "forja_ms": 69.0,
+      "forja_rss_mib": 311.85,
+      "ratio": 0.339,
+      "rust_bin_kib": 135.0,
+      "rust_ms": 203.33,
+      "rust_rss_mib": 158.37
     },
     "vectores": {
-      "forja_ms": 113,
-      "ratio": 1.51,
-      "rust_ms": 75
+      "forja_bin_kib": 106.5,
+      "forja_ms": 20.0,
+      "forja_rss_mib": 48.61,
+      "ratio": 0.976,
+      "rust_bin_kib": 135.5,
+      "rust_ms": 20.49,
+      "rust_rss_mib": 46.65
     }
   },
-  "nota": "Ratio = forja/rust (pared, m\u00ednimo de N). Regenerar con scripts/bench-competencias.sh --update"
+  "nota": "Tiempo interno m\u00ednimo de REPETICIONES (ms), RSS pico (mediana, MiB) y tama\u00f1o de binario (KiB). Ratio = forja/rust. Regenerar con scripts/bench-competencias.sh --update",
+  "plataforma": "win32",
+  "repeticiones": 5
 }

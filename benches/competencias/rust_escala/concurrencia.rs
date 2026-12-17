@@ -10,6 +10,10 @@ fn tarea_pesada(iteraciones: u64) -> u64 {
     let mut i = 0_u64;
     while i < iteraciones {
         suma = suma.wrapping_add(i);
+        // Rama no plegable: evita que LLVM cierre la suma en una fórmula.
+        if suma > 1_000_000_000 {
+            suma -= 999_999_999;
+        }
         i += 1;
     }
     suma
@@ -21,7 +25,7 @@ fn main() {
 
     let (tx, rx) = mpsc::channel();
     let hilos_totales = 8;
-    let carga = 50_000_u64;
+    let carga = 5_000_000_u64;
 
     for _ in 0..hilos_totales {
         let tx_clon = tx.clone();

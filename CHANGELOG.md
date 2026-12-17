@@ -7,6 +7,51 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Benchmarks de competencias: tiempo interno, RSS, tamaño y baseline nueva
+
+- **`scripts/bench-competencias.py`** (nuevo) + `scripts/bench-competencias.sh`
+  como wrapper delgado: miden los 10 casos de `benches/competencias/` con
+  **tiempo interno** reportado por cada programa (Forja en ms enteros; Rust con
+  `Instant` y unidades `ns/µs/ms/s`), **RSS pico** (Linux/macOS con
+  `wait4`/`ru_maxrss`; Windows con `GetProcessMemoryInfo`/`PeakWorkingSetSize`
+  vía ctypes) y **tamaño del binario** (KiB). Toman el mínimo de
+  `REPETICIONES` (default **5**, antes 3) para el tiempo y la mediana para el
+  RSS; `--update` regenera `benches/competencias/baseline.json` y el modo
+  normal compara ratios contra la baseline (umbral 2,5×) para CI. Tiene
+  `--self-test` para el parser de tiempos.
+- **Arreglados los benchmarks que medían ruido**:
+  - `ffi`: ahora hacen **10 millones de llamadas reales a `abs`** en ambos
+    lados (Rust pasa la función por `black_box` para que LLVM no la convierta
+    en intrínseco); antes el tiempo interno era ~0–1 ms y el de pared medía el
+    arranque del proceso.
+  - `overflowpanic.fa`: acumula y consume el resultado del bucle (sin eso LLVM
+    eliminaba las 50 M iteraciones y daba 0 ms).
+  - `concurrencia.fa` y `rust_escala/concurrencia.rs`: `tarea_pesada` suma con
+    una rama no plegable (`> 1_000_000_000` → resta `999_999_999`) y
+    `carga = 5_000_000`; antes LLVM cerraba la suma en una fórmula y sólo se
+    medían los ~0,4 ms de crear los hilos.
+- **Baseline nueva** (`benches/competencias/baseline.json`, tiempo interno en
+  ms, ratio Forja/Rust, RSS MiB y binario KiB por lado; máquina quieta,
+  5 repeticiones):
+
+  | caso | Forja ms | Rust ms | ratio | RSS Forja MiB | RSS Rust MiB | bin Forja KiB | bin Rust KiB |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | `ffi` | 16.00 | 16.84 | 0.95× | 5.5 | 4.1 | 106.0 | 134.5 |
+  | `dispatch` | 13.00 | 13.44 | 0.97× | 5.5 | 4.1 | 106.5 | 136.0 |
+  | `parseo` | 618.00 | 479.52 | **1.29×** | 310.3 | 4.1 | 106.5 | 138.0 |
+  | `memcache` | 183.00 | 191.34 | 0.96× | 133.5 | 131.6 | 107.0 | 135.0 |
+  | `vectores` | 20.00 | 20.49 | 0.98× | 48.6 | 46.7 | 106.5 | 135.5 |
+  | `overflowpanic` | 14.00 | 27.25 | 0.51× | 5.5 | 4.1 | 106.0 | 135.0 |
+  | `hash` | 313.00 | 211.50 | **1.48×** | 645.5 | 105.8 | 108.0 | 139.0 |
+  | `erroresanidados` | 203.00 | 859.73 | 0.24× | 648.0 | 582.4 | 106.0 | 135.0 |
+  | `concurrencia` | 7.00 | 7.00 | 1.00× | 5.5 | 4.2 | 111.0 | 193.0 |
+  | `stress` | 69.00 | 203.33 | 0.34× | 311.8 | 158.4 | 105.5 | 135.0 |
+
+  Hallazgos para las próximas olas: quedan **`parseo` 1.29×** y **`hash`
+  1.48×** de tiempo interno; el RSS destapa la arena sin liberar (`parseo`
+  310 MiB vs 4 MiB de Rust, `hash` 645 vs 106 MiB, `stress` 312 vs 158 MiB).
+  Los binarios Forja son ~106–111 KiB contra 135–193 KiB de Rust.
+
 ### UI nativa multiplataforma: ventana X11 (Linux) y Cocoa (macOS), `stb_image`/`stb_truetype`
 
 - **Ventana nativa de `std/ui` en las tres plataformas** (`src/backend_llvm/ui.c`):
