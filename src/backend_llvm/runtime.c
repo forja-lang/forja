@@ -983,7 +983,11 @@ void *forja_mapa_nuevo(void) {
     ForjaMapa *m = (ForjaMapa *)forja_alloc((int64_t)sizeof(ForjaMapa));
     m->cap = 16;
     m->len = 0;
-    m->tabla = (ForjaPar *)forja_alloc(m->cap * (int64_t)sizeof(ForjaPar));
+    m->tabla = (ForjaPar *)calloc((size_t)m->cap, sizeof(ForjaPar));
+    if (!m->tabla) {
+        fputs("forja: sin memoria\n", stderr);
+        exit(1);
+    }
     forja_registrar(m, FORJA_T_MAPA);
     return m;
 }
@@ -1008,7 +1012,11 @@ static void forja_mapa_crecer(ForjaMapa *m) {
     ForjaPar *vieja = m->tabla;
     int64_t vieja_cap = m->cap;
     m->cap *= 2;
-    m->tabla = (ForjaPar *)forja_alloc(m->cap * (int64_t)sizeof(ForjaPar));
+    m->tabla = (ForjaPar *)calloc((size_t)m->cap, sizeof(ForjaPar));
+    if (!m->tabla) {
+        fputs("forja: sin memoria\n", stderr);
+        exit(1);
+    }
     m->len = 0;
     for (int64_t i = 0; i < vieja_cap; i++) {
         if (!vieja[i].usado) continue;
@@ -1018,12 +1026,13 @@ static void forja_mapa_crecer(ForjaMapa *m) {
         *d = vieja[i];
         m->len++;
     }
+    free(vieja);
 }
 
 void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
-    if ((m->len + 1) * 2 > m->cap) forja_mapa_crecer(m);
+    if ((m->len + 1) * 4 > m->cap * 3) forja_mapa_crecer(m);
     ForjaPar *p = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
     if (!p->usado) {
         p->usado = 1;
@@ -1045,7 +1054,7 @@ int64_t forja_mapa_obtener_i64(void *pm, int64_t clave) {
 void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
-    if ((m->len + 1) * 2 > m->cap) forja_mapa_crecer(m);
+    if ((m->len + 1) * 4 > m->cap * 3) forja_mapa_crecer(m);
     ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
     if (!p->usado) {
         p->usado = 1;

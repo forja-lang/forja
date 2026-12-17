@@ -7,6 +7,25 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Memoria: mapas con tabla liberada/rehasheada y RSS medido (parcial del ítem 5)
+
+- `src/backend_llvm/runtime.c` (`forja_mapa_nuevo`, `forja_mapa_crecer`,
+  `fijar_*`): la tabla de mapas usa `calloc` y al crecer **libera la vieja**
+  (`free(vieja)` tras rehashear), en vez de dejarla en la arena; el factor de
+  carga pasa de 50% a 75% (`(len+1)*4 > cap*3`), reduciendo tamaño/realojos.
+- Medición (`REPETICIONES=5`, máquina local): `hash` RSS pico **645.5 → 246.0
+  MiB** (−62%) frente a 105.8 MiB de Rust; el resto de la tabla de competencias
+  se regeneró en `benches/competencias/baseline.json` (misma máquina, ratios:
+  ffi 0.96, dispatch 0.82, parseo 1.42, memcache 1.00, vectores 0.99,
+  overflowpanic 0.64, hash 1.40, erroresanidados 0.20, concurrencia 1.01,
+  stress 0.23).
+- Tests de mapas verificados: `llvm_runtime` (mapa a texto) y `llvm_backend`
+  (7/7 tests de mapas/escalares/json).
+- **Pendiente del ítem 5**: textos/objetos siguen en arena sin liberar
+  (`parseo` 310.3 MiB vs 4.1 de Rust, `stress` 311.9 vs 158.4,
+  `erroresanidados` 648 vs 582.4); falta reclamación/GC/ownership y medir RSS
+  de un servidor largo. `_socket_aceptar` ya cubierto en el commit anterior.
+
 ### Paridad nativa: HTTP/2+HPACK, cortocircuito `y`/`o` y despacho sobre nulo
 
 - **HTTP/2 y HPACK nativos** (`src/backend_llvm/h2.c`, concatenado en
