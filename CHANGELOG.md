@@ -7,6 +7,20 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Ejemplos GUI portados a `std/ui` (se elimina la dependencia de la GUI vieja)
+
+- Los **27 ejemplos de `ejemplos/gui/`** y `ejemplos/sistema/212_alarma.fa`
+  (antes `importar "gui"` / API Xilem-Material) fueron reescritos a la UI
+  inmediata nativa **`std/ui`** (AOT): ventana, widgets, validaciones y estado
+  reales (`login`, `contador`, `dashboard`, `inputs`, `gráficos`, `temas`,
+  `storybook`, `responsive`, `alarmas`, `iconos`, `layout`, etc.).
+- Todos compilan con `forja aot` strict y corren headless con
+  `FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=2` (28/28 verificados en esta máquina).
+- `404_login_test.fa` pasó de `importar gui` sin uso a una demo de test de login
+  en UI; `201_login_gui.fa` (login de terminal) también se adaptó a `std/ui`.
+- `ejemplos/README.md`, `COMANDOS.md` y `CHANGELOG.md` actualizados; el
+  submódulo `ejemplos` lleva el commit correspondiente.
+
 ### Memoria: mapas con tabla liberada/rehasheada y RSS medido (parcial del ítem 5)
 
 - `src/backend_llvm/runtime.c` (`forja_mapa_nuevo`, `forja_mapa_crecer`,
