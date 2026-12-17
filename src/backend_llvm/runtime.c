@@ -1702,6 +1702,29 @@ int64_t forja_socket_tcp_escuchar(int64_t puerto, int64_t backlog) {
     return libre;
 }
 
+/* `_socket_aceptar(servidor)`: acepta una conexion del listener y devuelve su
+ * handle (>=1) o -1 si falla / no hay conexiones. Timeout de 3 s como la VM. */
+int64_t forja_socket_aceptar(int64_t handle) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado) return -1;
+    struct sockaddr_storage dir;
+    ForjaSockLen largo = (ForjaSockLen)sizeof dir;
+    ForjaDescriptor fd = accept(s->fd, (struct sockaddr *)&dir, &largo);
+    if (fd == FORJA_DESCRIPTOR_INVALIDO) return -1;
+    int64_t libre = forja_socket_libre();
+    if (libre < 0) {
+        forja_socket_cerrar_fd(fd);
+        return -1;
+    }
+    ForjaSocket *c = &forja_sockets[libre - 1];
+    c->fd = fd;
+    c->conectado = 1;
+    forja_socket_timeout(fd, 3000);
+    forja_socket_direccion(fd, 0, c->local);
+    forja_socket_direccion(fd, 1, c->remota);
+    return libre;
+}
+
 /* `_socket_enviar`: bytes escritos, -1 si falla. Escribe todo (`write_all`). */
 int64_t forja_socket_enviar(int64_t handle, const char *datos) {
     ForjaSocket *s = forja_socket_de(handle);

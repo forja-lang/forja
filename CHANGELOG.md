@@ -41,8 +41,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `metodo_sobre_arreglo_es_noop_como_la_vm` y
   `exacto_modulo_y_logicos_igual_que_la_vm`; `llvm_backend` 113/113 (antes de
   los dos últimos, que se corren aparte).
+- **`_socket_aceptar` en el runtime nativo** (`runtime.c`, `lowering.rs`,
+  `NATIVAS_STDLIB`): `accept()` sobre el listener, registra el socket cliente
+  con timeout de 3 s y devuelve handle o -1; prueba manual AOT con servidor
+  `_socket_tcp_escuchar`/`_socket_aceptar` + cliente TCP real (`eco:hola`).
 - `COMANDOS.md` actualizado: JSON/websocket/HTTP2/proceso/hash largos ya
-  cubiertos; sólo falta `_socket_aceptar` para servidores nativos.
+  cubiertos.
 
 ### AOT estricto por defecto (`forja aot` sin fallback silencioso a bytecode)
 
