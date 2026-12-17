@@ -30,6 +30,7 @@ pub const DATOS: &str = include_str!("../../../library/std/datos.fa");
 pub const ENV: &str = include_str!("../../../library/std/env.fa");
 pub const FECHA: &str = include_str!("../../../library/std/fecha.fa");
 pub const FFI: &str = include_str!("../../../library/std/ffi.fa");
+pub const GZIP: &str = include_str!("../../../library/std/gzip.fa");
 pub const HASH: &str = include_str!("../../../library/std/hash.fa");
 pub const HEX: &str = include_str!("../../../library/std/hex.fa");
 pub const IO: &str = include_str!("../../../library/std/io.fa");
@@ -164,6 +165,10 @@ pub const MODULOS: &[ModuloEmbebido] = &[
     ModuloEmbebido {
         nombre: "std/ffi",
         fuente: FFI,
+    },
+    ModuloEmbebido {
+        nombre: "std/gzip",
+        fuente: GZIP,
     },
     ModuloEmbebido {
         nombre: "std/hash",

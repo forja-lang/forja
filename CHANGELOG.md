@@ -7,6 +7,29 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### HTTP gzip binario + parser: fuga de profundidad en sentencias simples
+
+- **Respuesta HTTP binaria y gzip**:
+  - nueva primitiva `_socket_enviar_b64(socket, b64)` en la VM
+    (`native_registry/sockets.rs`) y en el runtime AOT
+    (`forja_socket_enviar_b64`, decodifica Base64 y escribe bytes crudos con
+    `send`), declarada en `lowering.rs`/`NATIVAS_STDLIB`.
+  - `library/std/gzip.fa` (nuevo módulo embebido): gzip válido con deflate
+    almacenado, CRC32 (tabla perezosa), ISIZE, UTF-8 y Base64; `comprimir_b64`,
+    `tamano_b64`.
+  - `RespuestaHTTP.cuerpo_b64`: `_enviar_respuesta` manda cabeceras y luego el
+    cuerpo binario; `_respuesta_estatica` negocia `Accept-Encoding: gzip` para
+    estáticos completos (`Content-Encoding`, `Vary`, `Content-Length`
+    comprimido; no aplica a rangos 206).
+  - `scripts/probar-http.sh`: prueba `Content-Encoding: gzip`, descompresión con
+    `curl --compressed` y `Content-Length` comprimido; corrida completa OK.
+- **Parser (`forja-syntax`)**: `parsear_declaracion` no decrementaba
+  `profundidad` en varios `return` tempranos (sentencias con identificador,
+  `este`, `tipo =`, `resultado =`, funciones-callback y recuperación de error).
+  Un archivo con más de 256 sentencias simples fallaba con «DemasiadaAnidación»;
+  corregido con `profundidad -= 1` antes de cada retorno. Test nuevo
+  `muchas_sentencias_no_filtran_profundidad` (401 sentencias).
+
 ### Servidor web: Range HTTP (206/416) y Redis real en CI (ítem 6 parcial)
 
 - `library/std/servidor_web.fa`: los estáticos anuncian `Accept-Ranges: bytes` y

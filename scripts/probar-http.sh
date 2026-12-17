@@ -332,6 +332,24 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
     fi
     echo "   Range: 206/Content-Range/Accept-Ranges/416 OK"
 
+    # ─── gzip (Content-Encoding + respuesta binaria) ───────────────
+    enc_gzip="$(curl -s -D - -o "$TMP/gz.bin" -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PUERTO/publico/rango.txt" | tr -d '\r' | grep -i '^content-encoding:' | cut -d' ' -f2-)"
+    if [ "$enc_gzip" != "gzip" ]; then
+        echo "❌ gzip: falta Content-Encoding: gzip ($enc_gzip)"
+        exit 1
+    fi
+    cuerpo_gz="$(curl -s --compressed -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PUERTO/publico/rango.txt")"
+    if [ "$cuerpo_gz" != "0123456789" ]; then
+        echo "❌ gzip: curl --compressed devolvió '$cuerpo_gz'"
+        exit 1
+    fi
+    cabecera_gz_len="$(curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PUERTO/publico/rango.txt" | tr -d '\r' | grep -i '^content-length:' | cut -d' ' -f2-)"
+    if [ "$cabecera_gz_len" = "$largo_real" ]; then
+        echo "❌ gzip: Content-Length ($cabecera_gz_len) es el original, no el comprimido"
+        exit 1
+    fi
+    echo "   gzip: Content-Encoding, descompresión y Content-Length OK"
+
     # ─── Salud y métricas ────────────────────────────────────────
     salud="$(curl -s "http://127.0.0.1:$PUERTO/salud")"
     if ! echo "$salud" | grep -q '"estado":"ok"'; then

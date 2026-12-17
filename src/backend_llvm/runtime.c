@@ -1463,6 +1463,7 @@ int64_t forja_hilo_unir(void *hilo) {
  * socket no es un texto ni un arreglo y el registro de tags lo clasificaric
  * mal (mismo motivo que `forja_hilo_lanzar`). */
 #define FORJA_MAX_SOCKETS 128
+static int forja_b64_valor(unsigned char c);
 
 #ifdef _WIN32
 typedef SOCKET ForjaDescriptor;
@@ -1746,6 +1747,42 @@ int64_t forja_socket_enviar(int64_t handle, const char *datos) {
         escritos += n;
     }
     return escritos;
+}
+
+/* `_socket_enviar_b64(handle, b64)`: decodifica Base64 y escribe bytes
+ * crudos (`NUL` incluidos), p. ej. respuestas gzip. Devuelve bytes escritos
+ * o -1 si falla. */
+int64_t forja_socket_enviar_b64(int64_t handle, const char *b64) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado || !b64) return -1;
+    size_t n = strlen(b64);
+    if (n % 4 != 0) return -1;
+    size_t cap = (n / 4) * 3;
+    unsigned char *buf = (unsigned char *)malloc(cap ? cap : 1);
+    if (!buf) return -1;
+    size_t o = 0;
+    size_t relleno = 0;
+    if (n >= 1 && b64[n - 1] == '=') relleno = (n >= 2 && b64[n - 2] == '=') ? 2 : 1;
+    for (size_t i = 0; i < n; i += 4) {
+        int c0 = forja_b64_valor((unsigned char)b64[i]);
+        int c1 = forja_b64_valor((unsigned char)b64[i + 1]);
+        int c2 = forja_b64_valor((unsigned char)b64[i + 2]);
+        int c3 = forja_b64_valor((unsigned char)b64[i + 3]);
+        if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) { free(buf); return -1; }
+        unsigned v = ((unsigned)c0 << 18) | ((unsigned)c1 << 12) |
+                     ((unsigned)c2 << 6) | (unsigned)c3;
+        if (o < cap) buf[o++] = (unsigned char)(v >> 16);
+        if (i + 4 < n || relleno < 2) { if (o < cap) buf[o++] = (unsigned char)(v >> 8); }
+        if (i + 4 < n || relleno == 0) { if (o < cap) buf[o++] = (unsigned char)v; }
+    }
+    size_t hecho = 0;
+    while (hecho < o) {
+        int r = (int)send(s->fd, (const char *)(buf + hecho), (int)(o - hecho), 0);
+        if (r <= 0) { free(buf); return -1; }
+        hecho += (size_t)r;
+    }
+    free(buf);
+    return (int64_t)hecho;
 }
 
 /* `_socket_recibir`: lo leído; "" al cerrar el peer o al vencer el timeout

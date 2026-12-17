@@ -5,6 +5,7 @@ impl NativoRegistro {
         // ─── TCP Cliente ─────────────────────────────────────────────────
         self.registrar("_socket_tcp_conectar", nativo_socket_tcp_conectar);
         self.registrar("_socket_enviar", nativo_socket_enviar);
+        self.registrar("_socket_enviar_b64", nativo_socket_enviar_b64);
         self.registrar("_socket_recibir", nativo_socket_recibir);
         self.registrar("_socket_recibir_binario", nativo_socket_recibir_binario);
         self.registrar("_socket_cerrar", nativo_socket_cerrar);
@@ -145,6 +146,40 @@ pub fn nativo_socket_enviar(
 
     let mut stream = stream_arc.lock().unwrap();
     match stream.write_all(datos.as_bytes()) {
+        Ok(()) => Ok(ValorFast::entero(datos.len() as i64)),
+        Err(e) => Err(ErrFast::TipoInv(format!("error_interno: {}", e))),
+    }
+}
+
+/// Escribe bytes binarios decodificados de Base64 por el socket TCP.
+pub fn nativo_socket_enviar_b64(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_socket_enviar_b64 requiere 2 argumentos: socket, datos_b64 (texto)".into(),
+        ));
+    }
+    let socket_idx = extraer_indice_socket(vm, args[0])?;
+    let texto = obtener_texto(vm, args[1])?;
+    let datos = crate::base64::b64_decodificar(&texto)
+        .map_err(|_| ErrFast::TipoInv("base64_invalido: datos para _socket_enviar_b64".into()))?;
+    if !vm.socket_obtener(socket_idx).connected {
+        return Err(ErrFast::TipoInv(
+            "socket_cerrado: el socket no está conectado".into(),
+        ));
+    }
+    let stream_arc = match &vm.socket_obtener(socket_idx).tcp_stream {
+        Some(arc) => Arc::clone(arc),
+        None => {
+            return Err(ErrFast::TipoInv(
+                "error_interno: el socket no es TCP".into(),
+            ))
+        }
+    };
+    let mut stream = stream_arc.lock().unwrap();
+    match stream.write_all(&datos) {
         Ok(()) => Ok(ValorFast::entero(datos.len() as i64)),
         Err(e) => Err(ErrFast::TipoInv(format!("error_interno: {}", e))),
     }
