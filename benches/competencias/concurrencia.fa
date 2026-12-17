@@ -11,6 +11,10 @@ funcion tarea_pesada(iteraciones: Entero) -> Entero {
     variable i = 0
     mientras (i < iteraciones) {
         suma = suma + i
+        // Rama no plegable: evita que LLVM cierre la suma en una fórmula.
+        si (suma > 1000000000) {
+            suma = suma - 999999999
+        }
         i = i + 1
     }
     retornar suma
@@ -21,7 +25,7 @@ variable inicio = tiempo_ms()
 
 variable e, r = canal()
 variable hilos_totales = 8
-variable carga = 50000
+variable carga = 5000000
 
 variable h = 0
 mientras (h < hilos_totales) {

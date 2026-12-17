@@ -31,10 +31,16 @@ funcion operacion_insegura(trigger: Booleano) -> Entero {
 funcion ejecucion_segura() -> Estado {
     variable i = 0
     variable val = 0
+    variable acumulador = 0
     mientras (i < 50000000) {
         // Forzamos condiciones límite en bucle cerrado
         val = operacion_insegura(i == 25000000)
+        // Se acumula y usa el resultado: si no, LLVM elimina el bucle entero.
+        acumulador = acumulador + val
         i = i + 1
+    }
+    si (acumulador == 0 - 1) {
+        retornar nuevo Estado(verdadero, "desbordamiento")
     }
     retornar nuevo Estado(falso, "Ejecución exitosa sin corrupción de memoria")
 }
