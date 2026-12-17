@@ -28,7 +28,6 @@ $png = Join-Path $aqui "$nombre.png"
 
 Push-Location $aqui
 try {
-    $env:FORJA_AOT_NATIVO_OBLIGATORIO = "1"
     Remove-Item -ErrorAction SilentlyContinue $exe
     & $forja aot $src $exe | Out-Host
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw "no compiló $Demo (AOT nativo)" }

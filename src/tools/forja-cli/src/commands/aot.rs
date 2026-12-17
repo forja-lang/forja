@@ -1,18 +1,10 @@
-//! Comando `forja aot`: compilación nativa real con LLVM + fallback.
+//! Comando `forja aot`: compilación nativa real con LLVM, **estricta**.
+//!
+//! Si el programa no baja a nativo (constructo sin soporte, primitiva ausente o
+//! error de clang), falla con código 1 y no genera ningún ejecutable. El
+//! fallback a bytecode es explícito con `forja compilar` / `forja ejecutar`.
 
 use super::*;
-
-/// ¿Se exige que la compilación sea nativa? (`FORJA_AOT_NATIVO_OBLIGATORIO=1`)
-///
-/// Sin esto `forja aot` cae a bytecode y sale con 0: desde un script o CI es
-/// indistinguible de una compilación nativa (el único indicio es el texto). Con
-/// la variable puesta, el fallback no se genera y sale con 1.
-fn nativo_obligatorio() -> bool {
-    matches!(
-        std::env::var("FORJA_AOT_NATIVO_OBLIGATORIO").as_deref(),
-        Ok("1" | "true" | "si" | "sí")
-    )
-}
 
 /// forja aot <archivo.fa> [salida]
 pub(crate) fn cmd_aot(args: &[String]) {
@@ -36,19 +28,13 @@ pub(crate) fn cmd_aot(args: &[String]) {
     let ruta_salida = Path::new(&salida);
     match compilar_llvm_a(&fuente, ruta_salida) {
         Ok(()) => println!("✅ AOT nativo: {salida}"),
-        Err(e) if nativo_obligatorio() => {
-            eprintln!("❌ AOT nativo obligatorio: no se pudo compilar ({e})");
-            process::exit(1);
-        }
         Err(e) => {
+            eprintln!("❌ AOT nativo: no se pudo compilar el programa ({e})");
             eprintln!(
-                "⚠️  AOT nativo no disponible ({e}); se genera el fallback de bytecode \
-                 (no nativo; FORJA_AOT_NATIVO_OBLIGATORIO=1 falla en vez de caer)"
+                "   No se generó ningún ejecutable. Para bytecode (sin nativo) usá \
+                 `forja compilar` o `forja ejecutar`."
             );
-            if let Err(e) = forja::aot::AOTCompiler::compilar(entrada, &salida) {
-                eprintln!("Error AOT fallback: {e}");
-                process::exit(1);
-            }
+            process::exit(1);
         }
     }
 }

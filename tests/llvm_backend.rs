@@ -1786,7 +1786,7 @@ escribir(_csv_generar([]))
 }
 
 /// Criterio de aceptación de `std/csv`: el ejemplo 701 entero compila nativo
-/// (con `FORJA_AOT_NATIVO_OBLIGATORIO=1`) y su salida es la de la VM.
+/// (nativo estricto, sin fallback) y su salida es la de la VM.
 #[test]
 fn csv_ejemplo_701_igual_que_la_vm() {
     assert_ejemplo_igual_que_la_vm("ejemplos/stdlib/701_csv.fa");
