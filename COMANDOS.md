@@ -129,9 +129,11 @@ Si necesitás bytecode, usá `forja compilar` o `forja ejecutar`.
 
 Cubierto hoy (medido con `bash scripts/paridad-native-vm.sh`): Forja puro,
 `archivo`, `env`, `sistema`, `ruta`, `texto`, `csv`, `toml`, `xhb`, `json`
-(serializar), `hash` (SHA-1/256 + HMAC), `url`, `fecha`, `aleatorio`,
-`compartido`, `atomicos`, `perfilado`, `log`, `timer`, `redes` (TCP, UDP, TLS,
-HTTP cliente), `hilos`, `canales`, `exacto`.
+(serializar y parsear), `hash` (SHA-1/224/256/384/512 + HMAC), `url`, `fecha`,
+`aleatorio`, `compartido`, `atomicos`, `perfilado`, `log`, `timer`, `redes`
+(TCP, UDP, TLS, HTTP cliente, websocket, **HTTP/2** con frames y HPACK),
+`proceso`, `hilos`, `canales` (incluido `seleccionar` y `cuando`), `exacto`
+(con `%` y `y`/`o`), escritura de arreglos/mapas/objetos y `a_texto` dinámico.
 
 No cubierto, y por qué:
 
@@ -139,8 +141,9 @@ No cubierto, y por qué:
   (`std/ui`, inmediata, ventana nativa en Win32/X11/Cocoa) **sí** compila en AOT
   nativo en las tres plataformas; sus ejemplos viven en `demos/ui/`.
 - **SQLite** (`_sqlite_*`): decisión de producto, no se vendoriza el amalgama.
-- **Primitivas grandes**: `_json_parsear`, `_h2_*`, `_ws_*`,
-  `_proceso_ejecutar`, `_sha224/384/512`.
+- **Redes con aceptación**: falta `_socket_aceptar` en el runtime nativo; los
+  clientes HTTP/2/TCP compilan y corren, el servidor H2 nativo aún no acepta
+  conexiones (el ejemplo 220 no llama `iniciar`).
 - **Modelo de valores dinámicos**: `variable a, b = f()` con `-> auto` y tipos
   por casilla necesita que la lectura de una casilla devuelva valor + tag. Hoy
   hay tag por casilla en mapas/arreglos, cajas (`FORJA_T_CAJA`) para valores sin

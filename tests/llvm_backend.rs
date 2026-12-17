@@ -2888,3 +2888,68 @@ fn crypto_ejemplo_730_igual_que_la_vm() {
         assert_eq!(nativo, vm, "nativo vs VM");
     }
 }
+
+/// `y`/`o` con cortocircuito: el lado derecho no se evalúa si no hace falta, y
+/// un acceso a campo sobre nulo en esa rama no revienta (como la VM).
+#[test]
+fn cortocircuito_y_o_no_evalua_el_lado_derecho() {
+    let fuente = r#"
+clase Caja {
+    variable valor
+    constructor(v) { este.valor = v }
+}
+funcion positivo(x) -> Entero {
+    si (x == nulo || x.valor > 0) {
+        retornar 1
+    }
+    retornar 0
+}
+funcion negativo(x) -> Entero {
+    si (x != nulo && x.valor > 0) {
+        retornar 1
+    }
+    retornar 0
+}
+escribir(positivo(nulo))
+escribir(positivo(nuevo Caja(5)))
+escribir(positivo(nuevo Caja(-1)))
+escribir(negativo(nulo))
+escribir(negativo(nuevo Caja(7)))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// Igual que la VM: método desconocido sobre un arreglo es un no-op (186).
+#[test]
+fn metodo_sobre_arreglo_es_noop_como_la_vm() {
+    let fuente = r#"
+clase C {
+    variable v
+    constructor() { este.v = 1 }
+    funcion tocar(x) { escribir("toco " + x) }
+}
+variable c = nuevo C()
+escribir(c.v)
+variable a = [1, 2]
+a.tocar(3)
+escribir("fin")
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// `Exacto` con `%` y con `y`/`o` (incluido el otro operando booleano) como la VM.
+#[test]
+fn exacto_modulo_y_logicos_igual_que_la_vm() {
+    let fuente = r#"
+variable a: Exacto = 7
+variable b: Exacto = 4
+variable c: Exacto = 0
+escribir(a % b)
+escribir(a y verdadero)
+escribir(a y falso)
+escribir(c o verdadero)
+escribir(c o falso)
+escribir(a o falso)
+"#;
+    assert_igual_que_la_vm(fuente);
+}

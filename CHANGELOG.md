@@ -7,6 +7,43 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Paridad nativa: HTTP/2+HPACK, cortocircuito `y`/`o` y despacho sobre nulo
+
+- **HTTP/2 y HPACK nativos** (`src/backend_llvm/h2.c`, concatenado en
+  `RUNTIME_C` después de `runtime.c`): portadas las 12 primitivas `_h2_*` /
+  `_hpack_*` (preface, frames HEADERS/DATA/SETTINGS/PING/RST/GOAWAY/
+  WINDOW_UPDATE, envío raw, negociación h2c, HPACK con tabla estática, tabla
+  dinámica, enteros y Huffman) y dadas de alta en `NATIVAS_STDLIB` +
+  declaraciones de `lowering.rs`. La tabla Huffman es la **correcta del RFC
+  7541 Apéndice B** (257 entradas; la copia de `native_h2_core.rs` tenía 260
+  entradas con prefijos en conflicto). Test de runtime
+  `h2_hpack_y_frames_del_runtime` (roundtrip con Huffman, literal sin Huffman,
+  preface y SETTINGS por defecto): 11/11 `llvm_runtime`.
+- **`std/servidor_h2`**: agregadas `html(respuesta, contenido)` y
+  `texto_plano(respuesta, contenido)` (las usaba `ejemplos/redes/220` y faltaban
+  en el módulo); 220 ahora compila nativo y **coincide con la VM** (diff vacío).
+  221 `cliente_h2` ya compila nativo (sin servidor sale con error explícito,
+  igual que la VM).
+- **`y`/`o` con cortocircuito en el lowering** (`expresiones.rs`): el lado
+  derecho no se evalúa si el izquierdo decide (slot `i1` dominante para admitir
+  control de flujo dentro del lado derecho). Corrige `x == nulo || x.campo` y
+  `bal > 1 && nodo.izq.valor`: **146_arbol_avl** y **737_sesion** ahora bajan a
+  nativo y coinciden con la VM.
+- **Despacho sobre nulo/arreglo como la VM**: método/campo sobre nulo o sobre un
+  tag sin clase/método devuelve el cero del tipo/no-op en vez de abortar;
+  `186_gestion_memoria` ahora coincide con la VM. También `Exacto y Bool/Texto`
+  (regla de la VM) además de `%` y `y`/`o` numéricos.
+- **Exclusión obsoleta**: `736_perfilado` (ya coincidía) sacada de
+  `scripts/paridad-exclusiones`; quedan como no nativos sólo los 26 ejemplos de
+  la GUI vieja (`std/gui`), los 2 de SQLite (decisión B) y 220/221 ya resueltos.
+- Tests nuevos en `tests/llvm_backend.rs`:
+  `cortocircuito_y_o_no_evalua_el_lado_derecho`,
+  `metodo_sobre_arreglo_es_noop_como_la_vm` y
+  `exacto_modulo_y_logicos_igual_que_la_vm`; `llvm_backend` 113/113 (antes de
+  los dos últimos, que se corren aparte).
+- `COMANDOS.md` actualizado: JSON/websocket/HTTP2/proceso/hash largos ya
+  cubiertos; sólo falta `_socket_aceptar` para servidores nativos.
+
 ### AOT estricto por defecto (`forja aot` sin fallback silencioso a bytecode)
 
 - `src/tools/forja-cli/src/commands/aot.rs`: `forja aot` **ya no genera un

@@ -570,6 +570,54 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Int,
     ),
     ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
+    // HTTP/2 + HPACK (`std/cliente_h2`, `std/servidor_h2`), ver `h2.c`.
+    ("_h2_preface", "forja_h2_preface", &[], T::Texto),
+    ("_h2_settings_default", "forja_h2_settings_default", &[], T::Texto),
+    (
+        "_h2_escribir_frame",
+        "forja_h2_escribir_frame",
+        &[T::Int, T::Int, T::Int, T::Int, T::Texto],
+        T::Nulo,
+    ),
+    ("_h2_leer_frame", "forja_h2_leer_frame", &[T::Int], T::Texto),
+    ("_hpack_codificar", "forja_hpack_codificar", &[T::Texto], T::Texto),
+    ("_hpack_decodificar", "forja_hpack_decodificar", &[T::Texto], T::Texto),
+    (
+        "_h2_enviar_goaway",
+        "forja_h2_enviar_goaway",
+        &[T::Int, T::Int, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_h2_enviar_rst_stream",
+        "forja_h2_enviar_rst_stream",
+        &[T::Int, T::Int, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_h2_enviar_window_update",
+        "forja_h2_enviar_window_update",
+        &[T::Int, T::Int, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_h2_enviar_ping",
+        "forja_h2_enviar_ping",
+        &[T::Int, T::Texto],
+        T::Nulo,
+    ),
+    (
+        "_h2_enviar_bytes_raw",
+        "forja_h2_enviar_bytes_raw",
+        &[T::Int, T::Texto],
+        T::Nulo,
+    ),
+    (
+        "_h2_negociar_h2c",
+        "forja_h2_negociar_h2c",
+        &[T::Int, T::Texto],
+        T::Bool,
+    ),
     ("_socket_activo", "forja_socket_activo", &[T::Int], T::Bool),
     (
         "_socket_fijar_timeout",
@@ -1350,6 +1398,49 @@ impl Lowering {
         operador: &Operador,
         derecha: &Expresion,
     ) -> Result<V, String> {
+        // `y`/`o` con cortocircuito: el lado derecho no se evalúa si el izquierdo
+        // ya decide (evita `x == nulo || x.campo > 0` sobre nulo). El caso con
+        // `Exacto` conserva su regla propia de más abajo.
+        if matches!(operador, Operador::Y | Operador::O)
+            && self.tipo_estatico(izquierda) != T::Exacto
+            && self.tipo_estatico(derecha) != T::Exacto
+        {
+            // Slot dominante en vez de phi: el lado derecho puede tener su
+            // propio control de flujo (despacho dinamico, llamadas, etc.).
+            let slot = self.alloca(&T::Bool, "logico.res");
+            let a = self.expr(izquierda)?;
+            let cond_a = self.cond(&a);
+            let es_y = matches!(operador, Operador::Y);
+            let b_der = self.bloque("logico.der");
+            let b_corto = self.bloque("logico.corto");
+            let b_fin = self.bloque("logico.fin");
+            if es_y {
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}",
+                    cond_a, b_der, b_corto
+                ));
+            } else {
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}",
+                    cond_a, b_corto, b_der
+                ));
+            }
+            self.etiqueta(&b_der);
+            let b = self.expr(derecha)?;
+            let cond_b = self.cond(&b);
+            self.linea(&format!("store i1 {}, ptr {}", cond_b, slot));
+            self.linea(&format!("br label %{}", b_fin));
+            self.etiqueta(&b_corto);
+            let corto = if es_y { "false" } else { "true" };
+            self.linea(&format!("store i1 {}, ptr {}", corto, slot));
+            self.linea(&format!("br label %{}", b_fin));
+            self.etiqueta(&b_fin);
+            let v = self.r();
+            self.linea(&format!("{} = load i1, ptr {}", v, slot));
+            let z = self.r();
+            self.linea(&format!("{} = zext i1 {} to i64", z, v));
+            return Ok(V::Bool(z));
+        }
         // `x == nulo`: el 0 de un número no es nulo (la VM da falso). Sólo los
         // punteros nulos (o el centinela de un slot sin tipo) cuentan.
         if matches!(operador, Operador::IgualIgual | Operador::Diferente) {
@@ -1763,13 +1854,11 @@ impl Lowering {
                     if matches!(operador, O) || otro_numerico {
                         return Ok(V::Bool("1".to_string()));
                     }
-                    // Con Bool/Texto manda el otro operando; se deja a la VM
-                    // (fallback) en vez de arriesgar una conversión distinta.
-                    return Err(
-                        "`y`/`o` sobre `Exacto` con un operando que no es numérico no está \
-                         soportado en la ruta nativa"
-                            .into(),
-                    );
+                    // `Exacto y Bool/Texto`: manda la veracidad del otro operando.
+                    let c = self.cond(otro);
+                    let z = self.r();
+                    self.linea(&format!("{} = zext i1 {} to i64", z, c));
+                    return Ok(V::Bool(z));
                 }
                 _ => {}
             }
@@ -4748,31 +4837,39 @@ impl Lowering {
         ret: &T,
         mensaje_nulo: &str,
     ) -> Despacho {
+        // Como la VM: método/campo sobre nulo o sobre un tag sin método/campo
+        // es un no-op que devuelve el valor cero del tipo (no aborta).
+        let _ = mensaje_nulo;
         let obj = self.como(receptor, T::Arreglo); // puntero opaco al objeto
+        // El slot del resultado (en cero) se aloca en el bloque dominante, antes
+        // del salto: las ramas de nulo/tag desconocido también llegan a `fin`.
+        let slot = if matches!(ret, T::Nulo) {
+            None
+        } else {
+            let s = self.alloca(ret, "despacho.res");
+            self.linea(&format!(
+                "store {} {}, ptr {}",
+                ret.llvm().to_llvm_ir(),
+                cero(ret),
+                s
+            ));
+            Some(s)
+        };
         let nulo = self.r();
         self.linea(&format!("{} = icmp eq ptr {}, null", nulo, obj));
         let error = self.bloque("despacho.nulo");
         let con_tag = self.bloque("despacho.tag");
+        let fin = self.bloque("despacho.fin");
         self.linea(&format!(
             "br i1 {}, label %{}, label %{}",
             nulo, error, con_tag
         ));
         self.etiqueta(&error);
-        let texto = self.texto_constante(mensaje_nulo);
-        self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
-        self.linea("call void @forja_nueva_linea()");
-        self.linea("call void @exit(i32 1)");
-        self.linea("unreachable");
+        self.linea(&format!("br label %{}", fin));
         self.etiqueta(&con_tag);
         let tag = self.r();
         self.linea(&format!("{} = load i64, ptr {}", tag, obj));
-        let fin = self.bloque("despacho.fin");
         let desconocido = self.bloque("despacho.sin_clase");
-        let slot = if matches!(ret, T::Nulo) {
-            None
-        } else {
-            Some(self.alloca(ret, "despacho.res"))
-        };
         let casos: Vec<String> = tags.iter().map(|_| self.bloque("despacho.caso")).collect();
         let ramas: Vec<String> = tags
             .iter()
@@ -4811,20 +4908,18 @@ impl Lowering {
     /// bloque del «tag desconocido» (aborta con mensaje).
     fn cerrar_despacho(&mut self, d: Despacho, ret: &T, mensaje_sin_clase: &str) -> V {
         self.etiqueta(&d.fin);
-        let resultado = match d.slot {
-            Some(ref s) => self.cargar(s, ret),
-            None => V::Nulo,
-        };
         let salida = self.bloque("despacho.salida");
         self.linea(&format!("br label %{}", salida));
         self.etiqueta(&d.desconocido);
-        let texto = self.texto_constante(mensaje_sin_clase);
-        self.linea(&format!("call void @forja_imprimir_texto(ptr {})", texto));
-        self.linea("call void @forja_nueva_linea()");
-        self.linea("call void @exit(i32 1)");
-        self.linea("unreachable");
+        let _ = mensaje_sin_clase;
+        self.linea(&format!("br label %{}", salida));
         self.etiqueta(&salida);
-        resultado
+        // El load va en el bloque de salida (lo dominan todas las ramas; antes
+        // estaba en `fin` y `desconocido` también saltaba a `salida`).
+        match d.slot {
+            Some(ref s) => self.cargar(s, ret),
+            None => V::Nulo,
+        }
     }
 }
 

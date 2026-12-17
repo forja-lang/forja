@@ -48,4 +48,3 @@ ejemplos/avanzado/120_select_trabajadores.fa  intercalado de varios trabajadores
 ejemplos/stdlib/716_log.fa  marca de tiempo (ms desde epoch) en cada línea: el texto coincide, los ms no
 ejemplos/stdlib/717_temporizador.fa  mide milisegundos con `dormir`/`medir`: 10 vs 18 ms entre corridas
 ejemplos/stdlib/718_aleatorio.fa  valores aleatorios por definición (semilla distinta en cada arranque)
-ejemplos/stdlib/736_perfilado.fa  el resumen lo arma `std/perfilado` sobre un mapa y `escribir` de mapas en nativo es A4 (imprime el objeto sin formato): diferencia real, trackeada como A4

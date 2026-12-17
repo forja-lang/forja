@@ -183,6 +183,51 @@ int main(void) {
 }
 "#;
 
+/* HTTP/2/HPACK del runtime (`h2.c`): roundtrip de cabeceras con Huffman y
+ * formato de `_h2_settings_default`/`_h2_preface`. */
+const DRIVER_H2: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+char *forja_h2_preface(void);
+char *forja_h2_settings_default(void);
+char *forja_hpack_codificar(const char *texto);
+char *forja_hpack_decodificar(const char *b64);
+
+static int contiene(const char *s, const char *sub) { return strstr(s, sub) != NULL; }
+
+int main(void) {
+    char *pre = forja_h2_preface();
+    char *set = forja_h2_settings_default();
+    char *b = forja_hpack_codificar(":method|GET|:path|/estado|:scheme|http|x-prueba|valor con espacio");
+    char *t = forja_hpack_decodificar(b);
+    printf("%d %d %d %d %d %d\n",
+           strcmp(pre, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n") == 0,
+           strncmp(set, "type|4|flags|0|stream_id|0|payload|", strlen("type|4|flags|0|stream_id|0|payload|")) == 0,
+           contiene(t, ":method|GET"),
+           contiene(t, ":path|/estado"),
+           contiene(t, ":scheme|http"),
+           contiene(t, "x-prueba|valor con espacio"));
+    /* Un bloque literal sin Huffman (0x40 nombre valor) también decodifica. */
+    const char *lit = "AAarbolArojo"; /* 0x40 | len5 || 'arbol' | 'rojo' */
+    char *t2 = forja_hpack_decodificar("QAVhcmJvbARyb2pv");
+    (void)lit;
+    printf("%d\n", t2 != NULL && contiene(t2, "arbol|rojo"));
+    return 0;
+}
+"#;
+
+#[test]
+fn h2_hpack_y_frames_del_runtime() {
+    let Some(salida) = compilar_y_ejecutar(DRIVER_H2) else {
+        return;
+    };
+    assert_eq!(
+        salida.replace("\r\n", "\n").trim(),
+        "1 1 1 1 1 1\n1"
+    );
+}
+
 #[test]
 fn crecimiento_de_arreglo_conserva_casillas_y_tags() {
     let Some(salida) = compilar_y_ejecutar(DRIVER_CRECER) else {

@@ -579,6 +579,18 @@ const RUNTIME: &[(&str, &str)] = &[
     // `std/sockets`: TCP cliente y UDP, mismo contrato que `forja-native`
     // (-1 / texto vacío en vez de error). El handle es un índice.
     ("forja_socket_tcp_conectar", "i64 (ptr, i64)"),
+    ("forja_h2_preface", "ptr ()"),
+    ("forja_h2_settings_default", "ptr ()"),
+    ("forja_h2_escribir_frame", "void (i64, i64, i64, i64, ptr)"),
+    ("forja_h2_leer_frame", "ptr (i64)"),
+    ("forja_hpack_codificar", "ptr (ptr)"),
+    ("forja_hpack_decodificar", "ptr (ptr)"),
+    ("forja_h2_enviar_goaway", "void (i64, i64, i64)"),
+    ("forja_h2_enviar_rst_stream", "void (i64, i64, i64)"),
+    ("forja_h2_enviar_window_update", "void (i64, i64, i64)"),
+    ("forja_h2_enviar_ping", "void (i64, ptr)"),
+    ("forja_h2_enviar_bytes_raw", "void (i64, ptr)"),
+    ("forja_h2_negociar_h2c", "i64 (i64, ptr)"),
     ("forja_socket_enviar", "i64 (i64, ptr)"),
     ("forja_socket_recibir", "ptr (i64, i64)"),
     ("forja_socket_cerrar", "void (i64)"),
