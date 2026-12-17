@@ -7,6 +7,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: mapas compartidos clave/valor (VM y AOT)
+
+- `std/compartido`: `mapa_nuevo`, `mapa_fijar`, `mapa_obtener`,
+  `mapa_eliminar`, `mapa_largo` sobre una tabla global protegida por mutex y
+  con copia propia de claves/valores (no punteros al montículo de un hilo).
+- VM (`native_registry/compartido.rs`, `Mutex<Vec<HashMap<String,String>>>`) y
+  AOT (`runtime.c`, `ForjaMapaComp` bajo `compartidos_mutex`), con declaraciones
+  en `lowering.rs` / `NATIVAS_STDLIB`.
+- Verificado en VM y AOT: fijar/obtener/actualizar/eliminar/largo
+  (`uno`, `tres`, `2`, `1`, `1`).
+
 ### Concurrencia: runtime AOT con locks y celdas compartidas de texto
 
 - `src/backend_llvm/runtime.c`:

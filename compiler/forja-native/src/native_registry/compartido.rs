@@ -15,10 +15,12 @@
 //! contadores y flags, que es el caso de uso real.
 
 use super::*;
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 static COMPARTIDOS: Mutex<Vec<ValorFast>> = Mutex::new(Vec::new());
 static TEXTOS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static MAPAS: Mutex<Vec<HashMap<String, String>>> = Mutex::new(Vec::new());
 
 fn indice_de(args: &[ValorFast], nombre: &str) -> Result<usize, ErrFast> {
     let valor = args
@@ -150,6 +152,11 @@ impl NativoRegistro {
         self.registrar("_compartido_texto_nuevo", nativo_compartido_texto_nuevo);
         self.registrar("_compartido_texto_obtener", nativo_compartido_texto_obtener);
         self.registrar("_compartido_texto_fijar", nativo_compartido_texto_fijar);
+        self.registrar("_compartido_mapa_nuevo", nativo_compartido_mapa_nuevo);
+        self.registrar("_compartido_mapa_fijar", nativo_compartido_mapa_fijar);
+        self.registrar("_compartido_mapa_obtener", nativo_compartido_mapa_obtener);
+        self.registrar("_compartido_mapa_eliminar", nativo_compartido_mapa_eliminar);
+        self.registrar("_compartido_mapa_largo", nativo_compartido_mapa_largo);
     }
 }
 
@@ -209,4 +216,55 @@ pub fn nativo_compartido_texto_fijar(
     let anterior = std::mem::replace(celda, nuevo);
     let indice = vm.reservar_texto(Arc::from(anterior.as_str()));
     Ok(ValorFast::texto(indice))
+}
+
+
+fn mapa_idx(args: &[ValorFast], nombre: &str) -> Result<usize, ErrFast> {
+    indice_de(args, nombre)
+}
+
+pub fn nativo_compartido_mapa_nuevo(_vm: &mut dyn Anfitrion, _args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let mut m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let h = m.len();
+    m.push(HashMap::new());
+    Ok(ValorFast::entero(h as i64))
+}
+
+pub fn nativo_compartido_mapa_fijar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    if args.len() < 3 { return Err(ErrFast::TipoInv("_compartido_mapa_fijar requiere 3 args".into())); }
+    let idx = mapa_idx(&args[..1], "_compartido_mapa_fijar")?;
+    let k = obtener_texto(vm, args[1])?;
+    let v = obtener_texto(vm, args[2])?;
+    let mut m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let mapa = m.get_mut(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_fijar: handle inexistente".into()))?;
+    let ant = mapa.insert(k, v).unwrap_or_default();
+    let indice = vm.reservar_texto(Arc::from(ant.as_str()));
+    Ok(ValorFast::texto(indice))
+}
+
+pub fn nativo_compartido_mapa_obtener(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 { return Err(ErrFast::TipoInv("_compartido_mapa_obtener requiere 2 args".into())); }
+    let idx = mapa_idx(&args[..1], "_compartido_mapa_obtener")?;
+    let k = obtener_texto(vm, args[1])?;
+    let m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let mapa = m.get(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_obtener: handle inexistente".into()))?;
+    let v = mapa.get(&k).cloned().unwrap_or_default();
+    let indice = vm.reservar_texto(Arc::from(v.as_str()));
+    Ok(ValorFast::texto(indice))
+}
+
+pub fn nativo_compartido_mapa_eliminar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 { return Err(ErrFast::TipoInv("_compartido_mapa_eliminar requiere 2 args".into())); }
+    let idx = mapa_idx(&args[..1], "_compartido_mapa_eliminar")?;
+    let k = obtener_texto(vm, args[1])?;
+    let mut m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let mapa = m.get_mut(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_eliminar: handle inexistente".into()))?;
+    Ok(ValorFast::entero(if mapa.remove(&k).is_some() { 1 } else { 0 }))
+}
+
+pub fn nativo_compartido_mapa_largo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let idx = mapa_idx(args, "_compartido_mapa_largo")?;
+    let m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let mapa = m.get(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_largo: handle inexistente".into()))?;
+    Ok(ValorFast::entero(mapa.len() as i64))
 }

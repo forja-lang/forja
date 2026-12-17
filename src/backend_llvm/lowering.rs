@@ -577,6 +577,11 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_compartido_texto_nuevo", "i64 (ptr)"),
     ("forja_compartido_texto_obtener", "ptr (i64)"),
     ("forja_compartido_texto_fijar", "ptr (i64, ptr)"),
+    ("forja_compartido_mapa_nuevo", "i64 ()"),
+    ("forja_compartido_mapa_fijar", "ptr (i64, ptr, ptr)"),
+    ("forja_compartido_mapa_obtener", "ptr (i64, ptr)"),
+    ("forja_compartido_mapa_eliminar", "i64 (i64, ptr)"),
+    ("forja_compartido_mapa_largo", "i64 (i64)"),
     ("forja_hilo_lanzar", "ptr (ptr, ptr)"),
     ("forja_hilo_unir", "i64 (ptr)"),
     // `std/sockets`: TCP cliente y UDP, mismo contrato que `forja-native`

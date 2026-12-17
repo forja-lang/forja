@@ -5996,6 +5996,106 @@ char *forja_compartido_texto_fijar(int64_t handle, const char *texto) {
     return r;
 }
 
+/* Celdas compartidas de mapa texto->texto bajo el mutex global. */
+typedef struct {
+    char **claves;
+    char **valores;
+    int64_t n;
+    int64_t cap;
+} ForjaMapaComp;
+static ForjaMapaComp *compartidos_mapas = NULL;
+static int64_t compartidos_mapas_n = 0;
+static int64_t compartidos_mapas_cap = 0;
+
+static void forja_mapa_comp_verificar(int64_t h) {
+    if (h < 0 || h >= compartidos_mapas_n) forja_error("compartido_mapa: handle inexistente");
+}
+int64_t forja_compartido_mapa_nuevo(void) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    if (compartidos_mapas_n == compartidos_mapas_cap) {
+        int64_t cap = compartidos_mapas_cap ? compartidos_mapas_cap * 2 : 8;
+        ForjaMapaComp *n = (ForjaMapaComp *)calloc((size_t)cap, sizeof(ForjaMapaComp));
+        if (!n) forja_error("sin memoria");
+        if (compartidos_mapas) {
+            memcpy(n, compartidos_mapas, (size_t)compartidos_mapas_n * sizeof(ForjaMapaComp));
+            free(compartidos_mapas);
+        }
+        compartidos_mapas = n;
+        compartidos_mapas_cap = cap;
+    }
+    int64_t h = compartidos_mapas_n++;
+    forja_mutex_unlock(&compartidos_mutex);
+    return h;
+}
+static int64_t forja_mapa_comp_buscar(ForjaMapaComp *m, const char *k) {
+    for (int64_t i = 0; i < m->n; i++) if (strcmp(m->claves[i], k) == 0) return i;
+    return -1;
+}
+char *forja_compartido_mapa_fijar(int64_t h, const char *clave, const char *valor) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    ForjaMapaComp *m = &compartidos_mapas[h];
+    const char *k = clave ? clave : "";
+    const char *v = valor ? valor : "";
+    int64_t i = forja_mapa_comp_buscar(m, k);
+    char *ant = forja_cadena_copia(i >= 0 ? m->valores[i] : "");
+    if (i >= 0) { free(m->valores[i]); m->valores[i] = forja_cadena_copia(v); }
+    else {
+        if (m->n == m->cap) {
+            int64_t cap = m->cap ? m->cap * 2 : 8;
+            m->claves = (char **)realloc(m->claves, (size_t)cap * sizeof(char *));
+            m->valores = (char **)realloc(m->valores, (size_t)cap * sizeof(char *));
+            if (!m->claves || !m->valores) forja_error("sin memoria");
+            m->cap = cap;
+        }
+        m->claves[m->n] = forja_cadena_copia(k);
+        m->valores[m->n] = forja_cadena_copia(v);
+        m->n++;
+    }
+    forja_mutex_unlock(&compartidos_mutex);
+    char *r = forja_dup(ant);
+    free(ant);
+    return r;
+}
+char *forja_compartido_mapa_obtener(int64_t h, const char *clave) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    ForjaMapaComp *m = &compartidos_mapas[h];
+    int64_t i = forja_mapa_comp_buscar(m, clave ? clave : "");
+    char *copia = forja_cadena_copia(i >= 0 ? m->valores[i] : "");
+    forja_mutex_unlock(&compartidos_mutex);
+    char *r = forja_dup(copia);
+    free(copia);
+    return r;
+}
+int64_t forja_compartido_mapa_eliminar(int64_t h, const char *clave) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    ForjaMapaComp *m = &compartidos_mapas[h];
+    int64_t i = forja_mapa_comp_buscar(m, clave ? clave : "");
+    int64_t borrado = 0;
+    if (i >= 0) {
+        free(m->claves[i]); free(m->valores[i]);
+        m->claves[i] = m->claves[m->n - 1];
+        m->valores[i] = m->valores[m->n - 1];
+        m->n--; borrado = 1;
+    }
+    forja_mutex_unlock(&compartidos_mutex);
+    return borrado;
+}
+int64_t forja_compartido_mapa_largo(int64_t h) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    int64_t n = compartidos_mapas[h].n;
+    forja_mutex_unlock(&compartidos_mutex);
+    return n;
+}
+
 /* ── toml (`std/toml`) ────────────────────────────────────────────────── */
 /* `_toml_parsear(texto)`: pares `clave = valor`, tablas `[a.b]`, textos,
  * enteros, decimales, booleanos y arreglos (sin fechas, multilínea ni tablas
