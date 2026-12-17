@@ -109,7 +109,7 @@ const DRIVER_CONCAT: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 void *forja_arreglo_nuevo(int64_t n, int64_t tipo);
-void forja_arreglo_fijar(void *a, int64_t i, int64_t v);
+void forja_arreglo_fijar(void *a, int64_t i, int64_t v, int64_t tag);
 void *forja_arreglo_concat(void *a, void *b);
 int64_t forja_arreglo_obtener(void *a, int64_t i);
 int64_t forja_arreglo_longitud(void *a);
@@ -117,10 +117,10 @@ char *forja_arreglo_a_texto(void *a);
 
 int main(void) {
     void *a = forja_arreglo_nuevo(2, 0);
-    forja_arreglo_fijar(a, 0, 1);
-    forja_arreglo_fijar(a, 1, 2);
+    forja_arreglo_fijar(a, 0, 1, 0);
+    forja_arreglo_fijar(a, 1, 2, 0);
     void *b = forja_arreglo_nuevo(1, 0);
-    forja_arreglo_fijar(b, 0, 3);
+    forja_arreglo_fijar(b, 0, 3, 0);
     void *r = forja_arreglo_concat(a, b);
     printf("%lld %lld %lld %s\n",
            (long long)forja_arreglo_longitud(r),
@@ -140,6 +140,58 @@ fn concat_de_arreglos_pega_las_casillas() {
         return;
     };
     assert_eq!(salida.replace("\r\n", "\n").trim(), "3 1 3 [1,2,3]\n1");
+}
+
+/* Crecimiento por `empujar`/`reservar`/`fijar` con realloc: conserva datos y
+ * tags de casilla más allá de cada realojo y deja huecos `nulo` en `fijar`. */
+const DRIVER_CRECER: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+void *forja_arreglo_nuevo(int64_t n, int64_t tipo);
+void forja_empujar_tag(void *a, int64_t v, int64_t tag);
+void forja_reservar(void *a, int64_t n);
+void forja_arreglo_fijar(void *a, int64_t i, int64_t v, int64_t tag);
+int64_t forja_arreglo_obtener(void *a, int64_t i);
+int64_t forja_arreglo_longitud(void *a);
+void *forja_arreglo_caja(void *a, int64_t i);
+
+int main(void) {
+    void *a = forja_arreglo_nuevo(0, 0);
+    for (int i = 0; i < 5000; i++) {
+        forja_empujar_tag(a, i, (i % 7 == 0) ? 2 : 0);
+    }
+    int ok = 1;
+    for (int i = 0; i < 5000; i++) {
+        if (forja_arreglo_obtener(a, i) != i) ok = 0;
+        void *caja = forja_arreglo_caja(a, i);
+        if ((i % 7 == 0) != (caja != 0)) ok = 0;
+    }
+    void *b = forja_arreglo_nuevo(0, 0);
+    forja_reservar(b, 10000);
+    forja_arreglo_fijar(b, 3, 77, 0);
+    int hueco_nulo = forja_arreglo_caja(b, 2) != 0;
+    int fijado_escalar = forja_arreglo_caja(b, 3) == 0;
+    printf("%lld %lld %d %lld %lld %d %d\n",
+           (long long)forja_arreglo_longitud(a),
+           (long long)forja_arreglo_obtener(a, 4999),
+           ok,
+           (long long)forja_arreglo_longitud(b),
+           (long long)forja_arreglo_obtener(b, 3),
+           hueco_nulo,
+           fijado_escalar);
+    return 0;
+}
+"#;
+
+#[test]
+fn crecimiento_de_arreglo_conserva_casillas_y_tags() {
+    let Some(salida) = compilar_y_ejecutar(DRIVER_CRECER) else {
+        return;
+    };
+    assert_eq!(
+        salida.replace("\r\n", "\n").trim(),
+        "5000 4999 1 4 77 1 1"
+    );
 }
 
 /* Base64 y hex: mismo contrato que la VM (cadena vacía = entrada inválida). */

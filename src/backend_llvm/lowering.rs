@@ -432,6 +432,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_arreglo_validar", "ptr (i64)"),
     ("forja_arreglo_fijar", "void (ptr, i64, i64, i64)"),
     ("forja_empujar_tag", "void (ptr, i64, i64)"),
+    ("forja_arreglo_tag_poner", "void (ptr, i64, i64)"),
     ("forja_reservar", "void (ptr, i64)"),
     ("forja_mapa_nuevo", "ptr ()"),
     ("forja_mapa_longitud", "i64 (ptr)"),

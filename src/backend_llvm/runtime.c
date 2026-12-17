@@ -556,8 +556,10 @@ typedef struct {
      * `forja_arreglo_validar` para distinguir un arreglo de otra cosa que
      * apunte a la arena (un texto, un objeto). */
     int64_t magia;
-    /* Qué es `datos[i]` (ver `FORJA_VALOR_*`). 0 = decidir por el valor. */
-    int64_t *tags;
+    /* Qué es `datos[i]` (ver `FORJA_VALOR_*`). 0 = decidir por el valor.
+     * Un byte por casilla (0..4); se reserva perezosamente al primer tag
+     * distinto de 0 (arreglos de escalares no pagan memoria ni copias). */
+    uint8_t *tags;
 } ForjaArreglo;
 
 #define FORJA_ARREGLO_MAGIA 0x466F726A61417272LL /* "ForjaArr" */
@@ -568,9 +570,13 @@ void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
     a->cap = n > 4 ? n : 4;
     a->tipo = tipo;
     a->magia = FORJA_ARREGLO_MAGIA;
-    a->datos = (int64_t *)forja_alloc(a->cap * (int64_t)sizeof(int64_t));
-    a->tags = (int64_t *)forja_alloc(a->cap * (int64_t)sizeof(int64_t));
-    memset(a->tags, 0, (size_t)(a->cap * (int64_t)sizeof(int64_t)));
+    int64_t *base = (int64_t *)calloc((size_t)a->cap, sizeof(int64_t));
+    if (!base) {
+        fputs("forja: sin memoria\n", stderr);
+        exit(1);
+    }
+    a->datos = base;
+    a->tags = NULL;
     forja_registrar(a, FORJA_T_ARREGLO);
     return a;
 }
@@ -578,6 +584,8 @@ void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
 /* `a + b` sobre arreglos: concatenación (`[v] + este.elementos`). Antes el
  * lowering lo trataba como suma de enteros —ptrtoint + add— y reventaba al
  * desreferenciar la suma de dos punteros. Las casillas viajan como i64. */
+static void forja_arreglo_tags_asegurar(ForjaArreglo *a);
+
 void *forja_arreglo_concat(void *pa, void *pb) {
     ForjaArreglo *a = (ForjaArreglo *)pa;
     ForjaArreglo *b = (ForjaArreglo *)pb;
@@ -586,13 +594,12 @@ void *forja_arreglo_concat(void *pa, void *pb) {
     /* El 1 dicen que las casillas son textos (punteros) aunque estén vacíos. */
     int64_t tipo = a->len ? a->tipo : b->tipo;
     ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(a->len + b->len, tipo);
-    for (int64_t i = 0; i < a->len; i++) {
-        r->datos[i] = a->datos[i];
-        r->tags[i] = a->tags ? a->tags[i] : 0;
-    }
-    for (int64_t i = 0; i < b->len; i++) {
-        r->datos[a->len + i] = b->datos[i];
-        r->tags[a->len + i] = b->tags ? b->tags[i] : 0;
+    for (int64_t i = 0; i < a->len; i++) r->datos[i] = a->datos[i];
+    for (int64_t i = 0; i < b->len; i++) r->datos[a->len + i] = b->datos[i];
+    if (a->tags || b->tags) {
+        forja_arreglo_tags_asegurar(r);
+        if (a->tags) memcpy(r->tags, a->tags, (size_t)a->len);
+        if (b->tags) memcpy(r->tags + a->len, b->tags, (size_t)b->len);
     }
     return r;
 }
@@ -620,17 +627,48 @@ int64_t forja_arreglo_longitud(void *pv) {
     return a ? a->len : 0;
 }
 
+static void forja_arreglo_tags_asegurar(ForjaArreglo *a) {
+    if (a->tags) return;
+    uint8_t *t = (uint8_t *)calloc((size_t)(a->cap > 0 ? a->cap : 4), 1);
+    if (!t) {
+        fputs("forja: sin memoria\n", stderr);
+        exit(1);
+    }
+    a->tags = t;
+}
+
+/* La usa el camino rápido de `empujar` en el IR cuando el tag no es 0. */
+void forja_arreglo_tag_poner(void *pv, int64_t i, int64_t tag) {
+    ForjaArreglo *a = (ForjaArreglo *)pv;
+    if (!a || i < 0) return;
+    if (!a->tags) {
+        if (tag == 0) return;
+        forja_arreglo_tags_asegurar(a);
+    }
+    if (i < a->cap) a->tags[i] = (uint8_t)tag;
+}
+
 static void forja_arreglo_crecer(ForjaArreglo *a, int64_t necesarios) {
     if (necesarios <= a->cap) return;
-    int64_t cap = a->cap ? a->cap : 4;
+    int64_t vieja = a->cap;
+    int64_t cap = vieja ? vieja : 4;
     while (cap < necesarios) cap *= 2;
-    int64_t *d = (int64_t *)forja_alloc(cap * (int64_t)sizeof(int64_t));
-    if (a->datos) memcpy(d, a->datos, (size_t)(a->len * (int64_t)sizeof(int64_t)));
+    int64_t *d = (int64_t *)realloc((void *)a->datos,
+                                     (size_t)cap * sizeof(int64_t));
+    if (!d) {
+        fputs("forja: sin memoria\n", stderr);
+        exit(1);
+    }
     a->datos = d;
-    int64_t *t = (int64_t *)forja_alloc(cap * (int64_t)sizeof(int64_t));
-    if (a->tags) memcpy(t, a->tags, (size_t)(a->len * (int64_t)sizeof(int64_t)));
-    memset(t + a->len, 0, (size_t)((cap - a->len) * (int64_t)sizeof(int64_t)));
-    a->tags = t;
+    if (a->tags) {
+        uint8_t *t = (uint8_t *)realloc((void *)a->tags, (size_t)cap);
+        if (!t) {
+            fputs("forja: sin memoria\n", stderr);
+            exit(1);
+        }
+        memset(t + vieja, 0, (size_t)(cap - vieja));
+        a->tags = t;
+    }
     a->cap = cap;
 }
 
@@ -654,18 +692,22 @@ void forja_arreglo_fijar(void *pv, int64_t i, int64_t v, int64_t tag) {
     if (!a || i < 0) return;
     /* `arr[i] = v` más allá del final crece y deja huecos `nulo`, como la VM. */
     if (i >= a->len) {
+        int64_t habia = a->len;
         forja_arreglo_crecer(a, i + 1);
-        for (int64_t k = a->len; k < i; k++) {
-            a->datos[k] = 0;
-            a->tags[k] = FORJA_VALOR_NULO;
+        if (a->tags || i > habia) {
+            forja_arreglo_tags_asegurar(a);
+            for (int64_t k = habia; k < i; k++) {
+                a->datos[k] = 0;
+                a->tags[k] = (uint8_t)FORJA_VALOR_NULO;
+            }
         }
         a->len = i + 1;
         a->datos[i] = v;
-        a->tags[i] = tag;
+        forja_arreglo_tag_poner(a, i, tag);
         return;
     }
     a->datos[i] = v;
-    a->tags[i] = tag;
+    forja_arreglo_tag_poner(a, i, tag);
 }
 
 /* `forja_mapa_obtener_dinamico` se define más abajo: la clave de un mapa llega
@@ -898,7 +940,7 @@ void forja_empujar_tag(void *pv, int64_t v, int64_t tag) {
     if (!a) return;
     forja_arreglo_crecer(a, a->len + 1);
     a->datos[a->len] = v;
-    a->tags[a->len] = tag;
+    forja_arreglo_tag_poner(a, a->len, tag);
     a->len++;
 }
 
