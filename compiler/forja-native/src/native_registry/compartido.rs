@@ -157,6 +157,7 @@ impl NativoRegistro {
         self.registrar("_compartido_mapa_obtener", nativo_compartido_mapa_obtener);
         self.registrar("_compartido_mapa_eliminar", nativo_compartido_mapa_eliminar);
         self.registrar("_compartido_mapa_largo", nativo_compartido_mapa_largo);
+        self.registrar("_compartido_mapa_claves", nativo_compartido_mapa_claves);
     }
 }
 
@@ -267,4 +268,21 @@ pub fn nativo_compartido_mapa_largo(_vm: &mut dyn Anfitrion, args: &[ValorFast])
     let m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
     let mapa = m.get(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_largo: handle inexistente".into()))?;
     Ok(ValorFast::entero(mapa.len() as i64))
+}
+
+
+pub fn nativo_compartido_mapa_claves(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let idx = mapa_idx(args, "_compartido_mapa_claves")?;
+    let claves: Vec<String> = {
+        let m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+        let mapa = m.get(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_claves: handle inexistente".into()))?;
+        mapa.keys().cloned().collect()
+    };
+    let mut vals = Vec::with_capacity(claves.len());
+    for k in claves {
+        let i = vm.reservar_texto(Arc::from(k.as_str()));
+        vals.push(ValorFast::texto(i));
+    }
+    let arr = vm.reservar_arr(vals);
+    Ok(ValorFast::arreglo(arr))
 }

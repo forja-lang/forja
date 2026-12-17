@@ -7,6 +7,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: métricas del servidor en mapa compartido
+
+- `std/compartido.mapa_claves(mapa)` (VM `reservar_arr` + AOT
+  `forja_arreglo_nuevo`) para listar claves.
+- `servidor_web._metricas` pasa a ser un mapa compartido (`compartido.mapa_nuevo`):
+  `_responder` actualiza bajo mutex y `/metricas` lista las claves; funciona
+  también con `iniciar_concurrente`.
+- `probar-http.sh` completo verde.
+
 ### Servidor web: `iniciar_concurrente` con hilo por conexión
 
 - `std/servidor_web`: extraída `_atender_conexion(servidor, cliente)` (bucle
