@@ -558,6 +558,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Int,
     ),
     (
+        "_socket_enviar_b64",
+        "forja_socket_enviar_b64",
+        &[T::Int, T::Texto],
+        T::Int,
+    ),
+    (
         "_socket_recibir",
         "forja_socket_recibir",
         &[T::Int, T::Int],
