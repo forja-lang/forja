@@ -18,6 +18,7 @@ use super::*;
 use std::sync::Mutex;
 
 static COMPARTIDOS: Mutex<Vec<ValorFast>> = Mutex::new(Vec::new());
+static TEXTOS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn indice_de(args: &[ValorFast], nombre: &str) -> Result<usize, ErrFast> {
     let valor = args
@@ -146,5 +147,66 @@ impl NativoRegistro {
         self.registrar("_compartido_obtener", nativo_compartido_obtener);
         self.registrar("_compartido_fijar", nativo_compartido_fijar);
         self.registrar("_compartido_sumar", nativo_compartido_sumar);
+        self.registrar("_compartido_texto_nuevo", nativo_compartido_texto_nuevo);
+        self.registrar("_compartido_texto_obtener", nativo_compartido_texto_obtener);
+        self.registrar("_compartido_texto_fijar", nativo_compartido_texto_fijar);
     }
+}
+
+
+/// `_compartido_texto_nuevo(texto)` -> handle de celda compartida de texto.
+pub fn nativo_compartido_texto_nuevo(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    let inicial = match args.first() {
+        Some(v) => obtener_texto(vm, *v)?,
+        None => String::new(),
+    };
+    let mut celdas = TEXTOS
+        .lock()
+        .map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let handle = celdas.len();
+    celdas.push(inicial);
+    Ok(ValorFast::entero(handle as i64))
+}
+
+/// `_compartido_texto_obtener(handle)` -> texto actual (copia en la VM actual).
+pub fn nativo_compartido_texto_obtener(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    let idx = indice_de(args, "_compartido_texto_obtener")?;
+    let celdas = TEXTOS
+        .lock()
+        .map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let valor = celdas
+        .get(idx)
+        .cloned()
+        .ok_or_else(|| ErrFast::TipoInv(format!("_compartido_texto_obtener: handle inexistente ({idx})")))?;
+    let indice = vm.reservar_texto(Arc::from(valor.as_str()));
+    Ok(ValorFast::texto(indice))
+}
+
+/// `_compartido_texto_fijar(handle, texto)` -> texto anterior.
+pub fn nativo_compartido_texto_fijar(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_compartido_texto_fijar requiere 2 argumentos: handle, texto".into(),
+        ));
+    }
+    let idx = indice_de(&args[..1], "_compartido_texto_fijar")?;
+    let nuevo = obtener_texto(vm, args[1])?;
+    let mut celdas = TEXTOS
+        .lock()
+        .map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+    let celda = celdas
+        .get_mut(idx)
+        .ok_or_else(|| ErrFast::TipoInv(format!("_compartido_texto_fijar: handle inexistente ({idx})")))?;
+    let anterior = std::mem::replace(celda, nuevo);
+    let indice = vm.reservar_texto(Arc::from(anterior.as_str()));
+    Ok(ValorFast::texto(indice))
 }

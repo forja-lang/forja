@@ -60,6 +60,25 @@
  * desde bloques de 1 MB, alineado a 16 bytes (ABI). Los pedidos grandes van
  * directo a `calloc`. */
 #define FORJA_ARENA_BLOQUE (1024 * 1024)
+
+/* Locks de infraestructura: la arena y el registro de tags pueden ser
+ * tocados por varios hilos AOT a la vez. */
+#ifdef _WIN32
+static SRWLOCK forja_arena_lock = SRWLOCK_INIT;
+static SRWLOCK forja_reg_lock = SRWLOCK_INIT;
+static void forja_arena_entrar(void) { AcquireSRWLockExclusive(&forja_arena_lock); }
+static void forja_arena_salir(void) { ReleaseSRWLockExclusive(&forja_arena_lock); }
+static void forja_reg_entrar(void) { AcquireSRWLockExclusive(&forja_reg_lock); }
+static void forja_reg_salir(void) { ReleaseSRWLockExclusive(&forja_reg_lock); }
+#else
+#include <pthread.h>
+static pthread_mutex_t forja_arena_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t forja_reg_lock = PTHREAD_MUTEX_INITIALIZER;
+static void forja_arena_entrar(void) { pthread_mutex_lock(&forja_arena_lock); }
+static void forja_arena_salir(void) { pthread_mutex_unlock(&forja_arena_lock); }
+static void forja_reg_entrar(void) { pthread_mutex_lock(&forja_reg_lock); }
+static void forja_reg_salir(void) { pthread_mutex_unlock(&forja_reg_lock); }
+#endif
 static char *arena_actual = NULL;
 static int64_t arena_restante = 0;
 
@@ -102,24 +121,31 @@ static void registrar_bloque(char *inicio, int64_t bytes, int es_arena) {
  * textos chicos no se registran uno por uno (eran 12 M de altas en `parseo`). */
 static int forja_en_arena(const void *p) {
     uintptr_t x = (uintptr_t)p;
-    if (!arena_min || x < arena_min || x >= arena_max) return 0;
-    if (arena_ultimo && x >= (uintptr_t)arena_ultimo->inicio &&
-        x < (uintptr_t)arena_ultimo->fin) {
-        return 1;
-    }
-    for (const ForjaBloque *b = arena_bloques; b; b = b->sig) {
-        if (!b->es_arena) continue;
-        if (x >= (uintptr_t)b->inicio && x < (uintptr_t)b->fin) {
-            arena_ultimo = b;
-            return 1;
+    forja_arena_entrar();
+    int r = 0;
+    if (arena_min && x >= arena_min && x < arena_max) {
+        if (arena_ultimo && x >= (uintptr_t)arena_ultimo->inicio &&
+            x < (uintptr_t)arena_ultimo->fin) {
+            r = 1;
+        } else {
+            for (const ForjaBloque *b = arena_bloques; b; b = b->sig) {
+                if (!b->es_arena) continue;
+                if (x >= (uintptr_t)b->inicio && x < (uintptr_t)b->fin) {
+                    arena_ultimo = b;
+                    r = 1;
+                    break;
+                }
+            }
         }
     }
-    return 0;
+    forja_arena_salir();
+    return r;
 }
 
 void *forja_alloc(int64_t bytes) {
     int64_t n = bytes > 0 ? bytes : 1;
     n = (n + 15) & ~(int64_t)15;
+    forja_arena_entrar();
     if (n > FORJA_ARENA_BLOQUE / 4) {
         void *p = calloc(1, (size_t)n);
         if (!p) {
@@ -127,6 +153,7 @@ void *forja_alloc(int64_t bytes) {
             exit(1);
         }
         registrar_bloque((char *)p, n, 0);
+        forja_arena_salir();
         return p;
     }
     if (n > arena_restante) {
@@ -141,6 +168,7 @@ void *forja_alloc(int64_t bytes) {
     void *p = arena_actual;
     arena_actual += n;
     arena_restante -= n;
+    forja_arena_salir();
     return p;
 }
 
@@ -204,6 +232,7 @@ static int forja_debug_tags_activo(void) {
 
 static void forja_registrar(void *p, int64_t tag) {
     if (!p) return;
+    forja_reg_entrar();
     if (forja_debug_tags_activo() && tag != FORJA_T_TEXTO && tag != FORJA_T_ARREGLO) {
         fprintf(stderr,
                 "forja: FORJA_DEBUG_TAGS=1: se registro como objeto un valor con tag %lld "
@@ -248,16 +277,22 @@ static void forja_registrar(void *p, int64_t tag) {
         abort();
     }
     registro.tags[j] = tag;
+    forja_reg_salir();
 }
 
 /* Tag de un valor: 0 si es un escalar (entero, decimal, booleano o nulo). */
 static int64_t forja_tag_registrado(const void *p) {
-    if (!p || !registro.cap) return 0;
-    size_t mask = (size_t)(registro.cap - 1);
-    for (size_t j = forja_hash_p(p) & mask; registro.claves[j]; j = (j + 1) & mask) {
-        if (registro.claves[j] == p) return registro.tags[j];
+    if (!p) return 0;
+    forja_reg_entrar();
+    int64_t r = 0;
+    if (registro.cap) {
+        size_t mask = (size_t)(registro.cap - 1);
+        for (size_t j = forja_hash_p(p) & mask; registro.claves[j]; j = (j + 1) & mask) {
+            if (registro.claves[j] == p) { r = registro.tags[j]; break; }
+        }
     }
-    return 0;
+    forja_reg_salir();
+    return r;
 }
 
 /* Canal por su cabecera (ver `forja_canal_nuevo`). Solo se lee si el
@@ -5900,6 +5935,65 @@ int64_t forja_compartido_sumar(int64_t handle, int64_t delta) {
     int64_t nuevo = compartidos[handle];
     forja_mutex_unlock(&compartidos_mutex);
     return nuevo;
+}
+
+/* Celdas compartidas de texto: copia propia de cada valor bajo el mismo mutex. */
+static char **compartidos_texto = NULL;
+static int64_t compartidos_texto_n = 0;
+static int64_t compartidos_texto_cap = 0;
+
+static char *forja_cadena_copia(const char *s) {
+    size_t n = strlen(s ? s : "") + 1;
+    char *r = (char *)malloc(n);
+    if (!r) forja_error("sin memoria");
+    memcpy(r, s ? s : "", n);
+    return r;
+}
+
+int64_t forja_compartido_texto_nuevo(const char *texto) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    if (compartidos_texto_n == compartidos_texto_cap) {
+        int64_t cap = compartidos_texto_cap ? compartidos_texto_cap * 2 : 8;
+        char **nuevas = (char **)calloc((size_t)cap, sizeof(char *));
+        if (!nuevas) forja_error("sin memoria");
+        if (compartidos_texto) {
+            memcpy(nuevas, compartidos_texto, (size_t)compartidos_texto_n * sizeof(char *));
+            free(compartidos_texto);
+        }
+        compartidos_texto = nuevas;
+        compartidos_texto_cap = cap;
+    }
+    int64_t handle = compartidos_texto_n++;
+    compartidos_texto[handle] = forja_cadena_copia(texto);
+    forja_mutex_unlock(&compartidos_mutex);
+    return handle;
+}
+
+char *forja_compartido_texto_obtener(int64_t handle) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    if (handle < 0 || handle >= compartidos_texto_n)
+        forja_error("_compartido_texto_obtener: handle inexistente");
+    char *copia = forja_cadena_copia(compartidos_texto[handle]);
+    forja_mutex_unlock(&compartidos_mutex);
+    char *r = forja_dup(copia);
+    free(copia);
+    return r;
+}
+
+char *forja_compartido_texto_fijar(int64_t handle, const char *texto) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    if (handle < 0 || handle >= compartidos_texto_n)
+        forja_error("_compartido_texto_fijar: handle inexistente");
+    char *anterior = forja_cadena_copia(compartidos_texto[handle]);
+    free(compartidos_texto[handle]);
+    compartidos_texto[handle] = forja_cadena_copia(texto);
+    forja_mutex_unlock(&compartidos_mutex);
+    char *r = forja_dup(anterior);
+    free(anterior);
+    return r;
 }
 
 /* ── toml (`std/toml`) ────────────────────────────────────────────────── */
