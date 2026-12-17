@@ -7,6 +7,28 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: runtime AOT con locks y celdas compartidas de texto
+
+- `src/backend_llvm/runtime.c`:
+  - **arena** protegida con `forja_arena_lock` en `forja_alloc` y
+    `forja_en_arena` (los hilos AOT ya pueden asignar sin corromper los bloques
+    de 1 MB ni la lista de bloques del registro).
+  - **registro de tags** protegido con `forja_reg_lock` en `forja_registrar` y
+    `forja_tag_registrado`.
+  - **celdas compartidas de texto** (`_compartido_texto_nuevo/obtener/fijar`):
+    copia propia en memoria `malloc` bajo el mutex global de `compartido`;
+    `obtener`/`fijar` devuelven copia en la arena actual (ya thread-safe).
+- **VM (`compiler/forja-native/src/native_registry/compartido.rs`)**: mismo
+  contrato para textos (`String` en tabla global `TEXTOS` bajo `Mutex`), con
+  registro de `_compartido_texto_*` y copia al reservar el texto en la VM actual.
+- **`std/compartido`**: `nuevo_texto(texto)`, `valor_texto(celda)`,
+  `fijar_texto(celda, texto)` además de las celdas escalares. `lowering.rs` y
+  `NATIVAS_STDLIB` declaran las tres primitivas.
+- Verificado en VM y AOT con test de crear/leer/fijar texto compartido
+  (`inicio`, `inicio`, `hola hilo`).
+- Siguiente paso de la base: usar estas celdas + locks en el servidor
+  concurrente y TLS servidor.
+
 ### HTTP gzip binario + parser: fuga de profundidad en sentencias simples
 
 - **Respuesta HTTP binaria y gzip**:
