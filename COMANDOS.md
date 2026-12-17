@@ -139,7 +139,10 @@ No cubierto, y por qué:
 
 - **GUI antigua (`std/gui`, xilem/masonry)**: eliminada del repo. La UI actual
   (`std/ui`, inmediata, ventana nativa en Win32/X11/Cocoa) **sí** compila en AOT
-  nativo en las tres plataformas; sus ejemplos viven en `demos/ui/`.
+  nativo en las tres plataformas; sus ejemplos viven en `demos/ui/` y
+  `ejemplos/gui/` (los 27 ejemplos + `sistema/212_alarma` fueron portados).
+  `forja ejecutar` (VM) no implementa las primitivas `_ui_*`: correr con
+  `forja aot`.
 - **SQLite** (`_sqlite_*`): decisión de producto, no se vendoriza el amalgama.
 - **Ninguno pendiente de red**: `_socket_aceptar` ya está en el runtime nativo
   (probado con listener TCP + cliente real en AOT). Quedan la GUI vieja y
