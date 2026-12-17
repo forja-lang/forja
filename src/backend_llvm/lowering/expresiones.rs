@@ -2814,20 +2814,14 @@ impl Lowering {
                     slot, datos, len
                 ));
                 self.linea(&format!("store i64 {}, ptr {}", v, slot));
-                // El tag de la casilla, en el mismo camino rápido.
-                let ptr_tags = self.r();
-                self.linea(&format!(
-                    "{} = getelementptr inbounds %ForjaArreglo, ptr {}, i32 0, i32 5",
-                    ptr_tags, arr
-                ));
-                let tags = self.r();
-                self.linea(&format!("{} = load ptr, ptr {}", tags, ptr_tags));
-                let tslot = self.r();
-                self.linea(&format!(
-                    "{} = getelementptr inbounds i64, ptr {}, i64 {}",
-                    tslot, tags, len
-                ));
-                self.linea(&format!("store i64 {}, ptr {}", tag, tslot));
+                // Si el tag es 0 (escalar) no hay nada que guardar: los tags
+                // se reservan perezosamente al primer valor no escalar.
+                if tag != "0" {
+                    self.linea(&format!(
+                        "call void @forja_arreglo_tag_poner(ptr {}, i64 {}, i64 {})",
+                        arr, len, tag
+                    ));
+                }
                 let nuevo = self.r();
                 self.linea(&format!("{} = add i64 {}, 1", nuevo, len));
                 self.linea(&format!("store i64 {}, ptr {}", nuevo, ptr_len));

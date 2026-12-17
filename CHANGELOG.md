@@ -60,6 +60,30 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   ventana nativa en Windows/Linux/macOS, sin GDI+; requisitos de runtime en
   Linux (`libX11.so.6` + `fonts-dejavu-core`) y macOS (Cocoa del sistema).
 
+### Rendimiento: crecimiento de arreglos (`vectores` 1.51× → 1.03× vs Rust)
+
+- `src/backend_llvm/runtime.c`: `forja_arreglo_nuevo`/`forja_arreglo_crecer`
+  ahora usan `realloc` sobre `datos` (se acabó la copia doble a la arena que
+  filtraba cada buffer viejo) y tags **u8 perezosos** (`forja_arreglo_tag_poner`
+  / `forja_arreglo_tags_asegurar`): los arreglos de escalares no reservan ni
+  copian tags; al primer valor no escalar se asigna su vector de bytes y se
+  mantiene con su propio `realloc`. `forja_arreglo_fijar` conserva los huecos
+  `nulo` y `concat` copia tags sólo si alguno de los lados los tiene.
+- `src/backend_llvm/lowering/expresiones.rs` + `lowering.rs`: el camino rápido
+  de `empujar` en el IR ya no toca tags cuando el tag es constante 0 (escalar);
+  para tags ≠ 0 llama a `forja_arreglo_tag_poner`. Declaración nueva en la
+  tabla de runtime del lowering.
+- Test nuevo `crecimiento_de_arreglo_conserva_casillas_y_tags` en
+  `tests/llvm_runtime.rs` (5000 pushes con tags mezclados, `reservar` y `fijar`
+  con huecos `nulo`); arreglado el prototipo de 3 argumentos vs 4 del driver
+  `concat`. Verificado en Windows y Linux (WSL): 10/10 `llvm_runtime`,
+  `native_ui` 9/9 y tests de arreglos/mapas de `llvm_backend`.
+- **Medición** (`REPETICIONES=5`, misma máquina): `vectores` pared 113→69 ms
+  (Rust 67 ms), ratio **1.51×→1.03×**; bucle interno Forja 48→21 ms contra
+  21 ms de Rust (**1.00×**). El resto de casos de `bench-competencias` queda
+  dentro de la baseline (el tiempo de pared incluye ~45 ms de spawn de la
+  shell; se afina en el ítem 2 de `plans/LISTA-COMPETIR-RUST.md`).
+
 ### App de tareas M3 Expressive (`apps/tareas/`) y teclado real en la UI nativa
 
 - **Nueva app `apps/tareas/`** (fuera de `src/`, sin primitivas nuevas en el
