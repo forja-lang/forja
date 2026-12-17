@@ -7,6 +7,23 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Servidor web: Range HTTP (206/416) y Redis real en CI (ítem 6 parcial)
+
+- `library/std/servidor_web.fa`: los estáticos anuncian `Accept-Ranges: bytes` y
+  soportan `Range: bytes=ini-fin`, `bytes=ini-` y `bytes=-sufijo` (206 con
+  `Content-Range`/`Content-Length`; rango inválido 416 con `Content-Range:
+  bytes */total`; múltiples rangos se sirven completos como permite RFC 7233).
+  `HEAD` con Range conserva el tramo en `Content-Length` y no manda cuerpo.
+- `scripts/probar-http.sh`: pruebas e2e de `Accept-Ranges`, 206 en rango
+  cerrado y sufijo, `Content-Range` y 416 inválido, además de las existentes
+  (keep-alive, request-id, POST acentuado, ETag/304, 403 traversal, 413,
+  plantillas). Corrida local: **todo OK**.
+- `.github/workflows/ci.yml`: el job `lint`, que corre `probar-redis.sh`, ahora
+  declara un servicio `redis:7-alpine` en `127.0.0.1:6379` con healthcheck (antes
+  el script se salteaba en CI por no haber Redis).
+- **Pendiente del ítem 6**: servidor concurrente (hilos por conexión + estado
+  compartido), TLS servidor, multipart, gzip, pool SQLite/Redis y pub/sub.
+
 ### Ejemplos GUI portados a `std/ui` (se elimina la dependencia de la GUI vieja)
 
 - Los **27 ejemplos de `ejemplos/gui/`** y `ejemplos/sistema/212_alarma.fa`

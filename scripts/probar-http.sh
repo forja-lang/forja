@@ -278,6 +278,35 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
     fi
     echo "   estáticos: 200/ETag/304/403/HEAD OK"
 
+    # ─── Range (206 / 416) ────────────────────────────────────────
+    printf '0123456789' > "$TMP/estaticos/rango.txt"
+    acepta_rangos="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/publico/rango.txt" | tr -d '\r' | grep -i '^accept-ranges:' | cut -d' ' -f2-)"
+    if [ "$acepta_rangos" != "bytes" ]; then
+        echo "❌ Range: falta Accept-Ranges: bytes ($acepta_rangos)"
+        exit 1
+    fi
+    codigo_rango="$(curl -s -o "$TMP/rango.out" -w '%{http_code}' -H 'Range: bytes=2-5' "http://127.0.0.1:$PUERTO/publico/rango.txt")"
+    if [ "$codigo_rango" != "206" ] || [ "$(cat "$TMP/rango.out")" != "2345" ]; then
+        echo "❌ Range bytes=2-5: código $codigo_rango, cuerpo '$(cat "$TMP/rango.out")'"
+        exit 1
+    fi
+    crango="$(curl -s -D - -o /dev/null -H 'Range: bytes=2-5' "http://127.0.0.1:$PUERTO/publico/rango.txt" | tr -d '\r' | grep -i '^content-range:' | cut -d' ' -f2-)"
+    if [ "$crango" != "bytes 2-5/10" ]; then
+        echo "❌ Range bytes=2-5: Content-Range='$crango' (se esperaba 'bytes 2-5/10')"
+        exit 1
+    fi
+    codigo_sufijo="$(curl -s -o "$TMP/rango.out" -w '%{http_code}' -H 'Range: bytes=-3' "http://127.0.0.1:$PUERTO/publico/rango.txt")"
+    if [ "$codigo_sufijo" != "206" ] || [ "$(cat "$TMP/rango.out")" != "789" ]; then
+        echo "❌ Range bytes=-3: código $codigo_sufijo, cuerpo '$(cat "$TMP/rango.out")'"
+        exit 1
+    fi
+    codigo_rango_inv="$(curl -s -o /dev/null -w '%{http_code}' -H 'Range: bytes=50-60' "http://127.0.0.1:$PUERTO/publico/rango.txt")"
+    if [ "$codigo_rango_inv" != "416" ]; then
+        echo "❌ Range inválido: código $codigo_rango_inv (se esperaba 416)"
+        exit 1
+    fi
+    echo "   Range: 206/Content-Range/Accept-Ranges/416 OK"
+
     # ─── Salud y métricas ────────────────────────────────────────
     salud="$(curl -s "http://127.0.0.1:$PUERTO/salud")"
     if ! echo "$salud" | grep -q '"estado":"ok"'; then
