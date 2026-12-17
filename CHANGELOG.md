@@ -7,6 +7,18 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: sesiones en mapa compartido (`almacen_compartido`)
+
+- `std/sesion`: nuevo `almacen_compartido(secreto, duracion_segundos, seguro)`
+  que guarda las sesiones como JSON en un mapa de `std/compartido` (sobrevive
+  a los hilos de `iniciar_concurrente` en la VM); `crear/buscar/invalidar/
+  renovar/rotar/limpiar_expiradas/cantidad` usan `_mem_guardar/_mem_leer/
+  _mem_borrar` (JSON, mismo formato que Redis). `almacen()` clásico sin cambios.
+- Renombrado `compartido.mapa_claves` a `mapa_listar_claves` para no chocar con
+  el builtin `_mapa_claves`.
+- Verificado: test de sesión compartida (`1, verdadero, verdadero, 0`) y
+  `probar-sesion.sh` completo OK.
+
 ### Concurrencia: métricas del servidor en mapa compartido
 
 - `std/compartido.mapa_claves(mapa)` (VM `reservar_arr` + AOT
