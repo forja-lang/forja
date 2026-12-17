@@ -6096,6 +6096,26 @@ int64_t forja_compartido_mapa_largo(int64_t h) {
     return n;
 }
 
+void *forja_compartido_mapa_claves(int64_t h) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    ForjaMapaComp *m = &compartidos_mapas[h];
+    int64_t n = m->n;
+    char **copias = (char **)malloc((size_t)(n ? n : 1) * sizeof(char *));
+    if (!copias) forja_error("sin memoria");
+    for (int64_t i = 0; i < n; i++) copias[i] = forja_cadena_copia(m->claves[i]);
+    forja_mutex_unlock(&compartidos_mutex);
+    void *arr = forja_arreglo_nuevo(n, 1);
+    for (int64_t i = 0; i < n; i++) {
+        char *k = forja_dup(copias[i]);
+        free(copias[i]);
+        forja_empujar(arr, (int64_t)(intptr_t)k);
+    }
+    free(copias);
+    return arr;
+}
+
 /* ── toml (`std/toml`) ────────────────────────────────────────────────── */
 /* `_toml_parsear(texto)`: pares `clave = valor`, tablas `[a.b]`, textos,
  * enteros, decimales, booleanos y arreglos (sin fechas, multilínea ni tablas

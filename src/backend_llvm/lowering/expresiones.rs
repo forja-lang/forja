@@ -586,6 +586,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Int],
         T::Int,
     ),
+    (
+        "_compartido_mapa_claves",
+        "forja_compartido_mapa_claves",
+        &[T::Int],
+        T::Arreglo,
+    ),
     // `std/sockets`: TCP cliente y UDP. El socket viaja como handle entero
     // (`forja_socket_*` lo valida); -1 y texto vacío donde la VM lanza error.
     (
