@@ -65,6 +65,18 @@ funcion main() {
     servidor_web.enviar(s, "/eco", func(peticion, respuesta) {
         retornar servidor_web.texto_plano(respuesta, "eco:" + peticion.cuerpo)
     })
+    servidor_web.enviar(s, "/subir", func(peticion, respuesta) {
+        variable f = peticion.archivos["archivo"]
+        variable nom = "sin-archivo"
+        variable cont = ""
+        variable tip = ""
+        si (f != nulo) {
+            nom = f["nombre"]
+            cont = f["contenido"]
+            tip = f["tipo"]
+        }
+        retornar servidor_web.texto_plano(respuesta, "campo=" + peticion.parametros["nombre"] + "|" + nom + "|" + cont + "|" + tip)
+    })
     servidor_web.iniciar(s)
 }
 main()
@@ -223,6 +235,19 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
         exit 1
     fi
     echo "   POST acentuado: dos 200 en la misma conexión, ids $id_post1 y $id_post2"
+
+    # ─── multipart/form-data ──────────────────────────────────────
+    printf 'contenido archivo' > "$TMP/subida.txt"
+    SUBIDA_CURL="$TMP/subida.txt"
+    if command -v cygpath >/dev/null 2>&1; then
+        SUBIDA_CURL="$(cygpath -m "$SUBIDA_CURL")"
+    fi
+    salida_up="$(curl -s --max-time 10 -F 'nombre=Ana' -F "archivo=@$SUBIDA_CURL;filename=prueba.txt;type=text/plain" "http://127.0.0.1:$PUERTO/subir")"
+    if [ "$salida_up" != "campo=Ana|prueba.txt|contenido archivo|text/plain" ]; then
+        echo "❌ multipart: respuesta inesperada: '$salida_up'"
+        exit 1
+    fi
+    echo "   multipart: campo y archivo (nombre/contenido/tipo) OK"
 
     cabecera_conexion="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/texto" | tr -d '\r' | grep -i '^connection:' | head -n 1 || true)"
     if ! echo "$cabecera_conexion" | grep -qi 'keep-alive'; then
