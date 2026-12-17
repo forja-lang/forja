@@ -7,6 +7,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Servidor web: `iniciar_concurrente` con hilo por conexión
+
+- `std/servidor_web`: extraída `_atender_conexion(servidor, cliente)` (bucle
+  keep-alive completo) reutilizada por `iniciar` y por la nueva
+  `iniciar_concurrente(servidor)`, que acepta y lanza cada conexión en un
+  `hilo { _atender_conexion(...) }`. En AOT los hilos comparten heap (con
+  locks de arena/registro) y estado vía `std/compartido`; en la VM los hilos
+  clonan el montículo, así que el estado mutable del servidor debe usar
+  `std/compartido` (celdas/mapas compartidos).
+- `probar-http.sh` (modo `iniciar` clásico) sigue verde.
+
 ### Concurrencia: mapas compartidos clave/valor (VM y AOT)
 
 - `std/compartido`: `mapa_nuevo`, `mapa_fijar`, `mapa_obtener`,
