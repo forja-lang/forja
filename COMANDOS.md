@@ -122,9 +122,10 @@ Targets disponibles (clave `arquitectura`):
 Baja el programa a LLVM IR (`runtime.c` + `clang -O3`) o deja el `.ll`. No hay
 intérprete ni bytecode embebido: cada primitiva de la stdlib que usa el programa
 tiene su equivalente en `runtime.c`, con el contrato de la VM (`-1`/`nulo` en vez
-de abortar). Cuando falta una, **falla la compilación** diciendo cuál es y qué
-hacer (`forja compilar` o `forja run`); `FORJA_AOT_NATIVO_OBLIGATORIO=1` fuerza
-ese comportamiento en vez de caer a bytecode.
+de abortar). `forja aot` es **estricto**: cuando falta una primitiva o el
+programa no baja a nativo, la compilación falla con código ≠ 0, dice cuál es el
+motivo y **no genera ningún ejecutable** (no hay fallback silencioso a bytecode).
+Si necesitás bytecode, usá `forja compilar` o `forja ejecutar`.
 
 Cubierto hoy (medido con `bash scripts/paridad-native-vm.sh`): Forja puro,
 `archivo`, `env`, `sistema`, `ruta`, `texto`, `csv`, `toml`, `xhb`, `json`

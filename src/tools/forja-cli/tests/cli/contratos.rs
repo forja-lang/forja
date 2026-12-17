@@ -4,8 +4,8 @@
 //! **exactamente** lo esperado en ambas:
 //!
 //! - `forja ejecutar caso.fa` (VM, el intérprete de referencia),
-//! - `forja aot caso.fa` con `FORJA_AOT_NATIVO_OBLIGATORIO=1` (nativo, sin
-//!   caer a bytecode) y después el ejecutable.
+//! - `forja aot caso.fa` (nativo estricto, sin caer a bytecode) y después el
+//!   ejecutable.
 //!
 //! Los casos que piden datos por teclado (`leer()`) reciben su entrada por
 //! stdin; todos corren con timeout para que un cuelgue falle el test en vez de
@@ -579,8 +579,7 @@ fn contratos_del_lenguaje() {
             cmd.arg("aot")
                 .arg(&fa)
                 .arg(&exe)
-                .current_dir(&repo)
-                .env("FORJA_AOT_NATIVO_OBLIGATORIO", "1");
+                .current_dir(&repo);
             let aot = correr(cmd, "");
             if !aot.status.success() || !exe.is_file() {
                 fallos.push(format!(

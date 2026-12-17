@@ -513,7 +513,7 @@ fn cli_aot_nativo_compila_y_ejecuta() {
         .output()
         .is_err()
     {
-        return; // sin clang se usa fallback; cubierto en otro test
+        return; // sin clang no se puede compilar nativo; cubierto en otro test
     }
     let directorio_raiz = directorio_raiz_prueba("aot_nativo");
     escribir(&directorio_raiz, "p.fa", "escribir(2 + 3)\n");
@@ -526,9 +526,42 @@ fn cli_aot_nativo_compila_y_ejecuta() {
     let _ = std::fs::remove_dir_all(directorio_raiz);
 }
 
-/// `forja aot` del ejemplo de `std/crypto` con `FORJA_AOT_NATIVO_OBLIGATORIO=1`
-/// (sin fallback a bytecode) da la misma salida que `forja ejecutar`. Se corre
-/// desde la raíz del repo para que se resuelva `library/`.
+/// `forja aot` del ejemplo de `std/crypto` (estricto, sin fallback a bytecode)
+/// da la misma salida que `forja ejecutar`. Se corre desde la raíz del repo
+/// para que se resuelva `library/`.
+/// `forja aot` es estricto por defecto: si el programa no baja a nativo, sale
+/// con código 1, explica el motivo y **no** genera el ejecutable de bytecode.
+#[test]
+fn cli_aot_falla_sin_fallback_si_no_baja_a_nativo() {
+    let directorio_raiz = directorio_raiz_prueba("aot_estricto");
+    escribir(
+        &directorio_raiz,
+        "no_nativo.fa",
+        "funcion f() -> Entero { retornar 1 }\nescribir(f)\n",
+    );
+    let exe = directorio_raiz.join(if cfg!(windows) {
+        "no_nativo.exe"
+    } else {
+        "no_nativo"
+    });
+    let nombre_exe = exe.file_name().unwrap().to_str().unwrap();
+    let o = correr(
+        &directorio_raiz,
+        &["aot", "no_nativo.fa", nombre_exe],
+        None,
+    );
+    assert!(!o.status.success(), "debía fallar: {}", salida(&o));
+    let texto = salida(&o);
+    assert!(
+        texto.contains("no se pudo compilar") && texto.contains("escribir"),
+        "mensaje poco claro: {texto}"
+    );
+    assert!(!texto.contains("✅ AOT nativo:"), "{texto}");
+    assert!(!texto.contains("fallback"), "{texto}");
+    assert!(!exe.exists(), "no debía generar ejecutable: {exe:?}");
+    let _ = std::fs::remove_dir_all(directorio_raiz);
+}
+
 #[test]
 fn cli_aot_crypto_como_la_vm() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -549,7 +582,6 @@ fn cli_aot_crypto_como_la_vm() {
         .arg(&ejemplo)
         .arg(&exe)
         .current_dir(&repo)
-        .env("FORJA_AOT_NATIVO_OBLIGATORIO", "1")
         .env("NO_COLOR", "1")
         .output()
         .unwrap();

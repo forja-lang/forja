@@ -226,7 +226,7 @@ def main():
         return 2
 
     if OUT.exists():
-        # Un binario viejo (p. ej. fallback a bytecode) se mediría como nativo.
+        # Un binario viejo se mediría como si fuera de esta corrida.
         for hijo in OUT.iterdir():
             if hijo.is_dir():
                 shutil.rmtree(hijo)
@@ -263,11 +263,6 @@ def main():
             print("\n".join(texto.splitlines()[-3:]), file=sys.stderr)
             fallo = True
             continue
-        if "fallback de bytecode" in texto:
-            print(f"❌ {caso}: AOT no compiló nativo (degradó a bytecode)", file=sys.stderr)
-            fallo = True
-            continue
-
         codigo, texto = ejecutar_compilacion(
             [RUSTC, "-O", "-o", str(rout), str(rsrc)], log_r
         )

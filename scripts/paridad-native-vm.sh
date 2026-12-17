@@ -92,10 +92,11 @@ for f in $(find ejemplos -name '*.fa' | sort); do
     n="$(echo "$f" | tr '/' '_' | sed 's/\.fa$//')"
     nat="$OUT/$n.nat"
     vm="$OUT/$n.vm"
-    # `forja aot` cae a bytecode en silencio y sale con 0: el único indicio es el
-    # mensaje. Si no compiló nativo, el ejemplo no entra en la comparación.
+    # `forja aot` es estricto: si un ejemplo no baja a nativo sale con código
+    # distinto de 0 y no genera ejecutable. Ese ejemplo no entra en la comparación.
     "$FORJA" aot "$f" "$OUT/$n" >"$OUT/$n.aot" 2>&1
-    if ! grep -q "AOT nativo:" "$OUT/$n.aot"; then
+    rc_aot=$?
+    if [ "$rc_aot" -ne 0 ] || ! grep -q "AOT nativo:" "$OUT/$n.aot"; then
         saltados=$((saltados + 1))
         continue
     fi

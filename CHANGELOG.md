@@ -7,6 +7,28 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### AOT estricto por defecto (`forja aot` sin fallback silencioso a bytecode)
+
+- `src/tools/forja-cli/src/commands/aot.rs`: `forja aot` **ya no genera un
+  ejecutable de bytecode** cuando falla la compilación nativa. Si
+  `compilar_llvm_a` devuelve error (constructo sin soporte, primitiva ausente o
+  falta de clang), imprime `❌ AOT nativo: no se pudo compilar el programa (...)`
+  y sale con código 1 sin artefacto; sugiere `forja compilar`/`forja ejecutar`
+  si se busca bytecode. Eliminada la variable
+  `FORJA_AOT_NATIVO_OBLIGATORIO` del CLI (el modo estricto es el único).
+- Tests: se quitaron las variables de entorno de `contratos.rs` y del test de
+  `crypto` en `flujo.rs`, así que ahora prueban el modo estricto por defecto
+  (contratos VM+AOT: OK, 75 s incluyendo los 26 casos). Test nuevo
+  `cli_aot_falla_sin_fallback_si_no_baja_a_nativo`: programa con `escribir(f)`
+  de una función → rc ≠ 0, stderr con el motivo y sin ejecutable generado
+  (`cli_aot` 3/3).
+- Scripts/medios: `scripts/paridad-native-vm.sh` contempla rc ≠ 0 y ausencia de
+  ejecutable (los no nativos se cuentan como saltados); `bench-competencias.py`
+  ya no busca el texto de fallback; `demos/ui/ui.ps1` sin la variable vieja.
+- Docs: `COMANDOS.md`, `docs/src/pages/arquitectura/{aot,llvm}.astro` y
+  `CHANGELOG.md` actualizados: `forja aot` es estricto, `forja compilar` es la
+  vía de bytecode. `target/release/forja.exe` recompilado.
+
 ### Benchmarks de competencias: tiempo interno, RSS, tamaño y baseline nueva
 
 - **`scripts/bench-competencias.py`** (nuevo) + `scripts/bench-competencias.sh`
