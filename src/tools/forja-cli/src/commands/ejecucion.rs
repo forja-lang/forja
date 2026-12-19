@@ -65,6 +65,7 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
         orden.arg("-framework").arg("Cocoa");
         orden.arg("-framework").arg("CoreGraphics");
         orden.arg("-framework").arg("CoreFoundation");
+        orden.arg("-framework").arg("Security");
     } else {
         orden.arg("-lm");
         orden.arg("-pthread");

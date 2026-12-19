@@ -19,6 +19,8 @@ const LINK_RUNTIME: &[&str] = if cfg!(windows) {
         "CoreGraphics",
         "-framework",
         "CoreFoundation",
+        "-framework",
+        "Security",
     ]
 } else {
     &["-lm", "-pthread"]

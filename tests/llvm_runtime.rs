@@ -48,6 +48,8 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
             "CoreGraphics",
             "-framework",
             "CoreFoundation",
+            "-framework",
+            "Security",
         ]);
     } else {
         cmd.arg("-lm").arg("-pthread");
@@ -533,6 +535,8 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
             "CoreGraphics",
             "-framework",
             "CoreFoundation",
+            "-framework",
+            "Security",
         ]);
     } else {
         cmd.arg("-lm").arg("-pthread");

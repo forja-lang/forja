@@ -1782,8 +1782,184 @@ int64_t forja_socket_aceptar(int64_t handle) {
 }
 
 /* ── TLS servidor mínimo (AOT): OpenSSL cargado en runtime (dlopen/LoadLibrary).
- * No agrega dependencia de enlace: si no está libssl, `_tls_aceptar` falla. */
-#ifdef _WIN32
+ * En macOS se usa Secure Transport del sistema (sin OpenSSL): la identidad
+ * (certificado + clave PEM) se importa a un keychain temporal por proceso. */
+#ifdef __APPLE__
+#include <Security/SecureTransport.h>
+#include <Security/Security.h>
+#include <CoreFoundation/CoreFoundation.h>
+static SecIdentityRef forja_st_identidad = NULL;
+static char forja_st_cert_ruta[1024] = "";
+static char forja_st_key_ruta[1024] = "";
+static int forja_st_keychains = 0;
+
+static CFDataRef forja_st_leer_archivo(const char *ruta) {
+    FILE *f = fopen(ruta, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long n = ftell(f);
+    if (n < 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    unsigned char *buf = (unsigned char *)malloc((size_t)n + 1);
+    if (!buf) { fclose(f); return NULL; }
+    size_t leidos = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    if (leidos != (size_t)n) { free(buf); return NULL; }
+    CFDataRef d = CFDataCreate(NULL, buf, (CFIndex)n);
+    free(buf);
+    return d;
+}
+
+static int forja_tls_cargar_st(const char *cert, const char *key) {
+    if (forja_st_identidad && strcmp(forja_st_cert_ruta, cert) == 0 &&
+        strcmp(forja_st_key_ruta, key) == 0) return 1;
+    if (forja_st_identidad) {
+        CFRelease(forja_st_identidad);
+        forja_st_identidad = NULL;
+    }
+    CFDataRef dcert = forja_st_leer_archivo(cert);
+    CFDataRef dkey = forja_st_leer_archivo(key);
+    if (!dcert || !dkey) {
+        if (dcert) CFRelease(dcert);
+        if (dkey) CFRelease(dkey);
+        return 0;
+    }
+    char ruta[256];
+    snprintf(ruta, sizeof ruta, "/tmp/forja_tls_%ld_%d.keychain",
+             (long)getpid(), ++forja_st_keychains);
+    SecKeychainRef kc = NULL;
+    OSStatus st = SecKeychainCreate(ruta, 0, "", false, &kc);
+    if (st != noErr || !kc) {
+        CFRelease(dcert);
+        CFRelease(dkey);
+        return 0;
+    }
+    SecKeychainUnlock(kc, 0, "", true);
+    SecCertificateRef cert_ref = NULL;
+    SecExternalFormat formato = kSecFormatPEMSequence;
+    SecExternalItemType tipo = kSecItemTypeCertificate;
+    CFArrayRef items = NULL;
+    st = SecItemImport(dcert, NULL, &formato, &tipo, 0, NULL, kc, &items, NULL);
+    if (st == noErr && items && CFArrayGetCount(items) > 0) {
+        CFTypeRef it = CFArrayGetValueAtIndex(items, 0);
+        if (CFGetTypeID(it) == SecCertificateGetTypeID()) {
+            cert_ref = (SecCertificateRef)CFRetain(it);
+        }
+    }
+    if (items) CFRelease(items);
+    items = NULL;
+    formato = kSecFormatPEMSequence;
+    tipo = kSecItemTypePrivateKey;
+    st = SecItemImport(dkey, NULL, &formato, &tipo, 0, NULL, kc, &items, NULL);
+    if (items) CFRelease(items);
+    CFRelease(dcert);
+    CFRelease(dkey);
+    SecIdentityRef ident = NULL;
+    if (cert_ref && st == noErr) {
+        st = SecIdentityCreateWithCertificate((CFTypeRef)kc, cert_ref, &ident);
+    }
+    if (cert_ref) CFRelease(cert_ref);
+    CFRelease(kc);
+    if (!ident || st != noErr) {
+        if (ident) CFRelease(ident);
+        return 0;
+    }
+    forja_st_identidad = ident;
+    snprintf(forja_st_cert_ruta, sizeof forja_st_cert_ruta, "%s", cert);
+    snprintf(forja_st_key_ruta, sizeof forja_st_key_ruta, "%s", key);
+    return 1;
+}
+
+static OSStatus forja_st_leer_cb(SSLConnectionRef conn, void *data, size_t *len) {
+    ForjaSocket *s = (ForjaSocket *)conn;
+    ssize_t r = recv(s->fd, data, *len, 0);
+    if (r > 0) {
+        *len = (size_t)r;
+        return noErr;
+    }
+    *len = 0;
+    if (r == 0) return errSSLClosedNoNotify;
+    if (errno == EINTR) return errSSLWouldBlock;
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return errSSLWouldBlock;
+    return errSSLClosedAbort;
+}
+
+static OSStatus forja_st_escribir_cb(SSLConnectionRef conn, const void *data, size_t *len) {
+    ForjaSocket *s = (ForjaSocket *)conn;
+    ssize_t r = send(s->fd, (const char *)data, *len, 0);
+    if (r > 0) {
+        *len = (size_t)r;
+        return noErr;
+    }
+    *len = 0;
+    if (r < 0 && errno == EINTR) return errSSLWouldBlock;
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return errSSLWouldBlock;
+    return errSSLClosedAbort;
+}
+
+static int forja_tls_aceptar_st(ForjaSocket *s, const char *cert, const char *key) {
+    if (!forja_tls_cargar_st(cert, key)) return 0;
+    SSLContextRef ctx = NULL;
+    if (SSLCreateContext(NULL, kSSLServerSide, kSSLStreamType, &ctx) != noErr || !ctx) {
+        return 0;
+    }
+    if (SSLSetIOFuncs(ctx, forja_st_leer_cb, forja_st_escribir_cb) != noErr ||
+        SSLSetConnection(ctx, (SSLConnectionRef)s) != noErr) {
+        CFRelease(ctx);
+        return 0;
+    }
+    CFArrayRef cadena = CFArrayCreate(NULL, (const void **)(&forja_st_identidad), 1,
+                                      &kCFTypeArrayCallBacks);
+    if (!cadena) {
+        CFRelease(ctx);
+        return 0;
+    }
+    OSStatus st = SSLSetCertificate(ctx, cadena);
+    CFRelease(cadena);
+    if (st != noErr) {
+        CFRelease(ctx);
+        return 0;
+    }
+    do {
+        st = SSLHandshake(ctx);
+    } while (st == errSSLWouldBlock);
+    if (st != noErr) {
+        CFRelease(ctx);
+        return 0;
+    }
+    s->tls = (void *)ctx;
+    return 1;
+}
+
+static int forja_tls_escribir_st(void *tls, const unsigned char *buf, size_t n) {
+    SSLContextRef ctx = (SSLContextRef)tls;
+    size_t hecho = 0;
+    while (hecho < n) {
+        size_t escrito = 0;
+        OSStatus st = SSLWrite(ctx, buf + hecho, n - hecho, &escrito);
+        hecho += escrito;
+        if (st == noErr) continue;
+        if (st == errSSLWouldBlock && escrito > 0) continue;
+        return -1;
+    }
+    return (int)hecho;
+}
+
+static int forja_tls_leer_st(void *tls, void *buf, int n) {
+    SSLContextRef ctx = (SSLContextRef)tls;
+    size_t procesado = 0;
+    OSStatus st = SSLRead(ctx, buf, (size_t)n, &procesado);
+    if (procesado > 0) return (int)procesado;
+    if (st == errSSLWouldBlock) return 0;
+    return 0;
+}
+
+static void forja_tls_cerrar_st(void *tls) {
+    if (!tls) return;
+    SSLClose((SSLContextRef)tls);
+    CFRelease((SSLContextRef)tls);
+}
+#define FORJA_TLS_APPLE 1
+#elif defined(_WIN32)
 typedef void *(*ForjaTlsFn0)(void);
 typedef void *(*ForjaTlsCtxNew)(const void *);
 typedef int (*ForjaTlsCtxFile)(void *, const char *, int);
@@ -1898,6 +2074,10 @@ static int forja_tls_cargar(void) {
 
 static int64_t forja_socket_escribir_crudo(ForjaSocket *s, const unsigned char *buf, size_t n) {
     if (s->tls) {
+#ifdef FORJA_TLS_APPLE
+        if (forja_tls_escribir_st(s->tls, buf, n) < 0) return -1;
+        return (int64_t)n;
+#else
         size_t hecho = 0;
         while (hecho < n) {
             int r = forja_tls_api.write(s->tls, buf + hecho, (int)(n - hecho));
@@ -1905,6 +2085,7 @@ static int64_t forja_socket_escribir_crudo(ForjaSocket *s, const unsigned char *
             hecho += (size_t)r;
         }
         return (int64_t)hecho;
+#endif
     }
     size_t hecho = 0;
     while (hecho < n) {
@@ -1928,6 +2109,9 @@ int64_t forja_tls_aceptar(int64_t handle, const char *cert, const char *key) {
     ForjaSocket *s = forja_socket_de(handle);
     if (!s || !s->conectado || !cert || !key) return 0;
     if (s->tls) return 1;
+#ifdef FORJA_TLS_APPLE
+    return forja_tls_aceptar_st(s, cert, key);
+#else
     if (!forja_tls_cargar()) return 0;
     void *ctx = forja_tls_api.ctx_new(forja_tls_api.server_method());
     if (!ctx) return 0;
@@ -1945,6 +2129,7 @@ int64_t forja_tls_aceptar(int64_t handle, const char *cert, const char *key) {
     s->tls = ssl;
     s->tls_ctx = ctx;
     return 1;
+#endif
 }
 
 /* `_socket_enviar_b64(handle, b64)`: decodifica Base64 y escribe bytes
@@ -1987,8 +2172,13 @@ char *forja_socket_recibir(int64_t handle, int64_t tamano) {
     if (!s || !s->conectado) return forja_dup("");
     int64_t n = tamano < 1 ? 1 : (tamano > 65536 ? 65536 : tamano);
     char *buffer = forja_texto_alloc(n + 1);
+#ifdef FORJA_TLS_APPLE
+    int leidos = s->tls ? forja_tls_leer_st(s->tls, buffer, (int)n)
+                        : (int)recv(s->fd, buffer, (int)n, 0);
+#else
     int leidos = s->tls ? forja_tls_api.read(s->tls, buffer, (int)n)
                         : (int)recv(s->fd, buffer, (int)n, 0);
+#endif
     if (leidos <= 0) {
         if (leidos == 0) s->conectado = 0;
         else if (!forja_socket_error_benigno(forja_socket_ultimo_error())) s->conectado = 0;
@@ -2002,11 +2192,17 @@ void forja_socket_cerrar(int64_t handle) {
     ForjaSocket *s = forja_socket_de(handle);
     if (!s) return;
     if (s->tls) {
+#ifdef FORJA_TLS_APPLE
+        forja_tls_cerrar_st(s->tls);
+#else
         forja_tls_api.shutdown(s->tls);
         forja_tls_api.ssl_free(s->tls);
+#endif
         s->tls = NULL;
     }
+#ifndef FORJA_TLS_APPLE
     if (s->tls_ctx) { forja_tls_api.ctx_free(s->tls_ctx); s->tls_ctx = NULL; }
+#endif
     forja_socket_cerrar_fd(s->fd);
     s->fd = FORJA_DESCRIPTOR_INVALIDO;
     s->conectado = 0;
