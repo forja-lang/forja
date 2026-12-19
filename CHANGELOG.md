@@ -7,6 +7,18 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: limitador compartido y hilos VM sin techo de 500k
+
+- `std/limitador`: estado en `compartido.mapa_nuevo()` (clave → `intentos|reinicia_ms`),
+  así el rate-limit de `std/auth` funciona entre hilos de
+  `servidor_web.iniciar_concurrente` en VM y AOT. `permitir/restantes/
+  espera_ms/reiniciar/limpiar` usan el mapa compartido.
+- VM (`ops_concurrencia.rs`): eliminado `hilo_vm.fijar_max_inst(500_000)`;
+  los hilos ya no se cortan a las 500k instrucciones (timeouts/sockets del
+  programa controlan cuelgues).
+- Verificado: test limitador (2 intentos, bloqueo, reinicio, limpieza) y
+  `probar-auth.sh` OK.
+
 ### Concurrencia: sesiones en mapa compartido (`almacen_compartido`)
 
 - `std/sesion`: nuevo `almacen_compartido(secreto, duracion_segundos, seguro)`

@@ -105,8 +105,9 @@ impl ForjaFast {
                             hilo_vm.bytecode = hilo_bytecode;
                             hilo_vm.runtime.tabla_simbolos = hilo_sym_tabla;
                             hilo_vm.inicializar_symbols();
-                            // Límite de instrucciones para prevenir hilos colgados
-                            hilo_vm.fijar_max_inst(500_000);
+                            // Sin techo fijo de instrucciones: un servidor/hilo largo
+                            // se cortaba a las 500k. Un cuelgue se controla desde el
+                            // programa (timeouts/sockets) o el proceso.
                             hilo_vm.funciones = hilo_funcs;
                             hilo_vm.funcion_params = hilo_funcion_params;
                             {
