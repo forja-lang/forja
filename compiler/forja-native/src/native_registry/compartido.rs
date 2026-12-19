@@ -158,6 +158,7 @@ impl NativoRegistro {
         self.registrar("_compartido_mapa_eliminar", nativo_compartido_mapa_eliminar);
         self.registrar("_compartido_mapa_largo", nativo_compartido_mapa_largo);
         self.registrar("_compartido_mapa_claves", nativo_compartido_mapa_claves);
+        self.registrar("_compartido_mapa_cas", nativo_compartido_mapa_cas);
     }
 }
 
@@ -285,4 +286,26 @@ pub fn nativo_compartido_mapa_claves(vm: &mut dyn Anfitrion, args: &[ValorFast])
     }
     let arr = vm.reservar_arr(vals);
     Ok(ValorFast::arreglo(arr))
+}
+
+
+/// `_compartido_mapa_cas(handle, clave, esperado, nuevo)` -> valor anterior.
+/// Si el valor actual coincide con `esperado`, lo reemplaza por `nuevo`.
+pub fn nativo_compartido_mapa_cas(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    if args.len() < 4 { return Err(ErrFast::TipoInv("_compartido_mapa_cas requiere 4 args".into())); }
+    let idx = mapa_idx(&args[..1], "_compartido_mapa_cas")?;
+    let k = obtener_texto(vm, args[1])?;
+    let esperado = obtener_texto(vm, args[2])?;
+    let nuevo = obtener_texto(vm, args[3])?;
+    let anterior: String = {
+        let mut m = MAPAS.lock().map_err(|e| ErrFast::TipoInv(format!("compartido_error_interno: {e}")))?;
+        let mapa = m.get_mut(idx).ok_or_else(|| ErrFast::TipoInv("_compartido_mapa_cas: handle inexistente".into()))?;
+        let actual = mapa.get(&k).cloned().unwrap_or_default();
+        if actual == esperado {
+            mapa.insert(k, nuevo);
+        }
+        actual
+    };
+    let i = vm.reservar_texto(Arc::from(anterior.as_str()));
+    Ok(ValorFast::texto(i))
 }

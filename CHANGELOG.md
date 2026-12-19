@@ -7,6 +7,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### Concurrencia: CAS atómico en mapas compartidos y limitador sin carreras
+
+- `std/compartido.mapa_cas(mapa, clave, esperado, nuevo) -> Texto`: compara e
+  intercambia bajo el mutex global (devuelve el valor anterior, `""` si no
+  existía); VM (`HashMap`) y AOT (`ForjaMapaComp`) + lowering.
+- `std/limitador.permitir`: bucle CAS sobre `intentos|reinicia_ms`, sin
+  perder intentos ni permitir de más bajo concurrencia.
+- Test de limitador re-verificado (`verdadero, verdadero, falso, 0, 2, 0`).
+
 ### Concurrencia: limitador compartido y hilos VM sin techo de 500k
 
 - `std/limitador`: estado en `compartido.mapa_nuevo()` (clave → `intentos|reinicia_ms`),

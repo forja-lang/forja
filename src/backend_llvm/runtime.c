@@ -6096,6 +6096,38 @@ int64_t forja_compartido_mapa_largo(int64_t h) {
     return n;
 }
 
+char *forja_compartido_mapa_cas(int64_t h, const char *clave, const char *esperado, const char *nuevo) {
+    forja_compartido_asegurar();
+    forja_mutex_lock(&compartidos_mutex);
+    forja_mapa_comp_verificar(h);
+    ForjaMapaComp *m = &compartidos_mapas[h];
+    const char *k = clave ? clave : "";
+    const char *esp = esperado ? esperado : "";
+    const char *nuevo_s = nuevo ? nuevo : "";
+    int64_t i = forja_mapa_comp_buscar(m, k);
+    const char *actual = i >= 0 ? m->valores[i] : "";
+    if (strcmp(actual, esp) == 0) {
+        if (i >= 0) { free(m->valores[i]); m->valores[i] = forja_cadena_copia(nuevo_s); }
+        else {
+            if (m->n == m->cap) {
+                int64_t cap = m->cap ? m->cap * 2 : 8;
+                m->claves = (char **)realloc(m->claves, (size_t)cap * sizeof(char *));
+                m->valores = (char **)realloc(m->valores, (size_t)cap * sizeof(char *));
+                if (!m->claves || !m->valores) forja_error("sin memoria");
+                m->cap = cap;
+            }
+            m->claves[m->n] = forja_cadena_copia(k);
+            m->valores[m->n] = forja_cadena_copia(nuevo_s);
+            m->n++;
+        }
+    }
+    char *copia = forja_cadena_copia(actual);
+    forja_mutex_unlock(&compartidos_mutex);
+    char *r = forja_dup(copia);
+    free(copia);
+    return r;
+}
+
 void *forja_compartido_mapa_claves(int64_t h) {
     forja_compartido_asegurar();
     forja_mutex_lock(&compartidos_mutex);
