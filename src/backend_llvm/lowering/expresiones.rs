@@ -2377,6 +2377,39 @@ impl Lowering {
                     self.linea(&format!("call void {}({})", callee.r(), lista.join(", ")));
                     return Ok(V::Nulo);
                 }
+                if firma.is_none() && !matches!(var.t, T::Funcion) {
+                    // Puede ser una closure extraída de un mapa/arreglo (objeto
+                    // {fn, env, magia}): si el runtime confirma la magia, se
+                    // llama a fn(env, args...); si no, llamada indirecta normal.
+                    let es = self.r();
+                    self.linea(&format!("{} = call i64 @forja_es_closure(ptr {})", es, callee.r()));
+                    let cond = self.r();
+                    self.linea(&format!("{} = icmp ne i64 {}, 0", cond, es));
+                    let cl = self.bloque("closure.dinamica");
+                    let fno = self.bloque("closure.funcion");
+                    let fin = self.bloque("closure.fin");
+                    self.linea(&format!("br i1 {}, label %{}, label %{}", cond, cl, fno));
+                    self.etiqueta(&cl);
+                    let pfn = self.r();
+                    self.linea(&format!("{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 0", pfn, callee.r()));
+                    let fp = self.r();
+                    self.linea(&format!("{} = load ptr, ptr {}", fp, pfn));
+                    let pen = self.r();
+                    self.linea(&format!("{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 1", pen, callee.r()));
+                    let eprev = self.r();
+                    self.linea(&format!("{} = load ptr, ptr {}", eprev, pen));
+                    let lista_cl = if lista.is_empty() { format!("ptr {}", eprev) } else { format!("ptr {}, {}", eprev, lista.join(", ")) };
+                    let rc = self.r();
+                    self.linea(&format!("{} = call {} {}({})", rc, ret.llvm().to_llvm_ir(), fp, lista_cl));
+                    self.linea(&format!("br label %{}", fin));
+                    self.etiqueta(&fno);
+                    let rf = self.r();
+                    self.linea(&format!("{} = call {} {}({})", rf, ret.llvm().to_llvm_ir(), callee.r(), lista.join(", ")));
+                    self.linea(&format!("br label %{}", fin));
+                    self.etiqueta(&fin);
+                    self.linea(&format!("{} = phi {} [ {}, %{} ], [ {}, %{} ]", r, ret.llvm().to_llvm_ir(), rc, cl, rf, fno));
+                    return Ok(valor_de(&ret, r));
+                }
                 self.linea(&format!(
                     "{} = call {} {}({})",
                     r,
@@ -3225,7 +3258,7 @@ impl Lowering {
 
         // objeto { fn, env }
         let obj = self.r();
-        self.linea(&format!("{} = call ptr @forja_alloc(i64 16)", obj));
+        self.linea(&format!("{} = call ptr @forja_alloc(i64 24)", obj));
         let pf = self.r();
         self.linea(&format!(
             "{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 0",
@@ -3238,6 +3271,14 @@ impl Lowering {
             pe, obj
         ));
         self.linea(&format!("store ptr {}, ptr {}", env, pe));
+        let pm = self.r();
+        self.linea(&format!(
+            "{} = getelementptr inbounds i8, ptr {}, i64 16",
+            pm, obj
+        ));
+        self.linea(&format!(
+            "store i64 5066358584691084367, ptr {}", pm
+        ));
         // La firma queda asociada al registro del objeto; al guardarlo en una
         // variable se propaga al slot (`propagar_firma_closure`).
         self.firmas_closure.insert(obj.clone(), (tipos, ret));

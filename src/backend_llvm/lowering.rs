@@ -585,6 +585,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_compartido_mapa_claves", "ptr (i64)"),
     ("forja_compartido_mapa_cas", "ptr (i64, ptr, ptr, ptr)"),
     ("forja_hilo_lanzar", "ptr (ptr, ptr)"),
+    ("forja_es_closure", "i64 (ptr)"),
     ("forja_hilo_unir", "i64 (ptr)"),
     // `std/sockets`: TCP cliente y UDP, mismo contrato que `forja-native`
     // (-1 / texto vacío en vez de error). El handle es un índice.

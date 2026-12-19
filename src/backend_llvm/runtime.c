@@ -1252,6 +1252,15 @@ char *forja_indice_a_texto_dinamico(void *v, int64_t i) {
     }
 }
 
+/* ── closures dinámicas ──────────────────────────────────────────────── */
+#define FORJA_CLOSURE_MAGIA 0x464F524A41434C4FULL /* "FORJACLO" */
+int64_t forja_es_closure(void *p) {
+    if (!p || !forja_en_arena(p)) return 0;
+    uint64_t m = 0;
+    memcpy(&m, (const char *)p + 16, sizeof m);
+    return m == FORJA_CLOSURE_MAGIA ? 1 : 0;
+}
+
 /* ── canales e hilos ──────────────────────────────────────────────────── */
 /* Canal MPSC simétrico: una cola FIFO con mutex + condición. El emisor y el
  * receptor son el mismo puntero (lo que simplifica `variable e, r = canal()`). */

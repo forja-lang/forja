@@ -2953,3 +2953,16 @@ escribir(a o falso)
 "#;
     assert_igual_que_la_vm(fuente);
 }
+
+/// Una closure guardada en un mapa y extraída como variable sin tipo declarado
+/// se llama por su objeto `{fn, entorno}`, no como puntero a código crudo.
+#[test]
+fn closure_en_mapa_se_llama_igual_que_la_vm() {
+    let fuente = r#"
+variable m = {}
+m["h"] = func(a, b) { escribir("cl " + a_texto(a) + " " + a_texto(b)); retornar 7 }
+variable h = m["h"]
+escribir(h(1, 2))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
