@@ -7,6 +7,19 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### TLS servidor en AOT (OpenSSL dinámico, mínimo)
+
+- `runtime.c`: carga dinámica de OpenSSL (`LoadLibraryA`/`dlopen`: libssl-3-x64,
+  libssl-3, libssl-1_1-x64, libssl.so.3, libssl.dylib); `forja_tls_aceptar`
+  crea `SSL_CTX`/`SSL`, carga cert/key PEM y hace `SSL_accept`; `ForjaSocket`
+  guarda `tls`/`tls_ctx`; `forja_socket_enviar`, `enviar_b64`, `recibir` y
+  `cerrar` usan `SSL_write/SSL_read/SSL_shutdown`.
+- Enlace Linux/tests suma `-ldl`. No hay dependencia de enlace: si no hay
+  libssl, `_tls_aceptar` devuelve falso.
+- Verificado en AOT real (Windows, libssl-3-x64 del sistema): servidor crudo
+  con `_socket_tcp_escuchar/_socket_aceptar/_tls_aceptar` + `curl -sk
+  https://127.0.0.1/tls` → `hola aot`.
+
 ### TLS servidor (VM) con adjunto transparente al socket
 
 - `native_h2_tls.rs`: `_tls_aceptar(socket, cert_pem, key_pem)` crea rustls

@@ -39,7 +39,7 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
     } else if cfg!(target_os = "linux") {
-        cmd.args(["-lm", "-l:libX11.so.6", "-pthread"]);
+        cmd.args(["-lm", "-l:libX11.so.6", "-pthread", "-ldl"]);
     } else if cfg!(target_os = "macos") {
         cmd.args([
             "-framework",

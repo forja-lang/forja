@@ -60,6 +60,7 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
         orden.arg("-lm");
         orden.arg("-l:libX11.so.6");
         orden.arg("-pthread");
+        orden.arg("-ldl");
     } else if cfg!(target_os = "macos") {
         orden.arg("-framework").arg("Cocoa");
         orden.arg("-framework").arg("CoreGraphics");

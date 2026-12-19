@@ -1515,6 +1515,8 @@ typedef struct {
     int64_t conectado;
     char local[64];
     char remota[64];
+    void *tls;      /* SSL* de OpenSSL cargado dinámicamente */
+    void *tls_ctx;  /* SSL_CTX* */
 } ForjaSocket;
 
 static ForjaSocket forja_sockets[FORJA_MAX_SOCKETS];
@@ -1770,24 +1772,168 @@ int64_t forja_socket_aceptar(int64_t handle) {
     return libre;
 }
 
+/* ── TLS servidor mínimo (AOT): OpenSSL cargado en runtime (dlopen/LoadLibrary).
+ * No agrega dependencia de enlace: si no está libssl, `_tls_aceptar` falla. */
+#ifdef _WIN32
+typedef void *(*ForjaTlsFn0)(void);
+typedef void *(*ForjaTlsCtxNew)(const void *);
+typedef int (*ForjaTlsCtxFile)(void *, const char *, int);
+typedef void *(*ForjaTlsNew)(void *);
+typedef int (*ForjaTlsSetFd)(void *, int);
+typedef int (*ForjaTlsAccept)(void *);
+typedef int (*ForjaTlsRead)(void *, void *, int);
+typedef int (*ForjaTlsWrite)(void *, const void *, int);
+typedef int (*ForjaTlsShutdown)(void *);
+typedef void (*ForjaTlsFree)(void *);
+typedef void (*ForjaTlsCtxFree)(void *);
+static struct {
+    int intento;
+    int listo;
+    ForjaTlsFn0 server_method;
+    ForjaTlsCtxNew ctx_new;
+    ForjaTlsCtxFile use_cert;
+    ForjaTlsCtxFile use_key;
+    ForjaTlsNew ssl_new;
+    ForjaTlsSetFd set_fd;
+    ForjaTlsAccept accept;
+    ForjaTlsRead read;
+    ForjaTlsWrite write;
+    ForjaTlsShutdown shutdown;
+    ForjaTlsFree ssl_free;
+    ForjaTlsCtxFree ctx_free;
+} forja_tls_api;
+static int forja_tls_cargar(void) {
+    if (forja_tls_api.intento) return forja_tls_api.listo;
+    forja_tls_api.intento = 1;
+    const char *nombres[] = {"libssl-3-x64.dll", "libssl-3.dll", "libssl-1_1-x64.dll", "libssl.dll", "ssleay32.dll", NULL};
+    HMODULE h = NULL;
+    for (int i = 0; nombres[i] && !h; i++) h = LoadLibraryA(nombres[i]);
+    if (!h) return 0;
+#define FORJA_TLS_SYM(campo, nombre) \
+    *(void **)(&forja_tls_api.campo) = (void *)GetProcAddress(h, nombre); \
+    if (!forja_tls_api.campo) return 0;
+    FORJA_TLS_SYM(server_method, "TLS_server_method")
+    FORJA_TLS_SYM(ctx_new, "SSL_CTX_new")
+    FORJA_TLS_SYM(use_cert, "SSL_CTX_use_certificate_file")
+    FORJA_TLS_SYM(use_key, "SSL_CTX_use_PrivateKey_file")
+    FORJA_TLS_SYM(ssl_new, "SSL_new")
+    FORJA_TLS_SYM(set_fd, "SSL_set_fd")
+    FORJA_TLS_SYM(accept, "SSL_accept")
+    FORJA_TLS_SYM(read, "SSL_read")
+    FORJA_TLS_SYM(write, "SSL_write")
+    FORJA_TLS_SYM(shutdown, "SSL_shutdown")
+    FORJA_TLS_SYM(ssl_free, "SSL_free")
+    FORJA_TLS_SYM(ctx_free, "SSL_CTX_free")
+#undef FORJA_TLS_SYM
+    forja_tls_api.listo = 1;
+    return 1;
+}
+#else
+#include <dlfcn.h>
+typedef void *(*ForjaTlsFn0)(void);
+typedef void *(*ForjaTlsCtxNew)(const void *);
+typedef int (*ForjaTlsCtxFile)(void *, const char *, int);
+typedef void *(*ForjaTlsNew)(void *);
+typedef int (*ForjaTlsSetFd)(void *, int);
+typedef int (*ForjaTlsAccept)(void *);
+typedef int (*ForjaTlsRead)(void *, void *, int);
+typedef int (*ForjaTlsWrite)(void *, const void *, int);
+typedef int (*ForjaTlsShutdown)(void *);
+typedef void (*ForjaTlsFree)(void *);
+typedef void (*ForjaTlsCtxFree)(void *);
+static struct {
+    int intento;
+    int listo;
+    ForjaTlsFn0 server_method;
+    ForjaTlsCtxNew ctx_new;
+    ForjaTlsCtxFile use_cert;
+    ForjaTlsCtxFile use_key;
+    ForjaTlsNew ssl_new;
+    ForjaTlsSetFd set_fd;
+    ForjaTlsAccept accept;
+    ForjaTlsRead read;
+    ForjaTlsWrite write;
+    ForjaTlsShutdown shutdown;
+    ForjaTlsFree ssl_free;
+    ForjaTlsCtxFree ctx_free;
+} forja_tls_api;
+static int forja_tls_cargar(void) {
+    if (forja_tls_api.intento) return forja_tls_api.listo;
+    forja_tls_api.intento = 1;
+    const char *nombres[] = {"libssl.so.3", "libssl.so.1.1", "libssl.so", "libssl.3.dylib", "libssl.dylib", NULL};
+    void *h = NULL;
+    for (int i = 0; nombres[i] && !h; i++) h = dlopen(nombres[i], RTLD_NOW | RTLD_LOCAL);
+    if (!h) return 0;
+#define FORJA_TLS_SYM(campo, nombre) \
+    *(void **)(&forja_tls_api.campo) = dlsym(h, nombre); \
+    if (!forja_tls_api.campo) return 0;
+    FORJA_TLS_SYM(server_method, "TLS_server_method")
+    FORJA_TLS_SYM(ctx_new, "SSL_CTX_new")
+    FORJA_TLS_SYM(use_cert, "SSL_CTX_use_certificate_file")
+    FORJA_TLS_SYM(use_key, "SSL_CTX_use_PrivateKey_file")
+    FORJA_TLS_SYM(ssl_new, "SSL_new")
+    FORJA_TLS_SYM(set_fd, "SSL_set_fd")
+    FORJA_TLS_SYM(accept, "SSL_accept")
+    FORJA_TLS_SYM(read, "SSL_read")
+    FORJA_TLS_SYM(write, "SSL_write")
+    FORJA_TLS_SYM(shutdown, "SSL_shutdown")
+    FORJA_TLS_SYM(ssl_free, "SSL_free")
+    FORJA_TLS_SYM(ctx_free, "SSL_CTX_free")
+#undef FORJA_TLS_SYM
+    forja_tls_api.listo = 1;
+    return 1;
+}
+#endif
+
+static int64_t forja_socket_escribir_crudo(ForjaSocket *s, const unsigned char *buf, size_t n) {
+    if (s->tls) {
+        size_t hecho = 0;
+        while (hecho < n) {
+            int r = forja_tls_api.write(s->tls, buf + hecho, (int)(n - hecho));
+            if (r <= 0) return -1;
+            hecho += (size_t)r;
+        }
+        return (int64_t)hecho;
+    }
+    size_t hecho = 0;
+    while (hecho < n) {
+        int r = (int)send(s->fd, (const char *)(buf + hecho), (int)(n - hecho), 0);
+        if (r <= 0) return -1;
+        hecho += (size_t)r;
+    }
+    return (int64_t)hecho;
+}
+
 /* `_socket_enviar`: bytes escritos, -1 si falla. Escribe todo (`write_all`). */
 int64_t forja_socket_enviar(int64_t handle, const char *datos) {
     ForjaSocket *s = forja_socket_de(handle);
     if (!s || !s->conectado || !datos) return -1;
-    int64_t largo = (int64_t)strlen(datos);
-    int64_t escritos = 0;
-    while (escritos < largo) {
-        int n = (int)send(s->fd, datos + escritos, (int)(largo - escritos), 0);
-        if (n <= 0) return -1;
-        escritos += n;
-    }
-    return escritos;
+    return forja_socket_escribir_crudo(s, (const unsigned char *)datos, strlen(datos));
 }
 
-/* `_tls_aceptar(socket, cert, key)`: TLS servidor no portado a AOT; falla explícito. */
+/* `_tls_aceptar(socket, cert, key)`: handshake TLS servidor con OpenSSL
+ * cargado dinámicamente; devuelve 1 si quedó cifrado. */
 int64_t forja_tls_aceptar(int64_t handle, const char *cert, const char *key) {
-    (void)handle; (void)cert; (void)key;
-    return 0;
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado || !cert || !key) return 0;
+    if (s->tls) return 1;
+    if (!forja_tls_cargar()) return 0;
+    void *ctx = forja_tls_api.ctx_new(forja_tls_api.server_method());
+    if (!ctx) return 0;
+    if (forja_tls_api.use_cert(ctx, cert, 1) <= 0 || forja_tls_api.use_key(ctx, key, 1) <= 0) {
+        forja_tls_api.ctx_free(ctx);
+        return 0;
+    }
+    void *ssl = forja_tls_api.ssl_new(ctx);
+    if (!ssl) { forja_tls_api.ctx_free(ctx); return 0; }
+    if (forja_tls_api.set_fd(ssl, (int)s->fd) <= 0 || forja_tls_api.accept(ssl) <= 0) {
+        forja_tls_api.ssl_free(ssl);
+        forja_tls_api.ctx_free(ctx);
+        return 0;
+    }
+    s->tls = ssl;
+    s->tls_ctx = ctx;
+    return 1;
 }
 
 /* `_socket_enviar_b64(handle, b64)`: decodifica Base64 y escribe bytes
@@ -1816,14 +1962,9 @@ int64_t forja_socket_enviar_b64(int64_t handle, const char *b64) {
         if (i + 4 < n || relleno < 2) { if (o < cap) buf[o++] = (unsigned char)(v >> 8); }
         if (i + 4 < n || relleno == 0) { if (o < cap) buf[o++] = (unsigned char)v; }
     }
-    size_t hecho = 0;
-    while (hecho < o) {
-        int r = (int)send(s->fd, (const char *)(buf + hecho), (int)(o - hecho), 0);
-        if (r <= 0) { free(buf); return -1; }
-        hecho += (size_t)r;
-    }
+    int64_t hecho = forja_socket_escribir_crudo(s, buf, o);
     free(buf);
-    return (int64_t)hecho;
+    return hecho;
 }
 
 /* `_socket_recibir`: lo leído; "" al cerrar el peer o al vencer el timeout
@@ -1835,7 +1976,8 @@ char *forja_socket_recibir(int64_t handle, int64_t tamano) {
     if (!s || !s->conectado) return forja_dup("");
     int64_t n = tamano < 1 ? 1 : (tamano > 65536 ? 65536 : tamano);
     char *buffer = forja_texto_alloc(n + 1);
-    int leidos = (int)recv(s->fd, buffer, (int)n, 0);
+    int leidos = s->tls ? forja_tls_api.read(s->tls, buffer, (int)n)
+                        : (int)recv(s->fd, buffer, (int)n, 0);
     if (leidos <= 0) {
         if (leidos == 0) s->conectado = 0;
         else if (!forja_socket_error_benigno(forja_socket_ultimo_error())) s->conectado = 0;
@@ -1848,6 +1990,12 @@ char *forja_socket_recibir(int64_t handle, int64_t tamano) {
 void forja_socket_cerrar(int64_t handle) {
     ForjaSocket *s = forja_socket_de(handle);
     if (!s) return;
+    if (s->tls) {
+        forja_tls_api.shutdown(s->tls);
+        forja_tls_api.ssl_free(s->tls);
+        s->tls = NULL;
+    }
+    if (s->tls_ctx) { forja_tls_api.ctx_free(s->tls_ctx); s->tls_ctx = NULL; }
     forja_socket_cerrar_fd(s->fd);
     s->fd = FORJA_DESCRIPTOR_INVALIDO;
     s->conectado = 0;

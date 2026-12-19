@@ -12,7 +12,7 @@ use std::process::Command;
 const LINK_RUNTIME: &[&str] = if cfg!(windows) {
     &["-lws2_32", "-lgdi32"]
 } else if cfg!(target_os = "linux") {
-    &["-lm", "-l:libX11.so.6", "-pthread"]
+    &["-lm", "-l:libX11.so.6", "-pthread", "-ldl"]
 } else if cfg!(target_os = "macos") {
     &[
         "-framework",
