@@ -738,6 +738,15 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Texto],
         T::Texto,
     ),
+    ("_http_parsear_solicitud", "forja_http_parsear_solicitud", &[T::Texto], T::Texto),
+    ("_http_texto_status", "forja_http_texto_status", &[T::Int], T::Texto),
+    ("_http_fecha_texto", "forja_http_fecha_texto", &[], T::Texto),
+    (
+        "_http_crear_respuesta_raw",
+        "forja_http_crear_respuesta_raw",
+        &[T::Int, T::Texto, T::Texto],
+        T::Texto,
+    ),
 ];
 
 /// Primitivas que devuelven un objeto de Forja (o un arreglo de objetos).

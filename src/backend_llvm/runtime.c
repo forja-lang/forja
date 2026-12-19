@@ -1860,7 +1860,9 @@ static struct {
 static int forja_tls_cargar(void) {
     if (forja_tls_api.intento) return forja_tls_api.listo;
     forja_tls_api.intento = 1;
-    const char *nombres[] = {"libssl.so.3", "libssl.so.1.1", "libssl.so", "libssl.3.dylib", "libssl.dylib", NULL};
+    const char *nombres[] = {"libssl.so.3", "libssl.so.1.1", "libssl.so", "libssl.3.dylib", "libssl.dylib",
+        "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", "/usr/local/opt/openssl@3/lib/libssl.3.dylib",
+        "/opt/homebrew/lib/libssl.3.dylib", "/usr/local/lib/libssl.3.dylib", NULL};
     void *h = NULL;
     for (int i = 0; nombres[i] && !h; i++) h = dlopen(nombres[i], RTLD_NOW | RTLD_LOCAL);
     if (!h) return 0;
@@ -2111,6 +2113,123 @@ static int64_t forja_linea_siguiente(const char *texto, int64_t largo, int64_t i
 }
 
 /* `{clave}|{valor}|…` de cabeceras `clave: valor` (clave en minúsculas). */
+const char *forja_http_texto_status(int64_t codigo) {
+    switch (codigo) {
+        case 100: return "Continue"; case 101: return "Switching Protocols";
+        case 200: return "OK"; case 201: return "Created"; case 204: return "No Content";
+        case 301: return "Moved Permanently"; case 302: return "Found"; case 304: return "Not Modified";
+        case 400: return "Bad Request"; case 401: return "Unauthorized"; case 403: return "Forbidden";
+        case 404: return "Not Found"; case 405: return "Method Not Allowed"; case 408: return "Request Timeout";
+        case 413: return "Payload Too Large"; case 416: return "Range Not Satisfiable";
+        case 429: return "Too Many Requests"; case 500: return "Internal Server Error";
+        case 501: return "Not Implemented"; case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable"; default: return "Unknown";
+    }
+}
+
+char *forja_http_fecha_texto(void) {
+    time_t t = time(NULL);
+    struct tm tmv;
+#ifdef _WIN32
+    gmtime_s(&tmv, &t);
+#else
+    gmtime_r(&t, &tmv);
+#endif
+    static const char *dias[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *meses[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    char *r = forja_texto_alloc(64);
+    snprintf(r, 64, "%s, %02d %s %04d %02d:%02d:%02d GMT",
+             dias[tmv.tm_wday % 7], tmv.tm_mday, meses[tmv.tm_mon % 12], tmv.tm_year + 1900,
+             tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    return r;
+}
+
+char *forja_http_parsear_solicitud(const char *texto) {
+    if (!texto) texto = "";
+    const char *fin = texto + strlen(texto);
+    const char *p = texto;
+    while (p < fin && (*p == '\r' || *p == '\n')) p++;
+    const char *m0 = p;
+    while (p < fin && *p != ' ' && *p != '\r' && *p != '\n') p++;
+    const char *m1 = p;
+    while (p < fin && *p == ' ') p++;
+    const char *r0 = p;
+    while (p < fin && *p != ' ' && *p != '\r' && *p != '\n') p++;
+    const char *r1 = p;
+    while (p < fin && *p != '\n') p++;
+    if (p < fin) p++;
+    const char *cab0 = p;
+    const char *cab1 = fin;
+    const char *cuerpo0 = fin;
+    while (p < fin) {
+        const char *ls = p;
+        while (p < fin && *p != '\r' && *p != '\n') p++;
+        const char *le = p;
+        while (p < fin && (*p == '\r' || *p == '\n')) {
+            if (*p == '\n' && p + 1 < fin && p[1] == '\n') { p += 2; break; }
+            if (*p == '\n' && p + 1 < fin && p[1] == '\r' && p + 2 < fin && p[2] == '\n') { p += 3; break; }
+            p++;
+        }
+        if (le == ls) { cuerpo0 = p; break; }
+        cab1 = le;
+    }
+    if (cuerpo0 == fin) {
+        const char *q = texto;
+        while (q + 3 < fin) {
+            if (q[0] == '\n' && q[1] == '\r' && q[2] == '\n') { cuerpo0 = q + 3; break; }
+            if (q[0] == '\n' && q[1] == '\n') { cuerpo0 = q + 2; break; }
+            q++;
+        }
+    }
+    while (cab1 > cab0 && (cab1[-1] == '\r' || cab1[-1] == '\n')) cab1--;
+    size_t lm = (size_t)(m1 - m0), lr = (size_t)(r1 - r0), lc = (size_t)(cab1 - cab0);
+    size_t lb = (size_t)(fin - cuerpo0);
+    size_t cap = 64 + lm + lr + lc + lb;
+    char *out = forja_texto_alloc((int64_t)cap);
+    char *o = out;
+    memcpy(o, "metodo|", 7); o += 7; memcpy(o, m0, lm); o += lm;
+    memcpy(o, "|ruta|", 6); o += 6; memcpy(o, r0, lr); o += lr;
+    memcpy(o, "|cabeceras|", 11); o += 11; memcpy(o, cab0, lc); o += lc;
+    memcpy(o, "|cuerpo|", 8); o += 8; memcpy(o, cuerpo0, lb); o += lb;
+    *o = '\0';
+    return out;
+}
+
+char *forja_http_crear_respuesta_raw(int64_t codigo, const char *cabeceras_texto, const char *cuerpo) {
+    if (!cabeceras_texto) cabeceras_texto = "";
+    if (!cuerpo) cuerpo = "";
+    int64_t lb = (int64_t)strlen(cuerpo);
+    size_t cap = 128 + strlen(cabeceras_texto) * 2 + (size_t)lb;
+    char *out = forja_texto_alloc((int64_t)cap);
+    char *o = out;
+    int n = snprintf(o, cap, "HTTP/1.1 %lld %s\r\n", (long long)codigo,
+                     forja_http_texto_status(codigo));
+    if (n < 0) n = 0;
+    o += n;
+    /* cabeceras "k|v|..." */
+    const char *p = cabeceras_texto;
+    int tiene_len = 0;
+    while (*p) {
+        const char *s1 = strchr(p, '|'); if (!s1) break;
+        const char *v = s1 + 1;
+        const char *s2 = strchr(v, '|');
+        size_t lk = (size_t)(s1 - p);
+        size_t lv = s2 ? (size_t)(s2 - v) : strlen(v);
+        if (lk == 14 && (strncmp(p, "Content-Length", 14) == 0 || strncmp(p, "content-length", 14) == 0)) tiene_len = 1;
+        memcpy(o, p, lk); o += lk; memcpy(o, ": ", 2); o += 2;
+        memcpy(o, v, lv); o += lv; memcpy(o, "\r\n", 2); o += 2;
+        if (!s2) break;
+        p = s2 + 1;
+    }
+    if (!tiene_len && lb > 0) {
+        o += snprintf(o, 64, "Content-Length: %lld\r\n", (long long)lb);
+    }
+    memcpy(o, "\r\n", 2); o += 2;
+    if (lb > 0) { memcpy(o, cuerpo, (size_t)lb); o += lb; }
+    *o = '\0';
+    return out;
+}
+
 char *forja_http_parsear_cabeceras(const char *texto) {
     if (!texto) return forja_dup("");
     int64_t largo = (int64_t)strlen(texto);

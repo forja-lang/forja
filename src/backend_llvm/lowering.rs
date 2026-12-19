@@ -618,6 +618,10 @@ const RUNTIME: &[(&str, &str)] = &[
     // `std/cliente_http`: mismo contrato que `forja-native` (mapa textual
     // "clave|valor|…" y respuesta → `codigo|…|status|…|cabeceras|…|cuerpo|…`).
     ("forja_http_crear_solicitud_raw", "ptr (ptr, ptr, ptr, ptr)"),
+    ("forja_http_parsear_solicitud", "ptr (ptr)"),
+    ("forja_http_texto_status", "ptr (i64)"),
+    ("forja_http_fecha_texto", "ptr ()"),
+    ("forja_http_crear_respuesta_raw", "ptr (i64, ptr, ptr)"),
     ("forja_http_parsear_respuesta", "ptr (ptr)"),
     ("forja_http_parsear_cabeceras", "ptr (ptr)"),
     ("exit", "void (i32)"),
