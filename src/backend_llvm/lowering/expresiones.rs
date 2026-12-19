@@ -631,6 +631,7 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Int,
     ),
     ("_socket_aceptar", "forja_socket_aceptar", &[T::Int], T::Int),
+    ("_tls_aceptar", "forja_tls_aceptar", &[T::Int, T::Texto, T::Texto], T::Bool),
     ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
     // HTTP/2 + HPACK (`std/cliente_h2`, `std/servidor_h2`), ver `h2.c`.
     ("_h2_preface", "forja_h2_preface", &[], T::Texto),

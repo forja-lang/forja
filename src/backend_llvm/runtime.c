@@ -1784,6 +1784,12 @@ int64_t forja_socket_enviar(int64_t handle, const char *datos) {
     return escritos;
 }
 
+/* `_tls_aceptar(socket, cert, key)`: TLS servidor no portado a AOT; falla explícito. */
+int64_t forja_tls_aceptar(int64_t handle, const char *cert, const char *key) {
+    (void)handle; (void)cert; (void)key;
+    return 0;
+}
+
 /* `_socket_enviar_b64(handle, b64)`: decodifica Base64 y escribe bytes
  * crudos (`NUL` incluidos), p. ej. respuestas gzip. Devuelve bytes escritos
  * o -1 si falla. */

@@ -7,6 +7,19 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-16
 
+### TLS servidor (VM) con adjunto transparente al socket
+
+- `native_h2_tls.rs`: `_tls_aceptar(socket, cert_pem, key_pem)` crea rustls
+  `ServerConfig`/`ServerConnection` y adjunta el stream TLS al socket aceptado;
+  `_socket_enviar/_socket_recibir/_socket_enviar_b64/_socket_cerrar/_socket_activo`
+  consultan el mapa TLS antes del flujo plano (el resto de `servidor_web` no
+  cambia).
+- `std/tls.aceptar(socket, cert, key)`; `servidor_web.iniciar_tls(servidor,
+  cert, key)` activa TLS en `iniciar` (y acepta en `iniciar_concurrente`).
+- AOT: `forja_tls_aceptar` devuelve falso (TLS AOT sigue pendiente de port).
+- Verificado en VM con cert autofirmado (`openssl`) y `curl -k`:
+  `https://127.0.0.1/tls` → `hola tls`, log `GET /tls -> 200`.
+
 ### Concurrencia: CAS atómico en mapas compartidos y limitador sin carreras
 
 - `std/compartido.mapa_cas(mapa, clave, esperado, nuevo) -> Texto`: compara e

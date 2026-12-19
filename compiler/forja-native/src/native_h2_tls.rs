@@ -10,6 +10,7 @@ use crate::native_registry::{
 use forja_runtime::{Anfitrion, ErrFast, ValorFast};
 use rustls::pki_types::ServerName;
 use std::io::{Read, Write};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// Conexión TLS envuelta: stream TLS sobre TCP.
@@ -127,6 +128,7 @@ impl MonticuloTls {
 // ═══════════════════════════════════════════════════════════════════════
 
 pub fn registrar_tls(reg: &mut NativoRegistro) {
+    reg.registrar("_tls_aceptar", nativo_tls_aceptar);
     reg.registrar("_tls_conectar", nativo_tls_conectar);
     reg.registrar("_tls_enviar", nativo_tls_enviar);
     reg.registrar("_tls_recibir", nativo_tls_recibir);
@@ -260,6 +262,75 @@ fn nativo_tls_activo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
     let activo = MONTICULO_TLS.lock().unwrap().activo(handle);
 
     Ok(ValorFast::booleano(activo))
+}
+
+// ─── Servidor TLS sobre un socket aceptado ─────────────────────────────
+// Adjunta un `ServerConnection` rustls al socket TCP aceptado; las funciones
+// `_socket_enviar/_socket_recibir/_socket_cerrar` consultan este mapa antes
+// del flujo plano, así `servidor_web` usa TLS sin cambiar su código de red.
+type SrtTls = std::sync::Arc<Mutex<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>>>;
+static SOCKET_TLS: Mutex<Option<HashMap<u32, SrtTls>>> = Mutex::new(None);
+
+fn tls_de_socket(idx: u32) -> Option<SrtTls> {
+    let g = SOCKET_TLS.lock().ok()?;
+    g.as_ref().and_then(|m| m.get(&idx).cloned())
+}
+pub fn tls_socket_escribir(idx: u32, datos: &[u8]) -> Option<Result<usize, String>> {
+    let arc = tls_de_socket(idx)?;
+    let mut st = arc.lock().ok()?;
+    Some(st.write(datos).map_err(|e| e.to_string()))
+}
+pub fn tls_socket_leer(idx: u32, max: usize) -> Option<Result<Vec<u8>, String>> {
+    let arc = tls_de_socket(idx)?;
+    let mut st = arc.lock().ok()?;
+    let mut buf = vec![0u8; max.min(65536)];
+    Some(st.read(&mut buf).map(|n| { buf.truncate(n); buf }).map_err(|e| e.to_string()))
+}
+pub fn tls_socket_cerrar(idx: u32) {
+    if let Ok(mut g) = SOCKET_TLS.lock() {
+        if let Some(m) = g.as_mut() { m.remove(&idx); }
+    }
+}
+pub fn tls_socket_activo(idx: u32) -> Option<bool> {
+    Some(tls_de_socket(idx).is_some())
+}
+
+fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    if args.len() < 3 {
+        return Err(ErrFast::TipoInv("_tls_aceptar requiere 3 args: socket, cert, key".into()));
+    }
+    let socket_idx = extraer_indice_socket(vm, args[0])?;
+    let cert_path = obtener_texto(vm, args[1])?;
+    let key_path = obtener_texto(vm, args[2])?;
+    let stream = {
+        let state = vm.socket_obtener(socket_idx);
+        match &state.tcp_stream {
+            Some(arc) => {
+                let guard = arc.lock().unwrap();
+                guard.try_clone().map_err(|e| ErrFast::TipoInv(format!("error_io: {}", e)))?
+            }
+            None => return Err(ErrFast::TipoInv("error_interno: socket no es TCP".into())),
+        }
+    };
+    use rustls_pki_types::pem::PemObject;
+    let certs: Vec<rustls_pki_types::CertificateDer> =
+        rustls_pki_types::CertificateDer::pem_file_iter(&cert_path)
+            .map_err(|e| ErrFast::TipoInv(format!("tls_cert: {}", e)))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| ErrFast::TipoInv(format!("tls_cert: {}", e)))?;
+    let key = rustls_pki_types::PrivateKeyDer::from_pem_file(&key_path)
+        .map_err(|e| ErrFast::TipoInv(format!("tls_key: {}", e)))?;
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
+    let conn = rustls::ServerConnection::new(std::sync::Arc::new(config))
+        .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
+    let stream_tls: SrtTls = std::sync::Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
+    let mut g = SOCKET_TLS.lock().unwrap();
+    let map = g.get_or_insert_with(HashMap::new);
+    map.insert(socket_idx, stream_tls);
+    Ok(ValorFast::booleano(true))
 }
 
 #[cfg(test)]

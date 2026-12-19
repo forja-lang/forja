@@ -128,6 +128,9 @@ pub fn nativo_socket_enviar(
 
     let socket_idx = extraer_indice_socket(vm, args[0])?;
     let datos = obtener_texto(vm, args[1])?;
+    if let Some(r) = crate::native_h2_tls::tls_socket_escribir(socket_idx, datos.as_bytes()) {
+        return match r { Ok(n) => Ok(ValorFast::entero(n as i64)), Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))) };
+    }
 
     if !vm.socket_obtener(socket_idx).connected {
         return Err(ErrFast::TipoInv(
@@ -165,6 +168,9 @@ pub fn nativo_socket_enviar_b64(
     let texto = obtener_texto(vm, args[1])?;
     let datos = crate::base64::b64_decodificar(&texto)
         .map_err(|_| ErrFast::TipoInv("base64_invalido: datos para _socket_enviar_b64".into()))?;
+    if let Some(r) = crate::native_h2_tls::tls_socket_escribir(socket_idx, &datos) {
+        return match r { Ok(n) => Ok(ValorFast::entero(n as i64)), Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))) };
+    }
     if !vm.socket_obtener(socket_idx).connected {
         return Err(ErrFast::TipoInv(
             "socket_cerrado: el socket no está conectado".into(),
@@ -198,6 +204,11 @@ pub fn nativo_socket_recibir(
     let socket_idx = extraer_indice_socket(vm, args[0])?;
     let buffer_tamano = obtener_entero(args[1])?;
     let buffer_tamano = buffer_tamano.clamp(1, 65536) as usize;
+    if let Some(r) = crate::native_h2_tls::tls_socket_leer(socket_idx, buffer_tamano) {
+        let buf = r.map_err(|e| ErrFast::TipoInv(format!("tls_error: {}", e)))?;
+        let datos = String::from_utf8_lossy(&buf).to_string();
+        return Ok(ValorFast::texto(vm.reservar_texto(datos.into())));
+    }
 
     if !vm.socket_obtener(socket_idx).connected {
         return Err(ErrFast::TipoInv(
@@ -311,6 +322,7 @@ pub fn nativo_socket_cerrar(
         ));
     }
     let socket_idx = extraer_indice_socket(vm, args[0])?;
+    crate::native_h2_tls::tls_socket_cerrar(socket_idx);
     vm.socket_cerrar(socket_idx);
     Ok(ValorFast::nulo())
 }
@@ -325,6 +337,9 @@ pub fn nativo_socket_activo(
         ));
     }
     let socket_idx = extraer_indice_socket(vm, args[0])?;
+    if let Some(a) = crate::native_h2_tls::tls_socket_activo(socket_idx) {
+        return Ok(ValorFast::booleano(a));
+    }
     let state = vm.socket_obtener(socket_idx);
     Ok(ValorFast::booleano(state.connected))
 }
