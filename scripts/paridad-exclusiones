@@ -4,47 +4,43 @@
 # Causa común de las de aritmética: la VM decide Entero/Decimal por el VALOR del
 # momento; la ruta nativa fija el tipo del slot (ver plans/TRASPASO-BACKEND-NATIVO.md §6.2.1).
 
+# [no-determinista]: reloj/azar/orden/benchmark pueden coincidir por casualidad.
 ejemplos/algoritmos/149_tabla_hash.fa          la VM pierde las inserciones (buckets vacíos): `h * 31 + clave[i]`
                                                 deja `h` texto y el índice deja de ser un entero; el nativo sí inserta
-ejemplos/avanzado/189_benchmark_manual.fa      imprime milisegundos medidos: distinto por definición
+ejemplos/avanzado/189_benchmark_manual.fa [no-determinista]      imprime milisegundos medidos: distinto por definición
 ejemplos/patrones/164_ecuacion_segundo_grado.fa la VM pierde la parte imaginaria (`0 ± 0i`); el nativo da `0.866i`
 ejemplos/patrones/167_estadistica.fa            aritmética dinámica: la casilla se ensancha a Decimal y la
                                                 VM divide entero/entero (varianza 3 vs 3.07)
 ejemplos/patrones/168_regresion_lineal.fa       la VM pierde la pendiente (51 para todo); el nativo da 59/79
-ejemplos/patrones/169_simulacion_montecarlo.fa  usa `tiempo_actual()`: valores distintos por definición
+ejemplos/patrones/169_simulacion_montecarlo.fa [no-determinista]  usa `tiempo_actual()`: valores distintos por definición
 ejemplos/rasgos_genericos/72_genericos.fa       retorno de `este.campo` sin anotación
-ejemplos/ffi/184_ffi_simple.fa                  FFI rand/reloj: valores distintos y la VM termina con error
+ejemplos/ffi/184_ffi_simple.fa [no-determinista]                  FFI rand/reloj: valores distintos y la VM termina con error
 ejemplos/ffi/185_ffi_matematicas.fa             la VM trunca la serie (`log(10) = 0`); el nativo da 2.3025…
-ejemplos/async_await/canales.fa                 la VM no termina (cuelga); la ruta nativa sí
-ejemplos/gui/900_storybook.fa               ejemplo GUI: la VM imprime el log de estado (`⚡ [GUI State]`),
-                                                el AOT nativo no tiene runtime GUI
-ejemplos/juegos/153_ahorcado.fa                 elige la palabra con `tiempo_actual()`: distinta por definición
+ejemplos/juegos/153_ahorcado.fa [no-determinista]                 elige la palabra con `tiempo_actual()`: distinta por definición
                                                 (coincidió una vez por casualidad)
-ejemplos/async_await/basico.fa                  `retornar` suelto (sin valor) devuelve `nulo` en la VM y 0 en el
-                                                nativo: es el encajado de escalares (plan §9, bloqueado)
 ejemplos/async_await/paralelo.fa                la VM corta cada hilo por limite de instrucciones
                                                 (`[WARN] Hilo ...: Limite`) y el nativo corre a termino
 ejemplos/avanzado/200_todo_junto.fa             el aviso del compilador (`es_par` duplicada) sale en el stdout de
                                                 la VM y no en el del binario AOT; el resto coincide
-ejemplos/concurrencia/129_hilo_retorno.fa       orden de los mensajes de los hilos: el nativo corre en paralelo,
+ejemplos/concurrencia/129_hilo_retorno.fa [no-determinista]       orden de los mensajes de los hilos: el nativo corre en paralelo,
                                                 la VM serializa (el contenido coincide)
-ejemplos/concurrencia/130_hilo_productor_consumidor.fa  idem 129: intercalado de productores y consumidores
-ejemplos/patrones/173_observador.fa             idem 129: las notificaciones de los observadores salen en otro
+ejemplos/concurrencia/130_hilo_productor_consumidor.fa [no-determinista]  idem 129: intercalado de productores y consumidores
+ejemplos/patrones/173_observador.fa [no-determinista]             idem 129: las notificaciones de los observadores salen en otro
                                                 orden y con otro intercalado
-ejemplos/juegos/159_generador_contraseñas.fa     la contraseña se arma con `tiempo_actual()`: distinta por
+ejemplos/juegos/159_generador_contraseñas.fa [no-determinista]     la contraseña se arma con `tiempo_actual()`: distinta por
                                                 definición (como 153_ahorcado)
-ejemplos/concurrencia/128_hilo_multiple.fa       idem 129: el orden en que el main recibe los mensajes de los
+ejemplos/concurrencia/128_hilo_multiple.fa [no-determinista]       idem 129: el orden en que el main recibe los mensajes de los
                                                 hilos cambia entre corridas (el contenido coincide)
 ejemplos/sistema/208_archivos.fa                 `Informacion` trae `modificado` (reloj) y el orden de claves
                                                 difiere: la VM ordena el mapa alfabeticamente y el nativo usa
                                                 el de insercion (el contenido es el mismo)
-ejemplos/sistema/210_sistema.fa                  `Tiempo (ms)` lee el reloj y `Argumentos del programa`: el
+ejemplos/sistema/210_sistema.fa [no-determinista]                  `Tiempo (ms)` lee el reloj y `Argumentos del programa`: el
                                                 arnes corre la VM como `forja ejecutar archivo` (3 args) y el
                                                 binario AOT va suelto (1)
-ejemplos/sistema/213_fecha_aleatorio.fa          `ahora()`/`hora_actual()` leen el reloj: difieren por 1
+ejemplos/sistema/213_fecha_aleatorio.fa [no-determinista]          `ahora()`/`hora_actual()` leen el reloj: difieren por 1
                                                 segundo entre corridas
-ejemplos/juegos/160_cronometro.fa          pide entrada por stdin y mide reloj: con EOF el nativo sigue el cronómetro (no corta) y la VM termina; el contenido de los ticks no es comparable
-ejemplos/avanzado/120_select_trabajadores.fa  intercalado de varios trabajadores sobre el mismo canal: el orden de los mensajes cambia entre corridas (medido: 2 de 3 corridas difieren sólo en el orden)
-ejemplos/stdlib/716_log.fa  marca de tiempo (ms desde epoch) en cada línea: el texto coincide, los ms no
-ejemplos/stdlib/717_temporizador.fa  mide milisegundos con `dormir`/`medir`: 10 vs 18 ms entre corridas
-ejemplos/stdlib/718_aleatorio.fa  valores aleatorios por definición (semilla distinta en cada arranque)
+ejemplos/juegos/160_cronometro.fa [no-determinista]          pide entrada por stdin y mide reloj: con EOF el nativo sigue el cronómetro (no corta) y la VM termina; el contenido de los ticks no es comparable
+ejemplos/avanzado/120_select_trabajadores.fa [no-determinista]  intercalado de varios trabajadores sobre el mismo canal: el orden de los mensajes cambia entre corridas (medido: 2 de 3 corridas difieren sólo en el orden)
+ejemplos/stdlib/716_log.fa [no-determinista]  marca de tiempo (ms desde epoch) en cada línea: el texto coincide, los ms no
+ejemplos/stdlib/717_temporizador.fa [no-determinista]  mide milisegundos con `dormir`/`medir`: 10 vs 18 ms entre corridas
+ejemplos/stdlib/718_aleatorio.fa [no-determinista]  valores aleatorios por definición (semilla distinta en cada arranque)

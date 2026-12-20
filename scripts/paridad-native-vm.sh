@@ -60,6 +60,7 @@ echo "sucio:   $sucios archivo(s) sin commitear"
 echo "ejemplos: $(find ejemplos -name '*.fa' | wc -l | tr -d ' ')"
 
 mkdir -p "$OUT"
+: > "$OUT/exclusiones-usadas"
 
 # Copia del binario: si otra sesión corre `cargo build` mientras se mide, cargo
 # reemplaza `target/release/forja.exe` y la mitad de los ejemplos fallan con
@@ -142,6 +143,7 @@ for f in $(find ejemplos -name '*.fa' | sort); do
         continue
     fi
     if excluido "$f"; then
+        printf '%s\n' "$f" >> "$OUT/exclusiones-usadas"
         [ "$VERBOSE" = 1 ] && echo "excluido  $f"
         continue
     fi
@@ -173,6 +175,29 @@ if [ "$ACTUALIZAR" = 1 ]; then
     exit 0
 fi
 
+# Exclusiones que ya no se usaron en esta corrida: si el ejemplo coincide o
+# ya no corre, la entrada quedó obsoleta. Las marcadas `[no-determinista]`
+# (reloj/azar/orden de hilos/benchmarks) pueden coincidir por casualidad y se
+# conservan para no hacer flaquear el chequeo; el resto debe volver a diferir.
+sin_uso=()
+if [ -f "$EXCLUSIONES" ]; then
+    while IFS= read -r linea; do
+        [ -z "$linea" ] && continue
+        case "$linea" in \#*) continue ;; esac
+        ruta="${linea%%[[:space:]]*}"
+        case "$ruta" in ejemplos/*.fa) ;; *) continue ;; esac
+        case "$linea" in *"[no-determinista]"*) continue ;; esac
+        if ! grep -qxF -- "$ruta" "$OUT/exclusiones-usadas"; then
+            sin_uso+=("$ruta")
+        fi
+    done < "$EXCLUSIONES"
+fi
+if [ "${#sin_uso[@]}" -gt 0 ]; then
+    echo
+    echo "Falla: ${#sin_uso[@]} exclusión(es) sin uso en $EXCLUSIONES (el ejemplo ya no difiere o no corre; quitá la entrada o marcála [no-determinista]):" >&2
+    for f in "${sin_uso[@]}"; do echo "  - $f" >&2; done
+fi
+
 if [ "$crash" -gt 0 ]; then
     echo
     echo "Falla: $crash ejemplo(s) revientan en la ruta nativa (un error explícito es aceptable, una caída no):" >&2
@@ -185,7 +210,7 @@ if [ "$difieren" -gt 0 ]; then
     for f in "${fallos[@]}"; do echo "  - $f" >&2; done
     exit 1
 fi
-if [ "$crash" -gt 0 ]; then
+if [ "$crash" -gt 0 ] || [ "${#sin_uso[@]}" -gt 0 ]; then
     exit 1
 fi
 echo "✅ paridad: ningún ejemplo difiere fuera de las exclusiones ni revienta"

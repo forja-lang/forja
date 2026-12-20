@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (17)
+
+### Paridad: exclusiones sin uso fallan (F4) y limpieza de obsoletas
+
+- `scripts/paridad-native-vm.sh` registra las exclusiones efectivamente usadas
+  (`excluido`) y al final falla si una entrada de `paridad-exclusiones` ya no
+  se usó (el ejemplo coincide o ya no corre); las entradas de reloj/azar/orden
+  llevan `[no-determinista]` para no flaquear cuando coinciden por casualidad.
+- Quitadas las obsoletas ya arregladas: `async_await/basico.fa`,
+  `async_await/canales.fa`, `gui/900_storybook.fa`.
+- El crash de UI de 307 quedó cubierto por el test CLI; barrida paralela tras
+  el fix: 0 crashes, 232 coinciden (antes 231 y 1 crash), 9 difieren por
+  reloj/stdin/carga en la corrida paralela (todos coinciden individualmente).
+
 ## [Sin publicar] - 2026-12-21 (16)
 
 ### Fix: OOB de codepoints Unicode fuera de 1024 en UI nativa (emoji)
