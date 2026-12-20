@@ -594,6 +594,55 @@ fn cli_aot_nativo_compila_y_ejecuta() {
     let _ = std::fs::remove_dir_all(directorio_raiz);
 }
 
+/// UI AOT con emoji/Unicode fuera de las tablas de glifos: antes el índice de
+/// `cp_adv`/`cp_caja` leía fuera de rango y reventaba en binarios con `-s`.
+#[test]
+fn cli_aot_ui_emoji_sin_crash_binario_strip() {
+    if std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let ejemplo = repo.join("ejemplos/gui/307_indicadores_avatares.fa");
+    if !ejemplo.is_file() {
+        return;
+    }
+    let dir = directorio_raiz_prueba("aot_ui_emoji");
+    let bin = dir.join(if cfg!(windows) { "ui.exe" } else { "ui" });
+    let salida_comp = Command::new(env!("CARGO_BIN_EXE_forja"))
+        .current_dir(&repo)
+        .env("NO_COLOR", "1")
+        .env("FORJA_SIN_CACHE_EXE", "1")
+        .arg("aot")
+        .arg(&ejemplo)
+        .arg(&bin)
+        .output()
+        .unwrap();
+    assert!(
+        salida_comp.status.success(),
+        "{}",
+        String::from_utf8_lossy(&salida_comp.stdout)
+    );
+    let out = Command::new(&bin)
+        .current_dir(&repo)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "3")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "el binario UI con emoji salió con {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let texto = String::from_utf8_lossy(&out.stdout);
+    assert!(texto.contains("cuadros: 3"), "{texto}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// `forja aot` del ejemplo de `std/crypto` (estricto, sin fallback a bytecode)
 /// da la misma salida que `forja ejecutar`. Se corre desde la raíz del repo
 /// para que se resuelva `library/`.

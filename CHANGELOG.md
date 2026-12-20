@@ -5,6 +5,22 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (16)
+
+### Fix: OOB de codepoints Unicode fuera de 1024 en UI nativa (emoji)
+
+- `forja_ui_texto_ancho_peso` y `forja_ui_texto_raster` indexaban `cp_adv`/
+  `cp_caja` con el codepoint crudo aunque `forja_ui_glifo` lo normalizara a
+  `'?'`/espacio; con emoji (`🔔` U+1F514, `👤` U+1F468…) leían fuera de las
+  tablas de 1024. En binarios AOT con `-s` (sin secciones debug que taparan la
+  dirección) eso era un segfault (repro: `ejemplos/gui/307_indicadores_avatares.fa`).
+- Nuevo `forja_ui_cp_slot` (mismo criterio que el glifo: fuera de rango→`'?'`,
+  control→espacio) usado en ancho y dibujo.
+- `FORJA_AOT_DEBUG=1`: conserva símbolos y añade `-g` al enlazar AOT (para
+  depurar con gdb/lldb; sin `-s`).
+- Test CLI e2e `cli_aot_ui_emoji_sin_crash_binario_strip` (compila 307 con `-s`
+  y lo corre headless); `native_ui` 9/9, `cli` 32/32.
+
 ## [Sin publicar] - 2026-12-21 (15)
 
 ### Soak de GC activo por defecto en CI (D4)

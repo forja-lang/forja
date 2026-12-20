@@ -305,7 +305,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
     orden.args(banderas.iter().copied());
     // Strip de símbolos: binarios AOT ~5× más chicos (98→20 KiB consola) sin
     // afectar el runtime (no usa backtraces C). En macOS no se pasa -s al ld.
-    if es_windows || es_linux {
+    // `FORJA_AOT_DEBUG=1` conserva símbolos y añade -g para depurar con gdb/lldb.
+    let aot_debug = std::env::var_os("FORJA_AOT_DEBUG").is_some();
+    if aot_debug {
+        orden.arg("-g");
+    } else if es_windows || es_linux {
         orden.arg("-s");
     }
     orden.arg("-o").arg(salida).arg(&ll).arg(&rt_obj);
@@ -385,7 +389,9 @@ pub(crate) fn compilar_llvm_a_objetivo(
             orden2.arg(format!("--target={t}"));
         }
         orden2.args(banderas.iter().copied());
-        if es_windows || es_linux {
+        if aot_debug {
+            orden2.arg("-g");
+        } else if es_windows || es_linux {
             orden2.arg("-s");
         }
         orden2.arg("-o").arg(salida).arg(&ll).arg(&src_obj);

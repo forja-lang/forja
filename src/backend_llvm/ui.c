@@ -575,6 +575,17 @@ static int forja_ui_cp_utf8(const unsigned char *p, int *largo) {
 static ForjaUiFuente *forja_ui_fuente(int64_t tam, int peso);
 static int forja_ui_glifo(ForjaUiFuente *f, int cp);
 
+/* Ranura de las tablas por codepoint: mismo criterio que `forja_ui_glifo`
+ * (fuera de 0..1023 o ausente → '?', controles → espacio). El que llama debe
+ * usar SIEMPRE esta ranura para `cp_adv`/`cp_caja`; indexar con el codepoint
+ * crudo (emoji U+1F514) leía fuera de las tablas de 1024 y reventaba con los
+ * binarios AOT sin secciones de debug. */
+static int forja_ui_cp_slot(int cp) {
+    if (cp < 0 || cp >= 1024) return '?';
+    if (cp < 32) return ' ';
+    return cp;
+}
+
 static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
     if (!s || !s[0]) return 0.0;
     ForjaUiFuente *f = forja_ui_fuente(tam, peso);
@@ -585,7 +596,7 @@ static double forja_ui_texto_ancho_peso(const char *s, int64_t tam, int peso) {
         int cp = forja_ui_cp_utf8(p, &largo);
         p += largo;
         int idx = forja_ui_glifo(f, cp);
-        if (idx >= 0) total += f->cp_adv[cp];
+        if (idx >= 0) total += f->cp_adv[forja_ui_cp_slot(cp)];
     }
     return (double)total + 1.0;
 }
@@ -610,10 +621,11 @@ static void forja_ui_texto_raster(double x, double y, double w, double h, const 
         p += largo;
         int idx = forja_ui_glifo(f, cp);
         if (idx < 0) continue;
-        int adv = f->cp_adv[cp];
+        int cs = forja_ui_cp_slot(cp);
+        int adv = f->cp_adv[cs];
         int gx = (idx % f->cols) * f->cell_w, gy = (idx / f->cols) * f->cell_h;
-        int bx0 = f->cp_caja[cp][0], by0 = f->cp_caja[cp][1];
-        int bx1 = f->cp_caja[cp][2], by1 = f->cp_caja[cp][3];
+        int bx0 = f->cp_caja[cs][0], by0 = f->cp_caja[cs][1];
+        int bx1 = f->cp_caja[cs][2], by1 = f->cp_caja[cs][3];
         if (bx1 > bx0 && by1 > by0) {
             int dx0 = pen + bx0 - 1, dx1 = pen + bx1 - 1;
             int oy0 = yd + by0 - 1, oy1 = yd + by1 - 1;
