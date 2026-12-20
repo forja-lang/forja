@@ -21,6 +21,8 @@ pub mod compiler_asm;
 pub mod config;
 pub use forja_bytecode as bytecode;
 pub use forja_bytecode::{tabla_simbolos, uops};
+#[deprecated(note = "usar `tabla_simbolos`")]
+pub use forja_bytecode::tabla_simbolos as symbol_table;
 pub use forja_hir::{dedup, desugar};
 pub use forja_ir::{
     arena, codegen_reg, ir, ir_constructor, ir_emision, ir_ssa, ir_to_bytecode, optimizer,
@@ -28,6 +30,8 @@ pub use forja_ir::{
 };
 pub use forja_native::{base64, crypto, crypto_pq, ed25519, hash, mmap, sandbox, terminal};
 pub use forja_runtime::{fprofiler, shape, Anfitrion};
+#[deprecated(note = "usar `Anfitrion`")]
+pub use forja_runtime::Anfitrion as Host;
 #[cfg(feature = "h2-tls")]
 pub use forja_vm::native_h2_tls;
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,6 +43,12 @@ pub use forja_vm::{
     paquete_resolver, pgo, registro, registry_remote, registry_server, stdlib_embedded, vm_fast,
 };
 pub use forja_vm::{IdModulo, ModuloCache, ModuloInformacion};
+#[deprecated(note = "usar `IdModulo`")]
+pub use forja_vm::IdModulo as ModuleId;
+#[deprecated(note = "usar `ModuloCache`")]
+pub use forja_vm::ModuloCache as ModuleCache;
+#[deprecated(note = "usar `ModuloInformacion`")]
+pub use forja_vm::ModuloInformacion as ModuleInfo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cache;
 

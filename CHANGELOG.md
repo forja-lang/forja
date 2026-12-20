@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (22)
+
+### Alias de compatibilidad `#[deprecated]` (E1)
+
+- En la API pública del crate `forja`: `symbol_table` → `tabla_simbolos`,
+  `Host` → `Anfitrion`, `ModuleId`/`ModuleCache`/`ModuleInfo` →
+  `IdModulo`/`ModuloCache`/`ModuloInformacion`, todos como `pub use` marcados
+  `#[deprecated]` para no romper consumidores mientras se migra.
+- `cargo check --release -p forja` y `cargo fmt --all -- --check` OK.
+
 ## [Sin publicar] - 2026-12-21 (21)
 
 ### `cargo fmt --all` limpio (F1)
