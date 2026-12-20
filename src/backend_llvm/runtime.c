@@ -1637,6 +1637,23 @@ static void forja_gc_procesar(void) {
     }
 }
 
+/* Libera memoria externa a la arena que posee un arreglo/mapa muerto. */
+static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
+    if (tag == FORJA_T_MAPA) {
+        ForjaMapa *m = (ForjaMapa *)payload;
+        free(m->tabla);
+        free(m->meta);
+        m->tabla = NULL;
+        m->meta = NULL;
+    } else if (tag == FORJA_T_ARREGLO) {
+        ForjaArreglo *a = (ForjaArreglo *)payload;
+        free(a->datos);
+        free(a->tags);
+        a->datos = NULL;
+        a->tags = NULL;
+    }
+}
+
 static int forja_gc_cmp_bloque(const void *a, const void *b) {
     const ForjaBloque *ba = *(const ForjaBloque *const *)a;
     const ForjaBloque *bb = *(const ForjaBloque *const *)b;
@@ -1718,7 +1735,12 @@ static void forja_gc_recolectar(void) {
                 int64_t paso = FORJA_GC_CAB + tam;
                 if (tam == 0 || off + paso > b->usado) break;
                 if (!(h->estado & FORJA_GC_LIBRE) && (h->estado & FORJA_GC_REGISTRADO)) {
-                    forja_reg_quitar(b->inicio + off + FORJA_GC_CAB);
+                    char *payload = b->inicio + off + FORJA_GC_CAB;
+                    int64_t tag = forja_tag_registrado(payload);
+                    if (tag) {
+                        forja_gc_liberar_recursos(payload, tag);
+                        forja_reg_quitar(payload);
+                    }
                 }
                 off += paso;
             }
@@ -1745,7 +1767,13 @@ static void forja_gc_recolectar(void) {
                         h->estado &= ~FORJA_GC_MARCA;
                     } else {
                         char *payload = b->inicio + off + FORJA_GC_CAB;
-                        if (h->estado & FORJA_GC_REGISTRADO) forja_reg_quitar(payload);
+                        if (h->estado & FORJA_GC_REGISTRADO) {
+                            int64_t tag = forja_tag_registrado(payload);
+                            if (tag) {
+                                forja_gc_liberar_recursos(payload, tag);
+                                forja_reg_quitar(payload);
+                            }
+                        }
                         forja_gc_guardar_libre(h, payload);
                     }
                 }
@@ -1780,10 +1808,9 @@ static void forja_gc_recolectar(void) {
     forja_bloques_sucios = 1;
     forja_arena_min_visible = arena_min;
     forja_arena_max_visible = arena_max;
-    /* Si casi todo lo asignado sigue vivo (listas/AST masivos), no hay nada
-     * que reclamar: desactivar el GC evita reescanear cientos de MB (O(n²)).
-     * Si no, el próximo umbral crece con lo vivo para que el costo amortizado
-     * sea lineal. */
+    /* Si casi todo lo asignado sigue vivo (listas/AST masivos), desactivar
+     * evita reescanear cientos de MB (O(n²)); si hay basura, el umbral crece
+     * con lo vivo para que el costo amortizado sea lineal. */
     if (total_arena > 0 && vivos_bytes * 2 >= total_arena) {
         forja_gc_umbral = INT64_MAX;
     } else {

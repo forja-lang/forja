@@ -5,6 +5,19 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (10)
+
+### GC libera tablas de mapas y datos de arreglos muertos
+
+- `forja_gc_liberar_recursos`: al morir un `ForjaMapa` libera `tabla`/`meta`
+  y al morir un `ForjaArreglo` libera `datos`/`tags` (antes la arena se
+  reclamaba pero esas asignaciones externas quedaban fugadas). Se aplica en
+  barrido normal y al liberar bloques vacíos.
+- JSON producto RSS **33.7 → 8.9 MiB** (194 ms, 258k ops/s); HTTP servidor RSS
+  9.8 → **8.1 MiB**; `parseo` 6.3 MiB; `stress` 158 MiB / 65 ms; `errores` 519
+  MiB. Competencias 10/10 (dispatch 1.02× por ruido de 1 ms); `llvm_backend`
+  119/119, `llvm_runtime` 11/11.
+
 ## [Sin publicar] - 2026-12-21 (9)
 
 ### Umbral GC 2 MiB
