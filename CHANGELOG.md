@@ -5,6 +5,15 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (9)
+
+### Umbral GC 2 MiB
+
+- `FORJA_GC_UMBRAL_MIN` 4→2 MiB: `parseo` RSS **8.3 → 6.3 MiB** (0.90× Rust,
+  sigue ganando); JSON producto 35.7→**33.7 MiB** (141 ms, 355k ops/s); HTTP
+  servidor RSS 10.5→9.8 MiB (~2.9k req/s, p50 0.33 ms); `stress` 158.0 MiB /
+  65 ms. 10/10 competencias; `llvm_backend` 119/119, `llvm_runtime` 11/11.
+
 ## [Sin publicar] - 2026-12-21 (8)
 
 ### Umbral GC mínimo 4 MiB con bloques liberados
