@@ -1411,6 +1411,15 @@ typedef struct {
     int64_t cap;
     int64_t len;
 } ForjaMapa;
+/* Caché chica de tablas cap=16 (mapas JSON/parseo cortos): evita calloc/free
+ * por cada documento temporalmente vivo. */
+typedef struct {
+    ForjaPar *tabla;
+    uint8_t *meta;
+} ForjaMapaBuf;
+#define FORJA_MAPA_CACHE_N 512
+static ForjaMapaBuf forja_mapa_cache[FORJA_MAPA_CACHE_N];
+static int64_t forja_mapa_cache_usados = 0;
 
 static int64_t forja_hash_i64(int64_t x) {
     uint64_t h = (uint64_t)x * 0x9E3779B97F4A7C15ull;
@@ -1431,11 +1440,19 @@ void *forja_mapa_nuevo(void) {
     ForjaMapa *m = (ForjaMapa *)forja_alloc((int64_t)sizeof(ForjaMapa));
     m->cap = 16;
     m->len = 0;
-    m->tabla = (ForjaPar *)calloc((size_t)m->cap, sizeof(ForjaPar));
-    m->meta = (uint8_t *)calloc((size_t)m->cap, 1);
-    if (!m->tabla || !m->meta) {
-        fputs("forja: sin memoria\n", stderr);
-        exit(1);
+    if (forja_mapa_cache_usados > 0) {
+        ForjaMapaBuf b = forja_mapa_cache[--forja_mapa_cache_usados];
+        m->tabla = b.tabla;
+        m->meta = b.meta;
+        memset(m->tabla, 0, 16 * sizeof(ForjaPar));
+        memset(m->meta, 0, 16);
+    } else {
+        m->tabla = (ForjaPar *)calloc(16, sizeof(ForjaPar));
+        m->meta = (uint8_t *)calloc(16, 1);
+        if (!m->tabla || !m->meta) {
+            fputs("forja: sin memoria\n", stderr);
+            exit(1);
+        }
     }
     forja_gc_marcar(m, FORJA_GC_REGISTRADO);
     forja_registrar(m, FORJA_T_MAPA);
@@ -1482,8 +1499,14 @@ static void forja_mapa_crecer(ForjaMapa *m) {
         m->meta[d] = meta;
         m->len++;
     }
-    free(vieja);
-    free(vieja_meta);
+    if (vieja_cap == 16 && forja_mapa_cache_usados < FORJA_MAPA_CACHE_N) {
+        forja_mapa_cache[forja_mapa_cache_usados].tabla = vieja;
+        forja_mapa_cache[forja_mapa_cache_usados].meta = vieja_meta;
+        forja_mapa_cache_usados++;
+    } else {
+        free(vieja);
+        free(vieja_meta);
+    }
 }
 
 void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t tag) {
@@ -1641,8 +1664,14 @@ static void forja_gc_procesar(void) {
 static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
     if (tag == FORJA_T_MAPA) {
         ForjaMapa *m = (ForjaMapa *)payload;
-        free(m->tabla);
-        free(m->meta);
+        if (m->cap == 16 && m->tabla && m->meta && forja_mapa_cache_usados < FORJA_MAPA_CACHE_N) {
+            forja_mapa_cache[forja_mapa_cache_usados].tabla = m->tabla;
+            forja_mapa_cache[forja_mapa_cache_usados].meta = m->meta;
+            forja_mapa_cache_usados++;
+        } else {
+            free(m->tabla);
+            free(m->meta);
+        }
         m->tabla = NULL;
         m->meta = NULL;
     } else if (tag == FORJA_T_ARREGLO) {

@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (11)
+
+### Caché de tablas de mapa cap=16
+
+- `forja_mapa_nuevo`/`forja_gc_liberar_recursos`/`forja_mapa_crecer` reciclan
+  hasta 512 tablas `ForjaPar`+`meta` de cap16 (memset en reuso), evitando
+  calloc/free por cada mapa temporal (JSON/parseo).
+- JSON producto: 194 → **171 ms** (292k ops/s), RSS 8.94 MiB; HTTP RSS 8.1 MiB.
+- Competencias 10/10 (0.21–0.97×); `llvm_backend` 119/119, `llvm_runtime`
+  11/11; baselines actualizadas.
+
 ## [Sin publicar] - 2026-12-21 (10)
 
 ### GC libera tablas de mapas y datos de arreglos muertos
