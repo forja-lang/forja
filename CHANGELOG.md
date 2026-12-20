@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (5)
+
+### Fix Exacto con alineación 8 (`__attribute__((packed))`)
+
+- La alineación 8 de `forja_alloc` hacía que `ForjaExacto` (con `__int128`)
+  cayera 8-alineado y provocaba segfault en `400_exacto`, `400_exacto_debug`,
+  `redondear_exacto` y `exacto_potencia(..., 0)` (accesos `movaps` asumiendo
+  16 B).
+- `ForjaExacto` ahora es `packed`: el compilador emite accesos sin asumir
+  alineación 16. Ambos ejemplos `400` corren OK; `llvm_backend` 119/119,
+  `llvm_runtime` 11/11. Barrido de paridad: también quedaron visibles los
+  timeouts esperados de ejemplos GUI sin display (27) y los no-nativos SQLite
+  (decisión B), aparte de ruido de formatos CRLF en `proceso`/juegos.
+
 ## [Sin publicar] - 2026-12-21 (4)
 
 ### Objetos de clase sin palabra de tag y alineación 8 (RSS ≤ Rust)

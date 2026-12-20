@@ -3364,7 +3364,9 @@ static void forja_error(const char *msg) {
  * valor = coef / 10^escala. Las operaciones replican la semántica de
  * `compiler/forja-runtime/src/tipos.rs` (homogeneizar, mul con suma de escalas,
  * div con 20 dígitos extra) para que un programa dé lo mismo en la VM y nativo. */
-typedef struct {
+/* packed: con alineación 8 del allocator, `__int128` no siempre cae 16-alineado;
+ * el compilador debe emitir accesos sin asumir alineación 16 (movaps crasheaba). */
+typedef struct __attribute__((packed)) {
     __int128 coef;
     uint32_t escala;
 } ForjaExacto;
