@@ -47,6 +47,7 @@ def compilar_forja(src: Path, exe: Path, cwd: Path, cache: Path) -> float:
     t0 = time.perf_counter()
     env = os.environ.copy()
     env["FORJA_RUNTIME_CACHE"] = str(cache)
+    env["FORJA_SIN_CACHE_EXE"] = "1"
     r = subprocess.run(
         [str(FORJA), "aot", str(src), str(exe)],
         cwd=cwd,

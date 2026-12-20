@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21
+
+### Cierre del plan de compilación: paridad con rustc y binarios mínimos
+
+- `bench-producto.py --update` (Forja embebido, `FORJA_SIN_CACHE_EXE=1`):
+  compilación **260 ms vs 252 ms Rust (1.03×)**, binario **19.0 vs 127.5 KiB
+  (0.15×)**, arranque 7.49 vs 7.34 ms (1.02×), RSS 4.79 vs 4.63 MiB; JSON
+  359k ops/s, UI 0.01 ms/cuadro, HTTP 3042 req/s (p50 0.33 ms).
+- `bench-competencias.py --update`: siguen ganadas las 10 (ratios 0.27–0.95×);
+  binarios AOT **27–30 KiB** vs 135–193 KiB de Rust (antes ~110 KiB).
+- `bench-producto.py` y `bench-identico.py` desactivan la caché de ejecutable
+  (`FORJA_SIN_CACHE_EXE=1`) para medir compilación real.
+- #2 cerrado en la práctica: runtime base con `FORJA_RT_MIN` compila en
+  ~0.75 s + link ~0.25 s (hola fallback ~1.0 s); release embebido ~0.26–0.33 s.
+
 ## [Sin publicar] - 2026-12-20 (16)
 
 ### #5 strip y #6 objetos de runtime en paralelo

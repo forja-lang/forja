@@ -160,8 +160,11 @@ def mediana(valores):
 def compilar(fuente: Path, salida: Path):
     salida.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
+    env = os.environ.copy()
+    env["FORJA_SIN_CACHE_EXE"] = "1"
     res = subprocess.run(
         [str(FORJA), "aot", str(fuente), str(salida)],
+        env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180,
     )
     ms = (time.perf_counter() - t0) * 1000.0

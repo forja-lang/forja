@@ -319,7 +319,7 @@ GUI retroalimentada (xilem/masonry) fue eliminada.
 > - **Todas**: `FORJA_UI_HEADLESS=1` corre sin ventana y dibuja sobre el buffer
 >   (para capturas BMP y CI); `forja aot` compila programas de consola y de UI
 >   en las tres plataformas. En CI, `scripts/probar-ui-x11.sh` prueba la ventana
->   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~150–260 KB** (AOT)
+>   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~19–70 KB** (AOT con `-s`)
 >   frente a **~24,8 MB** de la GUI anterior, y el proyecto pasó de 637 a 263
 >   paquetes en `Cargo.lock`.
 
