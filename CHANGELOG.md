@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (6)
+
+### Fix `compartido.mapa_listar_claves` (paridad `714_limitador`)
+
+- `forja_compartido_mapa_claves` creaba `forja_arreglo_nuevo(n)` (que ya fija
+  `len=n`) y luego hacía `n` `empujar`: el arreglo salía con `n` ceros delante
+  de las claves (el ejemplo veía una clave fantasma `"0"`).
+- Ahora crea el arreglo con `len=0` y empuja las claves; `714_limitador`
+  coincide VM=AOT (`claves limpiadas = 0`). `llvm_runtime` 11/11.
+
 ## [Sin publicar] - 2026-12-21 (5)
 
 ### Fix Exacto con alineación 8 (`__attribute__((packed))`)

@@ -7293,7 +7293,9 @@ void *forja_compartido_mapa_claves(int64_t h) {
     if (!copias) forja_error("sin memoria");
     for (int64_t i = 0; i < n; i++) copias[i] = forja_cadena_copia(m->claves[i]);
     forja_mutex_unlock(&compartidos_mutex);
-    void *arr = forja_arreglo_nuevo(n, 1);
+    // `forja_arreglo_nuevo(n)` ya deja len=n; con `empujar` quedaban n ceros
+    // delante de las claves (714_limitador veía una clave "0").
+    void *arr = forja_arreglo_nuevo(0, 1);
     for (int64_t i = 0; i < n; i++) {
         char *k = forja_dup(copias[i]);
         free(copias[i]);
