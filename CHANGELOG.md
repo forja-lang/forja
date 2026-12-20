@@ -5,6 +5,22 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (3)
+
+### Parser: campos de clase con `variable` ya no duplican palabras
+
+- `parsear_campo_en_clase` consume opcionalmente `variable`/`constante` antes
+  del nombre del campo. Antes `variable id` se parseaba como dos campos
+  (`variable` e `id`): cada objeto reservaba +8 B por campo y soportaba
+  `este.variable` como campo fantasma.
+- Efecto: `Nodo` de `stress` baja de 56 a **32 B** (5M nodos), y `Chequeo`
+  de `erroresanidados` de 7 a 4 palabras.
+  - `stress`: RSS **349.5 → 196.3 MiB**, 91→74 ms (0.26× Rust).
+  - `erroresanidados`: RSS **775.9 → 647.4 MiB**, 357→341 ms (0.26× Rust).
+  - `cli_aot` no cambia; `llvm_backend` 119/119, `llvm_runtime` 11/11.
+- Test nuevo en `forja-syntax`: `parsea_campos_con_variable_sin_duplicar`.
+- Baselines de competencias y producto regeneradas (JSON 370k ops/s).
+
 ## [Sin publicar] - 2026-12-21 (2)
 
 ### Test de contrato del fallback por features
