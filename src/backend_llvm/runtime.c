@@ -852,6 +852,10 @@ typedef struct {
 } ForjaArreglo;
 
 #define FORJA_ARREGLO_MAGIA 0x466F726A61417272LL /* "ForjaArr" */
+/* Free lists por capacidad (<=16) para los buffers `datos` de arreglos
+ * temporales (JSON/parseo): evita calloc/free por cada arreglo corto. */
+#define FORJA_ARREGLO_CACHE_CAP 16
+static int64_t *forja_arr_cache[FORJA_ARREGLO_CACHE_CAP + 1];
 
 void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
     ForjaArreglo *a = (ForjaArreglo *)forja_alloc((int64_t)sizeof(ForjaArreglo));
@@ -859,10 +863,17 @@ void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
     a->cap = n > 8 ? n : 8;
     a->tipo = tipo;
     a->magia = FORJA_ARREGLO_MAGIA;
-    int64_t *base = (int64_t *)calloc((size_t)a->cap, sizeof(int64_t));
-    if (!base) {
-        fputs("forja: sin memoria\n", stderr);
-        exit(1);
+    int64_t *base = NULL;
+    if (a->cap <= FORJA_ARREGLO_CACHE_CAP && forja_arr_cache[a->cap]) {
+        base = forja_arr_cache[a->cap];
+        forja_arr_cache[a->cap] = *(int64_t **)base;
+        memset(base, 0, (size_t)a->cap * sizeof(int64_t));
+    } else {
+        base = (int64_t *)calloc((size_t)a->cap, sizeof(int64_t));
+        if (!base) {
+            fputs("forja: sin memoria\n", stderr);
+            exit(1);
+        }
     }
     a->datos = base;
     a->tags = NULL;
@@ -1676,7 +1687,12 @@ static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
         m->meta = NULL;
     } else if (tag == FORJA_T_ARREGLO) {
         ForjaArreglo *a = (ForjaArreglo *)payload;
-        free(a->datos);
+        if (a->datos && a->cap <= FORJA_ARREGLO_CACHE_CAP) {
+            *(int64_t **)a->datos = forja_arr_cache[a->cap];
+            forja_arr_cache[a->cap] = a->datos;
+        } else {
+            free(a->datos);
+        }
         free(a->tags);
         a->datos = NULL;
         a->tags = NULL;

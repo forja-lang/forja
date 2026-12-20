@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (12)
+
+### Caché de buffers de arreglos chicos (cap<=16)
+
+- `forja_arreglo_nuevo` reutiliza `datos` de free lists por capacidad
+  (`forja_arr_cache[17]`) y los limpia con `memset`; el GC devuelve los buffers
+  muertos cap<=16 a esas listas (sigue liberando `tags` y buffers grandes).
+- JSON producto: 171 → **142 ms** (352k ops/s), RSS 9.3 MiB; HTTP RSS 8.2 MiB;
+  arranque hola 7.24 ms (0.96× Rust).
+- `llvm_backend` 119/119; `llvm_runtime` 11/11; baseline de producto actualizada.
+
 ## [Sin publicar] - 2026-12-21 (11)
 
 ### Caché de tablas de mapa cap=16
