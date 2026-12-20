@@ -2969,6 +2969,19 @@ escribir(h(1, 2))
     assert_igual_que_la_vm(fuente);
 }
 
+/// Llamada directa `m["f"](args)` sobre una closure guardada en un mapa.
+#[test]
+fn llamada_directa_de_closure_en_mapa_igual_que_la_vm() {
+    let fuente = r#"
+variable m = {}
+m["f"] = func(x) { retornar x * 2 }
+escribir(m["f"](21))
+variable g = {"h": func(x) { retornar x + 1 }}
+escribir(g["h"](41))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
 /// El GC conservador no debe tocar textos vivos en mapas, arreglos, closures
 /// ni objetos mientras reclama basura de un bucle largo (más de 16 MB).
 #[test]

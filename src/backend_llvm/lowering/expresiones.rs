@@ -978,6 +978,77 @@ impl Lowering {
                     }
                     return self.llamada_metodo(objeto, miembro, argumentos);
                 }
+                // `m["k"](args)`: el índice devuelve los bits guardados en el
+                // mapa; si son una closure `{fn, env, magia}`, se llama como
+                // en la VM. Sin firma conocida se asume `i64(i64, …)`.
+                if matches!(destinatario.as_ref(), Expresion::Index { .. }) {
+                    let v = self.expr(destinatario)?;
+                    let raw = self.como_slot(&v);
+                    let callee = self.r();
+                    self.linea(&format!("{} = inttoptr i64 {} to ptr", callee, raw));
+                    let mut lista = Vec::new();
+                    for a in argumentos {
+                        let av = self.expr(a)?;
+                        let x = self.como(&av, T::Int);
+                        lista.push(format!("i64 {}", x));
+                    }
+                    let es = self.r();
+                    self.linea(&format!(
+                        "{} = call i64 @forja_es_closure(ptr {})",
+                        es, callee
+                    ));
+                    let cond = self.r();
+                    self.linea(&format!("{} = icmp ne i64 {}, 0", cond, es));
+                    let cl = self.bloque("closure.dinamica");
+                    let fno = self.bloque("closure.funcion");
+                    let fin = self.bloque("closure.fin");
+                    self.linea(&format!(
+                        "br i1 {}, label %{}, label %{}",
+                        cond, cl, fno
+                    ));
+                    self.etiqueta(&cl);
+                    let pfn = self.r();
+                    self.linea(&format!(
+                        "{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 0",
+                        pfn, callee
+                    ));
+                    let fp = self.r();
+                    self.linea(&format!("{} = load ptr, ptr {}", fp, pfn));
+                    let pen = self.r();
+                    self.linea(&format!(
+                        "{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 1",
+                        pen, callee
+                    ));
+                    let eprev = self.r();
+                    self.linea(&format!("{} = load ptr, ptr {}", eprev, pen));
+                    let lista_cl = if lista.is_empty() {
+                        format!("ptr {}", eprev)
+                    } else {
+                        format!("ptr {}, {}", eprev, lista.join(", "))
+                    };
+                    let rc = self.r();
+                    self.linea(&format!(
+                        "{} = call i64 {}({})",
+                        rc, fp, lista_cl
+                    ));
+                    self.linea(&format!("br label %{}", fin));
+                    self.etiqueta(&fno);
+                    let rf = self.r();
+                    self.linea(&format!(
+                        "{} = call i64 {}({})",
+                        rf,
+                        callee,
+                        lista.join(", ")
+                    ));
+                    self.linea(&format!("br label %{}", fin));
+                    self.etiqueta(&fin);
+                    let r = self.r();
+                    self.linea(&format!(
+                        "{} = phi i64 [ {}, %{} ], [ {}, %{} ]",
+                        r, rc, cl, rf, fno
+                    ));
+                    return Ok(V::Int(r));
+                }
                 Err("llamada a un valor guardado no soportada en el backend nativo".to_string())
             }
             Expresion::AccesoMiembro { objeto, miembro } => {

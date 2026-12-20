@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (14)
+
+### AOT: llamada directa `m["f"](args)` a closure guardada en mapa
+
+- `Expresion::Invocar` sobre un `Index`: evalúa el destinatario, toma los bits
+  guardados en el mapa y llama dinámicamente; si `forja_es_closure` confirma
+  la magia, invoca `fn(env, args...)`; si no, llamada indirecta normal.
+  (Antes: `llamada a un valor guardado no soportada`.)
+- Test `llamada_directa_de_closure_en_mapa_igual_que_la_vm`; `llvm_backend`
+  **120/120**.
+
 ## [Sin publicar] - 2026-12-21 (13)
 
 ### Camino rápido ASCII en longitud/subcadena
