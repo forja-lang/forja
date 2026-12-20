@@ -542,6 +542,39 @@ fn cli_aot_con_target_del_host() {
 }
 
 #[test]
+fn cli_aot_target_host_fallback_runtime_completo() {
+    if std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let triple = match std::process::Command::new("clang")
+        .arg("-dumpmachine")
+        .output()
+    {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => return,
+    };
+    if triple.is_empty() {
+        return;
+    }
+    let dir = directorio_raiz_prueba("aot_target_full");
+    escribir(
+        &dir,
+        "p.fa",
+        "variable m = { \"a\": 20, \"b\": 22 }\n         variable arr = [1, 2, 3]\n         empujar(arr, 4)\n         escribir(a_texto(m[\"a\"] + m[\"b\"]) + \":\" + a_texto(longitud(arr)))\n",
+    );
+    let o = correr(&dir, &["aot", "--target", &triple, "p.fa", "p.exe"], None);
+    assert!(o.status.success(), "{}", salida(&o));
+    let bin = dir.join("p.exe");
+    let out = std::process::Command::new(&bin).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "42:4");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_aot_nativo_compila_y_ejecuta() {
     if std::process::Command::new("clang")
         .arg("--version")

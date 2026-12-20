@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (2)
+
+### Test de contrato del fallback por features
+
+- `cli_aot_target_host_fallback_runtime_completo`: compila con
+  `--target <host>` (forzando compilación desde fuente) un programa con mapa,
+  arreglo, `empujar` y `longitud`; verifica que el fallback detecte las
+  features opcionales y dé `42:4` igual que el runtime embebido.
+  `cli_aot` 5/5.
+
 ## [Sin publicar] - 2026-12-21
 
 ### Cierre del plan de compilación: paridad con rustc y binarios mínimos
