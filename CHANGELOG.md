@@ -5,6 +5,26 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (30)
+
+### Workspace tests: parser sin stack overflow y frontera stdlib
+
+- `parsear_declaracion`: ante una expresión inválida ya no reintenta
+  recursivamente `parsear_declaracion()` (100k `(` desbordaban la pila en
+  `parentesis_infinitos_no_crashea`); devuelve el error y `parsear()` sincroniza.
+- Puntos y coma sueltos (`este.x = y;`) se ignoran al inicio de declaración en
+  vez de reportarse como expresión inesperada (rompían std/tls, toml, etc.).
+  Test `punto_y_coma_suelto_se_ignora`; `forja-syntax` 53/53.
+- `tests/golden/302_botones_material.out`: golden vacío huérfano eliminado
+  (`golden_runner` 2/2).
+- `servidor_web._inyectar_dev` usa `funcion` (detección de privadas de
+  `frontera_nativos`); duplicados históricos `html`, `texto_plano`,
+  `pool_tomar/devolver/cerrar` agregados a `DUPLICADOS_CONOCIDOS`.
+- `regression_tests` 11/11; `stdlib` 7/7.
+- Submódulos `compiler/forja-syntax` `94c725f` y `library/std` `b39d15e`
+  pusheados. (Queda el aviso local de `playground_ejemplos`: `docs/` ignorado
+  tiene 17 ejemplos en vez de 18; en CI sin docs el test se saltea.)
+
 ## [Sin publicar] - 2026-12-21 (29)
 
 ### Fix parser: `tiempo = expr` se perdía como sentencia sin efecto
