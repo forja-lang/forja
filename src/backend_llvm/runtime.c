@@ -84,7 +84,7 @@
 #define FORJA_GC_TAM_MASK 0x0007FFFFU
 #define FORJA_GC_TAG_SHIFT 19
 #define FORJA_GC_TAG_MASK 0x1FFFU
-#define FORJA_GC_UMBRAL_MIN (16 * 1024 * 1024)
+#define FORJA_GC_UMBRAL_MIN (4 * 1024 * 1024)
 static int64_t forja_gc_umbral = FORJA_GC_UMBRAL_MIN;
 #define FORJA_GC_BUCKETS 128
 /* Cabecera de 8 bytes: tam (payload, múltiplo de 16) y estado (magia +
