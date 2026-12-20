@@ -445,17 +445,19 @@ fn cli_ffi_llama_funcion_del_sistema() {
     let directorio_raiz = directorio_raiz_prueba("ffi");
     let fuente = if cfg!(windows) {
         "importar std/ffi\n\
+         importar std/resultado\n\
          importar externa \"kernel32.dll\"\n\
-         variable f = obtener_funcion(\"kernel32.dll\", \"GetCurrentProcessId\")\n\
-         variable pid = llamar_entero(f, [])\n\
+         variable f = resultado.desenvolver(obtener_funcion(\"kernel32.dll\", \"GetCurrentProcessId\"))\n\
+         variable pid = resultado.desenvolver(llamar_entero(f, []))\n\
          escribir(pid > 0)\n"
     } else {
         let lib = libc_sistema();
         &format!(
             "importar std/ffi\n\
+             importar std/resultado\n\
              importar externa \"{lib}\"\n\
-             variable f = obtener_funcion(\"{lib}\", \"getpid\")\n\
-             variable pid = llamar_entero(f, [])\n\
+             variable f = resultado.desenvolver(obtener_funcion(\"{lib}\", \"getpid\"))\n\
+             variable pid = resultado.desenvolver(llamar_entero(f, []))\n\
              escribir(pid > 0)\n"
         )
     };

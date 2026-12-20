@@ -346,6 +346,12 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_mapa_valores", "ptr (ptr)"),
     ("forja_mapa_pares", "ptr (ptr)"),
     ("forja_registrar_texto", "void (ptr)"),
+    ("_ffi_cargar_libreria", "i64 (ptr)"),
+    ("_ffi_liberar", "i64 (ptr)"),
+    ("_ffi_esta_cargada", "i64 (ptr)"),
+    ("_ffi_obtener_funcion", "i64 (ptr, ptr)"),
+    ("_ffi_llamar_entero", "i64 (i64, ptr)"),
+    ("_ffi_llamar_texto", "ptr (i64, ptr)"),
     ("forja_gc_fondo", "void (ptr)"),
     ("forja_gc_global", "void (ptr)"),
     ("forja_imprimir_dinamico", "void (ptr)"),
@@ -1527,8 +1533,13 @@ impl Lowering {
                 | Declaracion::Rasgo { .. }
                 | Declaracion::Implementacion { .. }
                 | Declaracion::Importar(_)
-                | Declaracion::ImportarExterna(_)
                 | Declaracion::Enum { .. } => {}
+                Declaracion::ImportarExterna(ruta) => {
+                    // En AOT el `importar externa` se carga en runtime al
+                    // iniciar (la VM lo hace al compilar): std/ffi lo encuentra.
+                    let lit = self.texto_constante(ruta);
+                    self.linea(&format!("call i64 @_ffi_cargar_libreria(ptr {})", lit));
+                }
                 Declaracion::Variable { nombre, .. } => {
                     if ultima_declaracion.get(nombre.as_str()).copied() != Some(idx) {
                         continue; // redeclarada más adelante

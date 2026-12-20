@@ -40,6 +40,9 @@
 #include <math.h>
 #include <sys/stat.h>
 #include <setjmp.h>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 #ifdef _WIN32
 /* `winsock2.h` va antes de `<windows.h>`: si entra después, `windows.h` ya
@@ -835,6 +838,125 @@ void *forja_arreglo_concat(void *pa, void *pb) {
 void *forja_arreglo_validar(int64_t casilla) {
     void *p = (void *)(intptr_t)casilla;
     return forja_tag_de(p) == FORJA_T_ARREGLO ? p : NULL;
+}
+
+/* ── FFI en runtime (AOT): std/ffi sobre cdylib/C ABI ─────────────────── */
+typedef struct {
+    char *ruta;
+    void *manejar;
+} ForjaFfiLib;
+static ForjaFfiLib *forja_ffi_libs = NULL;
+static size_t forja_ffi_n = 0, forja_ffi_cap = 0;
+
+static void *forja_ffi_buscar(const char *ruta) {
+    if (!ruta) return NULL;
+    for (size_t i = 0; i < forja_ffi_n; i++) {
+        if (strcmp(forja_ffi_libs[i].ruta, ruta) == 0) return forja_ffi_libs[i].manejar;
+    }
+    return NULL;
+}
+
+static void *forja_ffi_abrir(const char *ruta) {
+#ifdef _WIN32
+    return (void *)LoadLibraryA(ruta);
+#else
+    return dlopen(ruta, RTLD_LAZY | RTLD_LOCAL);
+#endif
+}
+
+static void *forja_ffi_simbolo(void *manejar, const char *nombre) {
+#ifdef _WIN32
+    return (void *)GetProcAddress((HMODULE)manejar, nombre);
+#else
+    return dlsym(manejar, nombre);
+#endif
+}
+
+static void forja_ffi_cerrar(void *manejar) {
+#ifdef _WIN32
+    FreeLibrary((HMODULE)manejar);
+#else
+    dlclose(manejar);
+#endif
+}
+
+int64_t _ffi_cargar_libreria(const char *ruta) {
+    if (!ruta || !*ruta) return 0;
+    if (forja_ffi_buscar(ruta)) return 1;
+    void *h = forja_ffi_abrir(ruta);
+    if (!h) return 0;
+    if (forja_ffi_n == forja_ffi_cap) {
+        size_t cap = forja_ffi_cap ? forja_ffi_cap * 2 : 16;
+        ForjaFfiLib *nl = (ForjaFfiLib *)realloc(forja_ffi_libs, cap * sizeof(ForjaFfiLib));
+        if (!nl) {
+            forja_ffi_cerrar(h);
+            return 0;
+        }
+        forja_ffi_libs = nl;
+        forja_ffi_cap = cap;
+    }
+    forja_ffi_libs[forja_ffi_n].ruta = (char *)malloc(strlen(ruta) + 1);
+    if (!forja_ffi_libs[forja_ffi_n].ruta) {
+        forja_ffi_cerrar(h);
+        return 0;
+    }
+    strcpy(forja_ffi_libs[forja_ffi_n].ruta, ruta);
+    forja_ffi_libs[forja_ffi_n].manejar = h;
+    forja_ffi_n++;
+    return 1;
+}
+
+int64_t _ffi_liberar(const char *ruta) {
+    if (!ruta) return 0;
+    for (size_t i = 0; i < forja_ffi_n; i++) {
+        if (strcmp(forja_ffi_libs[i].ruta, ruta) == 0) {
+            forja_ffi_cerrar(forja_ffi_libs[i].manejar);
+            free(forja_ffi_libs[i].ruta);
+            forja_ffi_libs[i] = forja_ffi_libs[forja_ffi_n - 1];
+            forja_ffi_n--;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int64_t _ffi_esta_cargada(const char *ruta) {
+    return forja_ffi_buscar(ruta) ? 1 : 0;
+}
+
+int64_t _ffi_obtener_funcion(const char *ruta, const char *nombre) {
+    void *h = forja_ffi_buscar(ruta);
+    if (!h || !nombre) return -1;
+    void *f = forja_ffi_simbolo(h, nombre);
+    return f ? (int64_t)(intptr_t)f : -1;
+}
+
+int64_t _ffi_llamar_entero(int64_t fn, void *pargs) {
+    ForjaArreglo *a = (ForjaArreglo *)pargs;
+    if (!fn || !a || a->len < 0 || a->len > 5 || !a->datos) return 0;
+    void *f = (void *)(intptr_t)fn;
+    int64_t *v = a->datos;
+    switch (a->len) {
+        case 0: return ((int64_t (*)(void))f)();
+        case 1: return ((int64_t (*)(int64_t))f)(v[0]);
+        case 2: return ((int64_t (*)(int64_t, int64_t))f)(v[0], v[1]);
+        case 3: return ((int64_t (*)(int64_t, int64_t, int64_t))f)(v[0], v[1], v[2]);
+        case 4: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t))f)(v[0], v[1], v[2], v[3]);
+        default: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t))f)(v[0], v[1], v[2], v[3], v[4]);
+    }
+}
+
+char *_ffi_llamar_texto(int64_t fn, void *pargs) {
+    ForjaArreglo *a = (ForjaArreglo *)pargs;
+    if (!fn || !a || a->len < 0 || a->len > 2 || !a->datos) return forja_dup("");
+    void *f = (void *)(intptr_t)fn;
+    const char *x0 = a->len >= 1 ? (const char *)(intptr_t)a->datos[0] : "";
+    const char *x1 = a->len >= 2 ? (const char *)(intptr_t)a->datos[1] : "";
+    const char *r;
+    if (a->len == 0) r = ((const char *(*)(void))f)();
+    else if (a->len == 1) r = ((const char *(*)(const char *))f)(x0);
+    else r = ((const char *(*)(const char *, const char *))f)(x0, x1);
+    return forja_dup(r ? r : "");
 }
 
 /* `repetir_arreglo(valor, n)`: n copias de `valor` en un solo recorrido. */

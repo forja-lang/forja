@@ -2487,6 +2487,18 @@ impl Lowering {
     }
 
     /// Evalúa el argumento `i` de un builtin, con mensaje de error claro.
+    /// Evalúa el argumento `i` y lo convierte al tipo pedido.
+    fn argumento_como(
+        &mut self,
+        nombre: &str,
+        args: &[Expresion],
+        i: usize,
+        t: T,
+    ) -> Result<String, String> {
+        let v = self.arg(nombre, args, i)?;
+        Ok(self.como(&v, t))
+    }
+
     fn arg(&mut self, nombre: &str, args: &[Expresion], i: usize) -> Result<V, String> {
         match args.get(i) {
             Some(e) => self.expr(e),
@@ -2510,6 +2522,55 @@ impl Lowering {
                 let a = self.como(&n, T::Int);
                 let r = self.r();
                 self.linea(&format!("{} = call ptr @forja_a_caracter(i64 {})", r, a));
+                V::Texto(r)
+            }
+            // FFI dinámica (`std/ffi`): mismas primitivas que la VM.
+            "_ffi_cargar_libreria" => {
+                let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
+                let r = self.r();
+                self.linea(&format!("{} = call i64 @_ffi_cargar_libreria(ptr {})", r, ruta));
+                V::Bool(r)
+            }
+            "_ffi_liberar" => {
+                let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
+                let r = self.r();
+                self.linea(&format!("{} = call i64 @_ffi_liberar(ptr {})", r, ruta));
+                V::Bool(r)
+            }
+            "_ffi_esta_cargada" => {
+                let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
+                let r = self.r();
+                self.linea(&format!("{} = call i64 @_ffi_esta_cargada(ptr {})", r, ruta));
+                V::Bool(r)
+            }
+            "_ffi_obtener_funcion" => {
+                let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
+                let nombre_fn = self.argumento_como(nombre, args, 1, T::Texto)?;
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @_ffi_obtener_funcion(ptr {}, ptr {})",
+                    r, ruta, nombre_fn
+                ));
+                V::Int(r)
+            }
+            "_ffi_llamar_entero" => {
+                let f = self.argumento_como(nombre, args, 0, T::Int)?;
+                let a = self.argumento_como(nombre, args, 1, T::Arreglo)?;
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @_ffi_llamar_entero(i64 {}, ptr {})",
+                    r, f, a
+                ));
+                V::Int(r)
+            }
+            "_ffi_llamar_texto" => {
+                let f = self.argumento_como(nombre, args, 0, T::Int)?;
+                let a = self.argumento_como(nombre, args, 1, T::Arreglo)?;
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @_ffi_llamar_texto(i64 {}, ptr {})",
+                    r, f, a
+                ));
                 V::Texto(r)
             }
             // `obtener(nombre)`: la forma de un argumento del builtin es la

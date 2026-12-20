@@ -156,6 +156,12 @@ jobs:
       # Registro/login con contraseñas hasheadas, rate limit y logout.
       - name: Auth de punta a punta
         run: bash scripts/probar-auth.sh
+      # Interop real con Rust: cdylib ABI C cargada con importar externa y
+      # std/ffi; VM y AOT deben coincidir.
+      - name: Interop Rust (cdylib)
+        env:
+          FORJA: target/debug/forja
+        run: bash scripts/probar-interop-rust.sh
       # La demo completa: migraciones + SQLite + sesión + CSRF + plantillas + CSS.
       - name: Demo web de punta a punta
         run: bash scripts/probar-demo-web.sh

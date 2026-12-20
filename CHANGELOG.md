@@ -5,6 +5,22 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20
+
+### Interop Rust por cdylib en AOT y VM (`std/ffi`)
+
+- `runtime.c`: primitivas FFI dinámicas `_ffi_cargar_libreria`, `_ffi_liberar`,
+  `_ffi_esta_cargada`, `_ffi_obtener_funcion`, `_ffi_llamar_entero` (hasta 5
+  args) y `_ffi_llamar_texto` (hasta 2 args) con `dlopen`/`LoadLibraryA`.
+- `lowering`: builtins `_ffi_*` y carga automática en `@forja_init` de cada
+  `importar externa` (como la VM).
+- `library/std/ffi`: `obtener_funcion`/`llamar_entero`/`llamar_texto` ahora
+  devuelven `Resultado` real (Error si el símbolo no existe o el puntero es
+  inválido), igual en VM y AOT.
+- `scripts/probar-interop-rust.sh` (+ CI): compila una cdylib Rust
+  (`sumar`/`multiplicar`/`saludar`), la consume desde Forja y exige salida
+  idéntica VM/AOT.
+
 ## [Sin publicar] - 2026-12-19
 
 ### Perfil de producto reproducible (compilación, JSON, UI, HTTP)
