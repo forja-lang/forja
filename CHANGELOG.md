@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (10)
+
+### Menos overhead de arranque de clang en compilación caliente
+
+- La elección de compilador (`clang`/`cc`/`gcc`) ya no lanza
+  `clang --version` en cada `forja aot`: busca en `PATH` (override `FORJA_CC`).
+- `forja aot` caliente de consola: **~0.37 → ~0.31 s** (rustc ~0.25 s); frío
+  sigue ~2.6–2.8 s (compilación única del runtime). El `main.ll` aislado (~0.09 s)
+  es sobre todo arranque de clang, no optimización del IR.
+
 ## [Sin publicar] - 2026-12-20 (9)
 
 ### Compilación AOT mucho más rápida: runtime sin UI + objeto cacheado

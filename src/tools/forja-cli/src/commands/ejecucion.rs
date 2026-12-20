@@ -36,27 +36,32 @@ pub(crate) fn compilar_llvm_a_objetivo(
     } else {
         &["-O3", "-flto", "-Wno-override-module"]
     };
-    let (compilador, banderas) = if std::process::Command::new("clang")
-        .arg("--version")
-        .output()
-        .is_ok()
-    {
-        ("clang", banderas_opt.to_vec())
-    } else if std::process::Command::new("cc")
-        .arg("--version")
-        .output()
-        .is_ok()
-    {
-        ("cc", banderas_opt.to_vec())
-    } else if std::process::Command::new("gcc")
-        .arg("--version")
-        .output()
-        .is_ok()
-    {
-        ("gcc", banderas_opt.to_vec())
+    // Elegir compilador sin lanzar `clang --version` en cada compilación
+    // (~60 ms de proceso): buscar en PATH, con override FORJA_CC.
+    fn en_path(nombre: &str) -> bool {
+        let Some(paths) = std::env::var_os("PATH") else {
+            return false;
+        };
+        std::env::split_paths(&paths).any(|dir| {
+            let p = dir.join(nombre);
+            p.is_file() || dir.join(format!("{nombre}.exe")).is_file()
+        })
+    }
+    let override_cc = std::env::var("FORJA_CC").ok().filter(|s| !s.trim().is_empty());
+    let compilador_own;
+    let compilador: &str = if let Some(c) = override_cc.as_deref() {
+        compilador_own = c.to_string();
+        &compilador_own
+    } else if en_path("clang") {
+        "clang"
+    } else if en_path("cc") {
+        "cc"
+    } else if en_path("gcc") {
+        "gcc"
     } else {
         return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
+    let banderas = banderas_opt.to_vec();
     // Runtime de soporte. Sólo incluye UI/stb cuando el programa usa la UI
     // (la mayoría de los de consola no). Se compila una vez a un objeto y se
     // cachea por (código del runtime, target, banderas, compilador): el primer
