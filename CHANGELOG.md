@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (6)
+
+### Concurrencia por mucho (0.55×) y 10/10 de competencias
+
+- `si` en IR lleva `!prof` con pesos de rama (1:2000): evita que LLVM
+  if-convierta un `si` simple a `cmov` y alargue la cadena de dependencias de
+  bucles con una condición raramente cierta (p. ej. `tarea_pesada`).
+  - `concurrencia`: 11 → **7 ms** vs 12.7 ms Rust (**0.55×**, antes 1.09×).
+  - `overflowpanic`: 23 → **14 ms** (**0.38×**).
+- Baseline regenerada: **Forja gana los 10 de 10** casos (todos ≤ 0.95×).
+- `llvm_backend` 119/119; `llvm_runtime` 11/11.
+
 ## [Sin publicar] - 2026-12-20 (5)
 
 ### Parseo vuela (0.89×) y crecimiento de arreglos acotado

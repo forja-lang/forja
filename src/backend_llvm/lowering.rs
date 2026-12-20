@@ -1687,6 +1687,11 @@ impl Lowering {
         // (antes el nativo lo invocaba solo y un ejemplo imprimía de más).
         let _ = writeln!(salida, "  ret i32 0");
         let _ = writeln!(salida, "}}");
+        // Metadato de pesos de rama para los `si` (ver sentencias.rs).
+        let _ = writeln!(
+            salida,
+            "!998877 = !{{!\"branch_weights\", i32 1, i32 2000}}"
+        );
         Ok(salida)
     }
 

@@ -426,7 +426,14 @@ impl Lowering {
                 let vb = self.bloque("si.verdadero");
                 let fb = self.bloque("si.falso");
                 let fin = self.bloque("si.fin");
-                self.linea(&format!("br i1 {}, label %{}, label %{}", c, vb, fb));
+                // Peso de rama sesgado a falso: evita que LLVM convierta un
+                // `si` simple en `cmov` alargando la cadena de dependencias de
+                // bucles con una condición raramente cierta (p. ej. la carga de
+                // `concurrencia`); una rama predecible rompe esa dependencia.
+                self.linea(&format!(
+                    "br i1 {}, label %{}, label %{}, !prof !998877",
+                    c, vb, fb
+                ));
                 self.etiqueta(&vb);
                 for s in bloque_verdadero {
                     self.sentencia(s)?;
