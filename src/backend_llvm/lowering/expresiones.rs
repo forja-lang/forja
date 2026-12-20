@@ -4183,6 +4183,11 @@ impl Lowering {
     /// Valor de una casilla i64 leída de `arr`: `Decimal` bit-casteado, `Texto`
     /// como puntero, o entero.
     fn casilla_a_valor(&mut self, v: &str, arr: &Expresion) -> V {
+        if self.arreglo_de_funcion(arr) {
+            let p = self.r();
+            self.linea(&format!("{} = inttoptr i64 {} to ptr", p, v));
+            return V::Funcion(p);
+        }
         if self.arreglo_de_arreglo(arr) {
             let p = self.r();
             self.linea(&format!(
@@ -4202,6 +4207,24 @@ impl Lowering {
             return V::Texto(p);
         }
         V::Int(v.to_string())
+    }
+
+    /// ¿El arreglo guarda punteros a función (`[sumador, multiplicador]`)?
+    pub(super) fn arreglo_de_funcion(&self, e: &Expresion) -> bool {
+        match e {
+            Expresion::Arreglo(items) => {
+                !items.is_empty()
+                    && items.iter().all(|i| match i {
+                        Expresion::Identificador { nombre, .. } => {
+                            self.firmas.contains_key(nombre) || self.externas.contains_key(nombre)
+                        }
+                        _ => false,
+                    })
+            }
+            otro => clave_arreglo(otro)
+                .and_then(|k| self.arreglos_funcion.get(&k).copied())
+                .unwrap_or(false),
+        }
     }
 
     /// ¿El arreglo guarda `Decimal` (double bit-casteado en la casilla i64)?

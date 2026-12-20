@@ -561,8 +561,19 @@ char *forja_concat(const char *a, const char *b) {
 }
 
 char *forja_a_texto(int64_t v) {
-    char *r = forja_texto_alloc(32);
-    snprintf(r, 32, "%lld", (long long)v);
+    /* itoa propio: snprintf era ~1/3 del tiempo de `parseo` (4M llamadas). */
+    char buf[24];
+    char *p = buf + sizeof buf;
+    uint64_t u = v < 0 ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
+    do {
+        *--p = (char)('0' + (int)(u % 10));
+        u /= 10;
+    } while (u);
+    if (v < 0) *--p = '-';
+    size_t n = (size_t)(buf + sizeof buf - p);
+    char *r = forja_texto_alloc((int64_t)n + 1);
+    memcpy(r, p, n);
+    r[n] = '\0';
     return r;
 }
 
@@ -1296,12 +1307,16 @@ void forja_empujar_tag(void *pv, int64_t v, int64_t tag) {
  * siempre es String). Las claves de texto se guardan por puntero (el texto vive
  * en el heap del programa, que no se libera). */
 typedef struct {
-    int64_t clave;
-    const char *clave_texto;
+    /* Unión: clave entera o puntero a clave de texto (según `usado`).
+     * 24 B por casilla (antes 40 B). */
+    union {
+        int64_t clave;
+        const char *clave_texto;
+    };
     int64_t valor;
-    int64_t usado;
+    uint8_t usado; /* 0 = vacía, 1 = clave i64, 2 = clave texto */
     /* Qué es `valor` (ver `FORJA_VALOR_*`). */
-    int64_t valor_tag;
+    uint8_t valor_tag;
 } ForjaPar;
 
 typedef struct {
@@ -1349,8 +1364,8 @@ static ForjaPar *forja_mapa_slot(ForjaMapa *m, int64_t hash, int64_t clave, cons
     for (;;) {
         ForjaPar *p = &m->tabla[i];
         if (!p->usado) return p;
-        if (clave >= 0 && p->clave_texto == NULL && p->clave == clave) return p;
-        if (texto && p->clave_texto && strcmp(p->clave_texto, texto) == 0) return p;
+        if (clave >= 0 && p->usado == 1 && p->clave == clave) return p;
+        if (texto && p->usado == 2 && strcmp(p->clave_texto, texto) == 0) return p;
         i = (i + 1) & (m->cap - 1);
     }
 }
@@ -1367,9 +1382,10 @@ static void forja_mapa_crecer(ForjaMapa *m) {
     m->len = 0;
     for (int64_t i = 0; i < vieja_cap; i++) {
         if (!vieja[i].usado) continue;
-        ForjaPar *d = forja_mapa_slot(m, vieja[i].clave_texto ? forja_hash_texto(vieja[i].clave_texto)
-                                                            : forja_hash_i64(vieja[i].clave),
-                                      vieja[i].clave_texto ? -1 : vieja[i].clave, vieja[i].clave_texto);
+        const char *kt = vieja[i].usado == 2 ? vieja[i].clave_texto : NULL;
+        ForjaPar *d = forja_mapa_slot(m, kt ? forja_hash_texto(kt)
+                                           : forja_hash_i64(vieja[i].clave),
+                                      kt ? -1 : vieja[i].clave, kt);
         *d = vieja[i];
         m->len++;
     }
@@ -1384,7 +1400,6 @@ void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t tag) {
     if (!p->usado) {
         p->usado = 1;
         p->clave = clave;
-        p->clave_texto = NULL;
         m->len++;
     }
     p->valor = valor;
@@ -1404,8 +1419,7 @@ void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t 
     if ((m->len + 1) * 4 > m->cap * 3) forja_mapa_crecer(m);
     ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
     if (!p->usado) {
-        p->usado = 1;
-        p->clave = -1;
+        p->usado = 2;
         p->clave_texto = clave;
         m->len++;
     }
@@ -1510,7 +1524,7 @@ static void forja_gc_procesar(void) {
             if (m->tabla) {
                 for (int64_t i = 0; i < m->cap; i++) {
                     if (!m->tabla[i].usado) continue;
-                    if (m->tabla[i].clave_texto) {
+                    if (m->tabla[i].usado == 2) {
                         forja_gc_empujar((void *)m->tabla[i].clave_texto);
                     }
                     forja_gc_empujar((void *)(intptr_t)m->tabla[i].valor);
@@ -3118,7 +3132,7 @@ char *forja_http_crear_solicitud_raw(const char *metodo, const char *ruta,
  * (`mostrar_valor`): clave entre comillas y el valor por su tag. */
 /* Clave de un par como texto (las claves de la VM son `String`). */
 static const char *forja_clave_de(const ForjaPar *p, char *buf, size_t n) {
-    if (p->clave_texto) return p->clave_texto;
+    if (p->usado == 2) return p->clave_texto;
     snprintf(buf, n, "%lld", (long long)p->clave);
     return buf;
 }
@@ -3158,7 +3172,7 @@ void forja_imprimir_mapa(void *pm) {
             ForjaPar *p = orden[i];
             if (impresos++) fputc(',', stdout);
             fputc('"', stdout);
-            if (p->clave_texto) {
+            if (p->usado == 2) {
                 fputs(p->clave_texto, stdout);
             } else {
                 printf("%lld", (long long)p->clave);
@@ -3184,7 +3198,7 @@ char *forja_mapa_a_texto(void *pm) {
         ForjaPar *p = orden[i];
         valores[usados] = forja_valor_a_texto(p->valor, p->valor_tag);
         n += (int64_t)strlen(valores[usados]) + 4; /* "clave":valor y una coma */
-        n += p->clave_texto ? (int64_t)strlen(p->clave_texto) : 24;
+        n += p->usado == 2 ? (int64_t)strlen(p->clave_texto) : 24;
         usados++;
     }
     char *r = forja_texto_alloc(n);
@@ -3195,7 +3209,7 @@ char *forja_mapa_a_texto(void *pm) {
         ForjaPar *par = orden[i];
         if (usados) *p++ = ',';
         *p++ = '"';
-        if (par->clave_texto) {
+        if (par->usado == 2) {
             size_t l = strlen(par->clave_texto);
             memcpy(p, par->clave_texto, l);
             p += l;
@@ -4114,7 +4128,7 @@ static int64_t mapa_indices(ForjaMapa *m, int64_t **out) {
     for (int64_t i = 0; i < n; i++) {
         for (int64_t j = i + 1; j < n; j++) {
             ForjaPar *a = &m->tabla[idx[i]], *b = &m->tabla[idx[j]];
-            int texto_a = a->clave_texto != NULL, texto_b = b->clave_texto != NULL;
+            int texto_a = a->usado == 2, texto_b = b->usado == 2;
             int intercambiar = 0;
             if (!texto_a && texto_b) {
                 intercambiar = 1;
@@ -4142,7 +4156,7 @@ void *forja_mapa_claves(void *pm) {
     ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(n, 1);
     for (int64_t i = 0; i < n; i++) {
         ForjaPar *p = &m->tabla[idx[i]];
-        if (p->clave_texto) {
+        if (p->usado == 2) {
             r->datos[i] = (int64_t)(intptr_t)forja_dup(p->clave_texto);
         } else {
             char *t = forja_a_texto(p->clave);
@@ -4173,7 +4187,7 @@ void *forja_mapa_pares(void *pm) {
     for (int64_t i = 0; i < n; i++) {
         ForjaPar *p = &m->tabla[idx[i]];
         ForjaArreglo *fila = (ForjaArreglo *)forja_arreglo_nuevo(2, 0);
-        if (p->clave_texto) {
+        if (p->usado == 2) {
             fila->datos[0] = (int64_t)(intptr_t)forja_dup(p->clave_texto);
         } else {
             fila->datos[0] = p->clave;
@@ -6298,7 +6312,7 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
             for (int64_t i = 0; i < orden_n; i++) {
                 ForjaPar *par = orden[i];
                 if (escritos++) forja_buf_agregar(b, ",", 1);
-                if (par->clave_texto) {
+                if (par->usado == 2) {
                     forja_buf_json_texto(b, par->clave_texto);
                 } else {
                     char clave[32];
@@ -7458,7 +7472,7 @@ static void forja_toml_escribir_tabla(ForjaMapa *m, const char *prefijo, ForjaTe
         ForjaPar *p = &m->tabla[i];
         if (!p->usado) continue;
         char clave[32];
-        const char *nombre = p->clave_texto;
+        const char *nombre = p->usado == 2 ? p->clave_texto : NULL;
         if (!nombre) {
             snprintf(clave, sizeof clave, "%lld", (long long)p->clave);
             nombre = clave;
@@ -7755,7 +7769,7 @@ static void forja_xhb_escribir_atributos(ForjaTextoBuf *b, ForjaMapa *m, const c
     /* Los pares que no están en el orden de la sección van al final. */
     for (int64_t i = 0; i < m->cap; i++) {
         ForjaPar *p = &m->tabla[i];
-        if (!p->usado || !p->clave_texto) continue;
+        if (p->usado != 2) continue;
         int64_t en_orden = 0;
         for (int64_t k = 0; orden[k]; k++)
             if (strcmp(orden[k], p->clave_texto) == 0) en_orden = 1;

@@ -100,7 +100,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
                 } else {
                     orden.arg(p);
                 }
-            } else {
+            } else if ruta.contains('/') || ruta.contains('\\') {
                 orden.arg(ruta);
             }
         } else if p.exists()

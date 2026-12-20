@@ -5,6 +5,23 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (3)
+
+### Rendimiento AOT: itoa, mapas compactos y arreglos de funciones
+
+- `forja_a_texto` con itoa propio (sin `snprintf`): `parseo` 822→623 ms
+  (RSS 24.4→25.2 MiB), ahora **0.92× Rust** en la última medición.
+- `ForjaPar` de 24 B (unión clave entera/texto + `usado` 1/2): `hash` RSS pico
+  **246.6 → 150.8 MiB** (−39%) y tiempo 433→404 ms (**1.15× Rust**).
+- El lowering reconoce arreglos de funciones (`[sumador, multiplicador]`) y los
+  tipa `Funcion` al indexarlos: `dispatch` 25→18 ms (**0.97× Rust**), sin el
+  chequeo dinámico de closure en cada llamada.
+- `forja aot` ya no pasa nombres de DLL del sistema (`msvcrt.dll`) al linker si
+  no existen como archivo; solo enlaza paths/import libs reales.
+- `llvm_backend` 118/118 (nuevos tests de `a_texto` y arreglo de funciones);
+  `llvm_runtime` 11/11; baseline de competencias regenerada (Forja gana/empata
+  8 de 10 casos).
+
 ## [Sin publicar] - 2026-12-20 (2)
 
 ### Paquetes con lockfile/caché, `aot --target`, X11 real y cierre de lista

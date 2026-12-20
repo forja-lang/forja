@@ -241,6 +241,7 @@ pub struct Lowering {
     /// Variables/campos cuyo arreglo guarda `Decimal` (double bit-casteado en la
     /// casilla i64, como el texto guarda un puntero).
     arreglos_dec: HashMap<String, bool>,
+    arreglos_funcion: HashMap<String, bool>,
     /// Variables/campos cuyo **tipo es una suposición** de la inferencia (el
     /// elemento de un arreglo guardado en un campo, `este.matriz[i]`, o algo que
     /// salió de ahí). Sobre esos valores las operaciones preguntan el tipo al
@@ -661,6 +662,7 @@ impl Lowering {
             evidencia_texto: std::collections::HashSet::new(),
             arreglos_texto: HashMap::new(),
             arreglos_dec: HashMap::new(),
+            arreglos_funcion: HashMap::new(),
             inciertos: std::collections::HashSet::new(),
             arreglos_arreglo: HashMap::new(),
             metodos_param: std::collections::HashSet::new(),
@@ -1579,6 +1581,9 @@ impl Lowering {
                             if self.arreglo_de_dec(v) {
                                 self.arreglos_dec.insert(nombre.clone(), true);
                             }
+                            if self.arreglo_de_funcion(v) {
+                                self.arreglos_funcion.insert(nombre.clone(), true);
+                            }
                         }
                     }
                 }
@@ -2294,6 +2299,7 @@ impl Lowering {
                 .map(|v| v.t.clone())
                 .unwrap_or(T::Int),
             // `partes[0]` de un arreglo de textos es Texto (puntero), no Entero.
+            Expresion::Index { objeto, .. } if self.arreglo_de_funcion(objeto) => T::Funcion,
             Expresion::Index { objeto, .. } if self.arreglo_de_texto(objeto) => T::Texto,
             Expresion::Index { objeto, .. } if self.tipo_estatico(objeto) == T::Texto => T::Texto,
             Expresion::LiteralExacto(..) => T::Exacto,

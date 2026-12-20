@@ -292,6 +292,9 @@ impl Lowering {
                     if self.arreglo_de_dec(e) {
                         self.arreglos_dec.insert(nombre.clone(), true);
                     }
+                    if self.arreglo_de_funcion(e) {
+                        self.arreglos_funcion.insert(nombre.clone(), true);
+                    }
                 }
                 // `variable op = sumar`: la firma de la función viaja con la
                 // variable para que la llamada indirecta `op(1, 2)` no adivine.

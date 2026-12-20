@@ -3002,3 +3002,35 @@ mientras (k < 10) {
 "#;
     assert_igual_que_la_vm(fuente);
 }
+
+/// `a_texto` con enteros negativos y grandes (itoa propio en el runtime).
+#[test]
+fn a_texto_enteros_positivos_y_negativos_como_la_vm() {
+    let fuente = r#"
+escribir(a_texto(0))
+escribir(a_texto(7))
+escribir(a_texto(-123456789))
+escribir(a_texto(140737488355327))
+escribir(a_texto(-140737488355328))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
+/// Arreglo de funciones (`[f, g]`) indexado y llamado como en `dispatch`.
+#[test]
+fn arreglo_de_funciones_se_llama_sin_chequeo_de_closure() {
+    let fuente = r#"
+funcion sumar5(x) { retornar x + 5 }
+funcion doblar(x) { retornar x * 2 }
+variable ops = [sumar5, doblar]
+variable acc = 0
+variable i = 0
+mientras (i < 100) {
+    variable op = ops[i - (i / 2) * 2]
+    acc = acc + op(i)
+    i = i + 1
+}
+escribir(acc)
+"#;
+    assert_igual_que_la_vm(fuente);
+}
