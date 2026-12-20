@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (29)
+
+### Fix parser: `tiempo = expr` se perdía como sentencia sin efecto
+
+- `tiempo` es soft keyword; en posición de sentencia `tiempo = ui.campo_texto(...)`
+  caía al default como expresión primaria y dejaba `= ...` fuera (el árbol
+  tenía `Identificador "tiempo"` suelto). Ahora `TokenTipo::Tiempo` pasa por
+  `parsear_post_identificador` como `tipo`/`resultado`.
+- Test `test_tiempo_como_variable_en_asignacion`; `forja-syntax` 52/52;
+  `ejemplos_sin_expresiones_inutiles` verde (212_alarma.fa incluido).
+- Submódulo `compiler/forja-syntax` actualizado y pusheado.
+
 ## [Sin publicar] - 2026-12-21 (28)
 
 ### `probar-web-build.sh` compila también `forja-rt`
