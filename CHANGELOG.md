@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (25)
+
+### Fix: `/metricas` del servidor web usaba `compartido.mapa_claves`
+
+- `std/compartido` renombró `mapa_claves` → `mapa_listar_claves` pero
+  `std/servidor_web` seguía llamando al nombre viejo; `/metricas` devolvía
+  `{}`. Ahora usa `compartido.mapa_listar_claves` y cuenta los códigos
+  (`{"405":2,"416":1,"404":1,"200":21,...}`).
+- `scripts/probar-http.sh` vuelve a pasar de punta a punta; `probar-stdlib`
+  35/35 módulos; `servidor_web` 99 pruebas.
+- Submódulo `library/std` `857ac27` (pusheado).
+
 ## [Sin publicar] - 2026-12-21 (24)
 
 ### Clippy bloqueante de CI limpio (`-D warnings`)
