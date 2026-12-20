@@ -72,8 +72,37 @@ pub(crate) fn compilar_llvm_a_objetivo(
     let usa_ui = ir
         .lines()
         .any(|l| !l.trim_start().starts_with("declare") && l.contains("@forja_ui_"));
+    let opcionales = [
+        "@_ffi_",
+        "@forja_socket_",
+        "@_socket_",
+        "@forja_tls_",
+        "@_tls_",
+        "@forja_http_",
+        "@_http_",
+        "@forja_exacto_",
+        "@forja_atomico_",
+        "@forja_perfilado_",
+        "@forja_json_",
+        "@_json_",
+        "@forja_csv_",
+        "@_csv_",
+        "@forja_ws_",
+        "@forja_proceso_",
+        "@forja_compartido_",
+        "@forja_toml_",
+        "@forja_xhb_",
+        "@forja_h2_",
+        "@_hpack_",
+    ];
+    let usa_opcional = ir.lines().any(|l| {
+        !l.trim_start().starts_with("declare") && opcionales.iter().any(|s| l.contains(s))
+    });
+    let usa_min = !usa_ui && !usa_opcional;
     let runtime_src: &str = if usa_ui {
         forja::backend_llvm::RUNTIME_C
+    } else if usa_min {
+        forja::backend_llvm::RUNTIME_BASE_C
     } else {
         forja::backend_llvm::RUNTIME_CORE_C
     };
@@ -85,6 +114,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
     banderas.join(" ").hash(&mut h);
     std::env::consts::OS.hash(&mut h);
     std::env::consts::ARCH.hash(&mut h);
+    usa_min.hash(&mut h);
     let rt_cache_dir = std::env::var_os("FORJA_RUNTIME_CACHE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("forja-runtime-cache"));
@@ -121,12 +151,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
         if let Some(t) = objetivo {
             compilar_rt.arg(format!("--target={t}"));
         }
-        compilar_rt
-            .args(banderas.iter().copied())
-            .arg("-c")
-            .arg(&rt)
-            .arg("-o")
-            .arg(&tmp_obj);
+        compilar_rt.args(banderas.iter().copied());
+        if usa_min {
+            compilar_rt.arg("-DFORJA_RT_MIN");
+        }
+        compilar_rt.arg("-c").arg(&rt).arg("-o").arg(&tmp_obj);
         let out_rt = compilar_rt
             .output()
             .map_err(|e| format!("{compilador} no disponible: {e}"))?;

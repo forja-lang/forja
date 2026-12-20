@@ -1199,6 +1199,11 @@ pub fn compilar_a_llvm_texto(declaraciones: &[crate::ast::Declaracion]) -> Resul
     backend.compilar(declaraciones)
 }
 
+/// Núcleo base del runtime (sin h2 ni subsistemas opcionales): con
+/// `-DFORJA_RT_MIN` se excluyen FFI, red/TLS/HTTP, Exacto, JSON/CSV, WebSocket,
+/// procesos, compartido, TOHM/XHB y atómicos/perfilado.
+pub const RUNTIME_BASE_C: &str = include_str!("backend_llvm/runtime.c");
+
 /// Runtime C mínimo (sin UI ni stb_image/stb_truetype): la mayoría de los
 /// programas de consola no necesitan la UI y así se compila ~2× más rápido.
 pub const RUNTIME_CORE_C: &str = concat!(

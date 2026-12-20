@@ -5,6 +5,23 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (12)
+
+### Runtime por features (`FORJA_RT_MIN`) y objetos completos embebidos
+
+- `runtime.c`: bloques opcionales detrás de `#ifndef FORJA_RT_MIN` (FFI,
+  sockets/TLS/HTTP, Exacto, atómicos/perfilado, JSON/CSV, WebSocket, procesos,
+  compartido, TOML/XHB). `forja_error` quedó en la base.
+- `RUNTIME_BASE_C` + detección de llamadas en el IR: `forja aot` sin runtime
+  embebido (cross-target/fallback) compila sólo `runtime.c` con
+  `-DFORJA_RT_MIN` si el programa no usa nada opcional; la caché incluye modo.
+- `build.rs`: objetos embebidos renombrados a `runtime_core.o` / `runtime_full.o`
+  (siempre completos, sin `FORJA_RT_MIN`, para conservar el inlining LTO).
+- Medición: fallback frío consola **2.06 s** (antes 2.6–2.8 s); embebido sin
+  cambios (~0.31 s). `cli_aot` 4/4; JSON y UI embebidos OK.
+- Siguiente recorte de #2: mover/gatear crypto/SHA/base64 y primitivas stdlib
+  para bajar el fallback de 2.06 s a <1 s.
+
 ## [Sin publicar] - 2026-12-20 (11)
 
 ### Runtime precompilado embebido en `forja` (frío 2.8 s → 0.36 s)

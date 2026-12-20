@@ -871,6 +871,7 @@ void *forja_arreglo_validar(int64_t casilla) {
     return forja_tag_de(p) == FORJA_T_ARREGLO ? p : NULL;
 }
 
+#ifndef FORJA_RT_MIN
 /* ── FFI en runtime (AOT): std/ffi sobre cdylib/C ABI ─────────────────── */
 typedef struct {
     char *ruta;
@@ -989,6 +990,8 @@ char *_ffi_llamar_texto(int64_t fn, void *pargs) {
     else r = ((const char *(*)(const char *, const char *))f)(x0, x1);
     return forja_dup(r ? r : "");
 }
+
+#endif
 
 /* `repetir_arreglo(valor, n)`: n copias de `valor` en un solo recorrido. */
 void *forja_arreglo_rellenar(int64_t valor, int64_t n, int64_t tipo) {
@@ -2067,6 +2070,7 @@ int64_t forja_hilo_unir(void *hilo) {
 }
 #endif
 
+#ifndef FORJA_RT_MIN
 /* ── sockets (TCP cliente y UDP) ──────────────────────────────────────── */
 /* Contrato de `forja-native` (`native_registry/sockets.rs`), traducido a lo que
  * se puede hacer sin excepciones: -1 donde la VM lanza error y texto vacío al
@@ -3174,6 +3178,8 @@ char *forja_http_crear_solicitud_raw(const char *metodo, const char *ruta,
     return salida;
 }
 
+#endif
+
 /* Imprime un mapa como `{"clave":valor,…}`, el formato de la VM
  * (`mostrar_valor`): clave entre comillas y el valor por su tag. */
 /* Clave de un par como texto (las claves de la VM son `String`). */
@@ -3282,6 +3288,12 @@ char *forja_mapa_a_texto(void *pm) {
     return r;
 }
 
+static void forja_error(const char *msg) {
+    fprintf(stderr, "forja: %s\n", msg);
+    exit(1);
+}
+
+#ifndef FORJA_RT_MIN
 /* ── Exacto (decimal de precisión arbitraria) ─────────────────────────── */
 /* Mismo modelo que la VM: coeficiente entero de 128 bits y escala decimal.
  * valor = coef / 10^escala. Las operaciones replican la semántica de
@@ -3291,11 +3303,6 @@ typedef struct {
     __int128 coef;
     uint32_t escala;
 } ForjaExacto;
-
-static void forja_error(const char *msg) {
-    fprintf(stderr, "forja: %s\n", msg);
-    exit(1);
-}
 
 typedef struct {
     __int128 coef;
@@ -3471,6 +3478,8 @@ char *forja_exacto_a_texto(void *pe) {
     (void)total;
     return forja_dup(crudo);
 }
+
+#endif
 
 /* Divide `s` por `sep` y devuelve un arreglo de textos (no incluye el separador). */
 void *forja_dividir(const char *s, const char *sep) {
@@ -5726,6 +5735,7 @@ char *forja_chacha20_poly1305_decrypt(const char *clave, const char *nonce,
     return r;
 }
 
+#ifndef FORJA_RT_MIN
 /* ── atómicos (`std/atomicos`) ────────────────────────────────────────── */
 /* Las casillas son memoria de la arena; las operaciones usan los builtins
  * atómicos de C con orden relajado, como el `Ordering::Relaxed` de la VM. */
@@ -5858,6 +5868,9 @@ void *forja_perfilado_reportes(int64_t tag) {
     return r;
 }
 
+#endif
+
+#ifndef FORJA_RT_MIN
 /* ── json (`std/json`) ────────────────────────────────────────────────── */
 /* `_json_stringificar(v)` devuelve `[0, texto]`, como el nativo de la VM: el
  * registro de tags distingue texto/arreglo/mapa, pero no booleano (`verdadero`
@@ -6530,6 +6543,8 @@ void *forja_csv_generar_con_cabeceras(void *cabeceras, void *filas) {
     return r;
 }
 
+#endif
+
 /* ── temporizador (`std/temporizador`) ────────────────────────────────── */
 /* Objeto `Timer { id, duracion_ms, activo }` (los tres campos son Entero). */
 void *forja_temporizador_nuevo(int64_t duracion_ms, int64_t tag) {
@@ -6542,6 +6557,7 @@ void *forja_temporizador_nuevo(int64_t duracion_ms, int64_t tag) {
     return obj;
 }
 
+#ifndef FORJA_RT_MIN
 /* ── WebSocket (`std/websocket`, RFC 6455) ────────────────────────────── */
 /* `_ws_handshake_aceptar(key)`: igual que `forja-native` (usa SHA-256 del
  * key recortado + GUID y lo pasa a base64). */
@@ -6701,6 +6717,9 @@ char *forja_ws_frame_decodificar(const char *frame_txt) {
     return r;
 }
 
+#endif
+
+#ifndef FORJA_RT_MIN
 /* ── procesos (`std/proceso`) ─────────────────────────────────────────── */
 /* `_proceso_ejecutar(cmd, entrada, dir)` → objeto `SalidaProceso`
  * {stdout, stderr, codigo_salida}. `tag` es el de la clase (lo pasa el
@@ -6895,6 +6914,9 @@ int64_t forja_proceso_esta_ejecutando(int64_t pid) {
 #endif
 }
 
+#endif
+
+#ifndef FORJA_RT_MIN
 /* ── compartido (`std/compartido`) ────────────────────────────────────── */
 /* Celdas globales del proceso: cada `hilo { }` corre con una VM nueva y un
  * montículo clonado, así que una variable del hilo principal no se ve desde el
@@ -7204,6 +7226,9 @@ void *forja_compartido_mapa_claves(int64_t h) {
     return arr;
 }
 
+#endif
+
+#ifndef FORJA_RT_MIN
 /* ── toml (`std/toml`) ────────────────────────────────────────────────── */
 /* `_toml_parsear(texto)`: pares `clave = valor`, tablas `[a.b]`, textos,
  * enteros, decimales, booleanos y arreglos (sin fechas, multilínea ni tablas
@@ -7886,3 +7911,4 @@ void *forja_xhb_serializar(void *pdoc) {
     free(b.datos);
     return r;
 }
+#endif
