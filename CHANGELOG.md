@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (13)
+
+### Camino rápido ASCII en longitud/subcadena
+
+- `texto_caracteres` usa `strlen` + chequeo de bit alto (vectorizable) y solo
+  cae al conteo UTF-8 si hay bytes >=0x80; `forja_subcadena` detecta ASCII y
+  corta por bytes sin calcular offsets UTF-8 (memcpy + clamp directo).
+- `parseo` 553 → ~507 ms (0.88× Rust), RSS 6.3 MiB; JSON producto ~151 ms,
+  RSS 9.3 MiB; HTTP RSS 8.2 MiB.
+- Competencias 10/10 (0.20–0.96×); `llvm_backend` 119/119, `llvm_runtime`
+  11/11; baselines de competencias y producto actualizadas.
+
 ## [Sin publicar] - 2026-12-21 (12)
 
 ### Caché de buffers de arreglos chicos (cap<=16)

@@ -661,12 +661,26 @@ char *forja_texto_nulo(void) { return forja_dup("nulo"); }
 #ifndef FORJA_RT_MIN
 /* Los índices y longitudes de texto son en caracteres UTF-8, como la VM. */
 
+/* ¿Todo ASCII? Camino rápido para `longitud`/`subcadena` (la mayoría de
+ * textos de parseo/JSON): `strlen` vectoriza y el chequeo de bit alto es simple. */
+static int texto_ascii(const char *s) {
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+        if (*p >= 0x80) return 0;
+    return 1;
+}
+
 /* Cantidad de caracteres: bytes que no son de continuación (0b10xxxxxx). */
 static int64_t texto_caracteres(const char *s) {
-    int64_t n = 0;
-    for (; *s; s++)
-        if (((unsigned char)*s & 0xC0) != 0x80) n++;
-    return n;
+    size_t n = strlen(s);
+    for (size_t i = 0; i < n; i++) {
+        if ((unsigned char)s[i] & 0x80) {
+            int64_t c = 0;
+            for (const char *p = s; *p; p++)
+                if (((unsigned char)*p & 0xC0) != 0x80) c++;
+            return c;
+        }
+    }
+    return (int64_t)n;
 }
 
 /* Offset en bytes del carácter `i` (o el final del texto si se pasa). */
@@ -742,6 +756,17 @@ int64_t forja_indice_de(const char *s, const char *sub) {
    `subcadena("hola mundo", 1, 9)` = "ola mundo". */
 char *forja_subcadena(const char *s, int64_t ini, int64_t cant) {
     if (!s) return forja_dup("");
+    if (texto_ascii(s)) {
+        int64_t n = (int64_t)strlen(s);
+        if (ini < 0) ini = 0;
+        if (ini > n) ini = n;
+        if (cant < 0) cant = 0;
+        if (ini + cant > n) cant = n - ini;
+        char *r = forja_texto_alloc(cant + 1);
+        memcpy(r, s + ini, (size_t)cant);
+        r[cant] = '\0';
+        return r;
+    }
     int64_t n = texto_caracteres(s);
     if (ini < 0) ini = 0;
     if (ini > n) ini = n;
