@@ -302,12 +302,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
     if let Some(t) = objetivo {
         orden.arg(format!("--target={t}"));
     }
-    orden
-        .args(banderas.iter().copied())
-        .arg("-o")
-        .arg(salida)
-        .arg(&ll)
-        .arg(&rt_obj);
+    orden.args(banderas.iter().copied());
+    // Strip de símbolos: binarios AOT ~5× más chicos (98→20 KiB consola) sin
+    // afectar el runtime (no usa backtraces C). En macOS no se pasa -s al ld.
+    if es_windows || es_linux {
+        orden.arg("-s");
+    }
+    orden.arg("-o").arg(salida).arg(&ll).arg(&rt_obj);
     if es_windows {
         // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");
@@ -383,12 +384,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
         if let Some(t) = objetivo {
             orden2.arg(format!("--target={t}"));
         }
-        orden2
-            .args(banderas.iter().copied())
-            .arg("-o")
-            .arg(salida)
-            .arg(&ll)
-            .arg(&src_obj);
+        orden2.args(banderas.iter().copied());
+        if es_windows || es_linux {
+            orden2.arg("-s");
+        }
+        orden2.arg("-o").arg(salida).arg(&ll).arg(&src_obj);
         let out2 = orden2
             .output()
             .map_err(|e| format!("{compilador} no disponible: {e}"))?;

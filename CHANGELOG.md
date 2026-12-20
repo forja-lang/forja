@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (16)
+
+### #5 strip y #6 objetos de runtime en paralelo
+
+- `forja aot` pasa `-s` al linker en Windows/Linux: binario `hola` **98.8 →
+  19.5 KiB**, app UI ~68 KiB; macOS no pasa `-s` (ld distinto). lld ya era el
+  linker por defecto; `-fno-unwind-tables` no cambió tamaño/tiempo.
+- `build.rs`: `runtime_core.o` y `runtime_full.o` se compilan en dos hilos en
+  paralelo (archivos fuente temporales distintos), sin cambiar el embedded.
+- #7 ThinLTO probado y descartado (link más lento).
+- `cli_aot` 4/4; hola/UI strippeados corren OK.
+
 ## [Sin publicar] - 2026-12-20 (15)
 
 ### #2 base mínima (`FORJA_RT_MIN`) lleva el fallback a ~1 s

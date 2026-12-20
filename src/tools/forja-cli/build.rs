@@ -66,8 +66,8 @@ fn main() {
         std::fs::read_to_string(b.join("ui.c")).unwrap_or_default(),
     );
 
-    let compilar = |src: &str, ext: &str, salida: &Path| -> bool {
-        let fuente = out_dir.join(format!("rt_build{ext}"));
+    let compilar = |src: &str, nombre: &str, ext: &str, salida: &Path| -> bool {
+        let fuente = out_dir.join(format!("{nombre}{ext}"));
         if std::fs::write(&fuente, src).is_err() {
             return false;
         }
@@ -82,11 +82,19 @@ fn main() {
         cmd.status().map(|s| s.success()).unwrap_or(false)
     };
 
-    let ok_core = compilar(&core_src, ".c", &core_out);
     // UI depende de headers/tipos de runtime.c: se compila el runtime completo
-    // (core + ui) como un solo objeto para los programas con UI.
+    // (core + ui) como un solo objeto para los programas con UI. Ambos
+    // objetos se compilan en paralelo para no sumar el tiempo de clang.
     let full_src = format!("{core_src}{ui_src}");
-    let ok_full = compilar(&full_src, if es_macos { ".m" } else { ".c" }, &full_out);
+    let ext_full = if es_macos { ".m" } else { ".c" };
+    let (ok_core, ok_full) = std::thread::scope(|scope| {
+        let t_core = scope.spawn(|| compilar(&core_src, "rt_core", ".c", &core_out));
+        let t_full = scope.spawn(|| compilar(&full_src, "rt_full", ext_full, &full_out));
+        (
+            t_core.join().unwrap_or(false),
+            t_full.join().unwrap_or(false),
+        )
+    });
     if !ok_core || !ok_full {
         println!("cargo:warning=no se pudo precompilar el runtime AOT; se compilará desde fuente");
         if !ok_core {
