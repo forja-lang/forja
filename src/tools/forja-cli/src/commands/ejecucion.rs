@@ -29,11 +29,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
     let directorio = std::env::temp_dir().join(format!("forja_llvm_{}", std::process::id()));
     std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
     let ll = directorio.join("main.ll");
-    std::fs::write(&ll, ir).map_err(|e| e.to_string())?;
-    // Runtime de soporte (texto, arreglos, tiempo): se compila junto al .ll.
-    // En macOS la parte de ventana es Objective-C (Cocoa): archivo .m.
-    let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
-    std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).map_err(|e| e.to_string())?;
+    std::fs::write(&ll, &ir).map_err(|e| e.to_string())?;
     // Apple Clang con Objective-C + LTO es frágil: en macOS sin -flto.
     let banderas_opt: &[&str] = if es_macos {
         &["-O3", "-Wno-override-module"]
@@ -61,11 +57,73 @@ pub(crate) fn compilar_llvm_a_objetivo(
     } else {
         return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
+    // Runtime de soporte. Sólo incluye UI/stb cuando el programa usa la UI
+    // (la mayoría de los de consola no). Se compila una vez a un objeto y se
+    // cachea por (código del runtime, target, banderas, compilador): el primer
+    // `forja aot` paga clang -O3, los siguientes enlazan en ~0.25 s.
+    use std::hash::{Hash, Hasher};
+    // Declaraciones de todas las primitivas están siempre en el IR; mirar
+    // sólo llamadas reales evita compilar stb/ui en programas de consola.
+    let usa_ui = ir
+        .lines()
+        .any(|l| !l.trim_start().starts_with("declare") && l.contains("@forja_ui_"));
+    let runtime_src: &str = if usa_ui {
+        forja::backend_llvm::RUNTIME_C
+    } else {
+        forja::backend_llvm::RUNTIME_CORE_C
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    "forja-runtime-cache-v1".hash(&mut h);
+    runtime_src.hash(&mut h);
+    objetivo.unwrap_or("").hash(&mut h);
+    compilador.hash(&mut h);
+    banderas.join(" ").hash(&mut h);
+    std::env::consts::OS.hash(&mut h);
+    std::env::consts::ARCH.hash(&mut h);
+    let rt_cache_dir = std::env::var_os("FORJA_RUNTIME_CACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("forja-runtime-cache"));
+    std::fs::create_dir_all(&rt_cache_dir).map_err(|e| e.to_string())?;
+    let rt_obj = rt_cache_dir.join(format!("runtime-{:016x}.o", h.finish()));
+    if !rt_obj.exists() {
+        let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
+        std::fs::write(&rt, runtime_src).map_err(|e| e.to_string())?;
+        let tmp_obj = directorio.join(format!("runtime-{}.o", std::process::id()));
+        let mut compilar_rt = std::process::Command::new(compilador);
+        if let Some(t) = objetivo {
+            compilar_rt.arg(format!("--target={t}"));
+        }
+        compilar_rt
+            .args(banderas.iter().copied())
+            .arg("-c")
+            .arg(&rt)
+            .arg("-o")
+            .arg(&tmp_obj);
+        let out_rt = compilar_rt
+            .output()
+            .map_err(|e| format!("{compilador} no disponible: {e}"))?;
+        if !out_rt.status.success() {
+            return Err(String::from_utf8_lossy(&out_rt.stderr).into_owned());
+        }
+        // Otro proceso pudo escribir la misma caché en paralelo.
+        let _ = std::fs::rename(&tmp_obj, &rt_obj);
+        if !rt_obj.exists() {
+            if let Ok(bytes) = std::fs::read(&tmp_obj) {
+                let _ = std::fs::write(&rt_obj, bytes);
+            }
+        }
+        let _ = std::fs::remove_file(&tmp_obj);
+    }
     let mut orden = std::process::Command::new(compilador);
     if let Some(t) = objetivo {
         orden.arg(format!("--target={t}"));
     }
-    orden.args(banderas).arg("-o").arg(salida).arg(&ll).arg(&rt);
+    orden
+        .args(banderas.iter().copied())
+        .arg("-o")
+        .arg(salida)
+        .arg(&ll)
+        .arg(&rt_obj);
     if es_windows {
         // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");

@@ -50,6 +50,7 @@ python scripts/bench-identico.py --compilar-reps 3 --reps 5
 ```
 
 Fixtures en `benches/identico/` (`pesado.fa/.rs`: 80M iteraciones con módulo;
-`fib.fa/.rs`: Fibonacci recursivo `fib(40)` sin memoización). Mide compilación
-(`forja aot` vs `rustc -O`), binario, ejecución interna y pared, y verifica que
-el resultado sea idéntico.
+`fib.fa/.rs`: Fibonacci recursivo `fib(40)` sin memoización). Mide compilación en frío y en caliente (`forja aot`, con caché de runtime, vs
+`rustc -O`), binario, ejecución interna y pared, y verifica que el resultado sea
+idéntico. El script desactiva `memoizacion` para medir la recursión cruda; con
+el default (`memoizacion: verdadero`) `fib` de Forja se memoiza.

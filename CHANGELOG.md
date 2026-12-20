@@ -5,6 +5,28 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (9)
+
+### Compilación AOT mucho más rápida: runtime sin UI + objeto cacheado
+
+- `RUNTIME_CORE_C` (runtime + h2) y `RUNTIME_UI_C` (stb_image/stb_truetype/ui)
+  separados: los programas de consola ya no compilan los ~600 KB de UI/stb
+  (`usa_ui` se detecta por llamadas `@forja_ui_` en el IR, no por declarations).
+- El runtime se compila a un `.o` con `-c` y se cachea por hash de
+  (código del runtime, target, compilador, banderas, SO/arquitectura) en
+  `%TEMP%/forja-runtime-cache` (override `FORJA_RUNTIME_CACHE`). El link de
+  cada programa reutiliza el objeto; `forja aot` sólo recompila el `.ll`.
+- Medición local (Windows, `pesado`):
+  - compilación fría **4563 → ~2800 ms** (2.8 s, antes 4.56 s; −39%);
+  - compilación caliente **~437 ms** (10× más rápida; rustc ~256 ms);
+  - UI fría ~5.0 s, caliente ~0.9 s (al compilar el runtime completo con LTO).
+- `scripts/bench-identico.py` ahora informa compilación fría y caliente.
+  `llvm_backend` sin cambios de semántica; tests CLI `cli_aot` 4/4 e interop
+  Rust VM=AOT OK.
+- Código idéntico： silencio/sin memo `pesado` y `fib(40)` quedan en **1.00×**
+  (mismo codegen LLVM); con `memoizacion: verdadero` (default de Forja)
+  `fib(40)` baja a ~0 ms (Rust ingenuo ~454 ms).
+
 ## [Sin publicar] - 2026-12-20 (8)
 
 ### Comparación de código idéntico y pesado: Forja AOT vs Rust

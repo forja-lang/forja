@@ -43,11 +43,14 @@ def mediana(xs):
     return statistics.median(xs) if xs else 0.0
 
 
-def compilar_forja(src: Path, exe: Path, cwd: Path) -> float:
+def compilar_forja(src: Path, exe: Path, cwd: Path, cache: Path) -> float:
     t0 = time.perf_counter()
+    env = os.environ.copy()
+    env["FORJA_RUNTIME_CACHE"] = str(cache)
     r = subprocess.run(
         [str(FORJA), "aot", str(src), str(exe)],
         cwd=cwd,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         timeout=180,
@@ -119,17 +122,20 @@ def main() -> int:
         casos = ["pesado", "fib"]
         salida = {"compilar_reps": args.compilar_reps, "reps": args.reps, "casos": {}}
         print(f"Forja: {FORJA}\nRust:  {RUSTC}\ncompilación: mediana de {args.compilar_reps}; ejecución: mediana de {args.reps}\n")
-        print(f"{'caso':8} | {'comp Forja ms':>13} | {'comp Rust ms':>12} | {'ratio':>6} | {'bin F KiB':>9} | {'bin R KiB':>9}")
-        print("-" * 76)
+        cache_caliente = work / "rt-cache-caliente"
+        print(f"{'caso':8} | {'comp fría F ms':>14} | {'comp cal F ms':>13} | {'comp Rust ms':>12} | {'fría/Rust':>9} | {'cal/Rust':>8} | {'bin F KiB':>9} | {'bin R KiB':>9}")
+        print("-" * 105)
         for nombre in casos:
             fsrc = FIX / f"{nombre}.fa"
             rsrc = FIX / f"{nombre}.rs"
             fexe = OUT / f"{nombre}_forja{EXE}"
             rexe = OUT / f"{nombre}_rust{EXE}"
 
+            cache_frio = Path(tempfile.mkdtemp(prefix="forja_rt_frio_", dir=str(work)))
+            fcomp_fria = compilar_forja(fsrc, fexe, work, cache_frio)
             fcomp, rcomp = [], []
             for i in range(args.compilar_reps):
-                fcomp.append(compilar_forja(fsrc, fexe, work))
+                fcomp.append(compilar_forja(fsrc, fexe, work, cache_caliente))
                 rcomp.append(compilar_rust(rsrc, rexe))
             fcomp_ms, rcomp_ms = mediana(fcomp), mediana(rcomp)
             fbin = fexe.stat().st_size / 1024.0
@@ -152,9 +158,11 @@ def main() -> int:
             rint, rwall = mediana([x[0] for x in rj]), mediana([x[1] for x in rj])
             salida["casos"][nombre] = {
                 "resultado": res_f,
-                "compilar_forja_ms": fcomp_ms,
+                "compilar_forja_fria_ms": fcomp_fria,
+                "compilar_forja_caliente_ms": fcomp_ms,
                 "compilar_rust_ms": rcomp_ms,
-                "compilar_ratio": fcomp_ms / rcomp_ms if rcomp_ms else 0,
+                "compilar_ratio_frio": fcomp_fria / rcomp_ms if rcomp_ms else 0,
+                "compilar_ratio_caliente": fcomp_ms / rcomp_ms if rcomp_ms else 0,
                 "binario_forja_kib": fbin,
                 "binario_rust_kib": rbin,
                 "ejecucion_interna_forja_ms": fint,
@@ -164,7 +172,8 @@ def main() -> int:
                 "ejecucion_pared_rust_ms": rwall,
                 "ejecucion_pared_ratio": fwall / rwall if rwall else 0,
             }
-            print(f"{nombre:8} | {fcomp_ms:13.1f} | {rcomp_ms:12.1f} | {fcomp_ms/rcomp_ms:5.2f}x | {fbin:9.1f} | {rbin:9.1f}")
+            print(f"{nombre:8} | {fcomp_fria:14.1f} | {fcomp_ms:13.1f} | {rcomp_ms:12.1f} | "
+                  f"{fcomp_fria/rcomp_ms:8.2f}x | {fcomp_ms/rcomp_ms:7.2f}x | {fbin:9.1f} | {rbin:9.1f}")
 
         print(f"\n{'caso':8} | {'interno F ms':>12} | {'interno R ms':>12} | {'ratio':>6} | {'pared F ms':>10} | {'pared R ms':>10} | {'ratio':>6} | resultado")
         print("-" * 98)
