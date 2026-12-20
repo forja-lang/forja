@@ -671,8 +671,8 @@ impl ModuloBytecode {
                 _ => unreachable!(),
             };
             let mut max_idx = params.len();
-            for j in (*range_start + 1)..*range_end {
-                match &self.codigos[j] {
+            for op in &self.codigos[(*range_start + 1)..*range_end] {
+                match op {
                     Opcode::CargarIndice(idx)
                     | Opcode::GuardarIndice(idx)
                     | Opcode::DeclararIndice(idx, _) => {

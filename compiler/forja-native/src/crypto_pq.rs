@@ -76,8 +76,8 @@ fn sub(a: &Poly, b: &Poly) -> Poly {
 #[allow(dead_code)]
 fn neg(a: &Poly) -> Poly {
     let mut c = Poly::nuevo();
-    for i in 0..N {
-        c.coeffs[i] = ((-(a.coeffs[i] as i32)).rem_euclid(Q as i32)) as i16;
+    for (ci, &ai) in c.coeffs.iter_mut().zip(a.coeffs.iter()) {
+        *ci = ((-(ai as i32)).rem_euclid(Q as i32)) as i16;
     }
     c
 }
@@ -88,13 +88,13 @@ fn neg(a: &Poly) -> Poly {
 fn mul_naive(a: &Poly, b: &Poly) -> Poly {
     let mut c = vec![0i32; N];
     let q = Q as i32;
-    for i in 0..N {
-        let ai = a.coeffs[i] as i32;
+    for (i, &a_coeff) in a.coeffs.iter().enumerate() {
+        let ai = a_coeff as i32;
         if ai == 0 {
             continue;
         }
-        for j in 0..N {
-            let bj = b.coeffs[j] as i32;
+        for (j, &b_coeff) in b.coeffs.iter().enumerate() {
+            let bj = b_coeff as i32;
             if bj == 0 {
                 continue;
             }
@@ -118,7 +118,7 @@ fn mul_naive(a: &Poly, b: &Poly) -> Poly {
 ///   a = bit[2i], b = bit[2i+1]  ⇒  coeff = a - b ∈ {-1, 0, 1}
 fn sample_cbd(seed: &[u8]) -> Poly {
     let mut p = Poly::nuevo();
-    for i in 0..N {
+    for (i, coeff) in p.coeffs.iter_mut().enumerate() {
         let byte_idx = i / 4;
         let bit_off = (i % 4) * 2;
         let byte = if byte_idx < seed.len() {
@@ -128,7 +128,7 @@ fn sample_cbd(seed: &[u8]) -> Poly {
         };
         let a = (byte >> bit_off) & 1;
         let b = (byte >> (bit_off + 1)) & 1;
-        p.coeffs[i] = (a as i16) - (b as i16);
+        *coeff = (a as i16) - (b as i16);
     }
     p
 }
@@ -442,12 +442,12 @@ mod tests {
     fn sample_cbd_range() {
         let seed = [0xABu8; 32];
         let p = sample_cbd(&seed);
-        for i in 0..N {
+        for (i, &coeff) in p.coeffs.iter().enumerate() {
             assert!(
-                p.coeffs[i] >= -1 && p.coeffs[i] <= 1,
+                (-1..=1).contains(&coeff),
                 "coeff[{}] = {} fuera de rango",
                 i,
-                p.coeffs[i]
+                coeff
             );
         }
     }

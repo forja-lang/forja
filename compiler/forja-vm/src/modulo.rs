@@ -533,7 +533,7 @@ impl ModuloResolver {
                 final_decls.push(decl);
             }
         }
-        verificar_ambiguedad_modulo(&fuente, &alias_modulos, nombre_modulo)?;
+        verificar_ambiguedad_modulo(fuente, &alias_modulos, nombre_modulo)?;
         for decl in &mut final_decls {
             forja_hir::imports::reescribir_llamadas_de_modulo(decl, &alias_modulos);
         }

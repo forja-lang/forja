@@ -226,8 +226,8 @@ impl RegistroFormas {
         forma_nueva.padre = Some(id_forma);
 
         // La forma derivada arranca con los mismos campos que la forma de origen.
-        for posicion in 0..forma_padre.longitud() {
-            forma_nueva.agregar_campo(forma_padre.indice_a_campo[posicion]);
+        for campo in &forma_padre.indice_a_campo {
+            forma_nueva.agregar_campo(*campo);
         }
         let posicion = forma_nueva.agregar_campo(campo);
 

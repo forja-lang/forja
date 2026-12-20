@@ -537,9 +537,7 @@ impl ForjaFast {
         roots.extend_from_slice(&self.pila);
 
         // Raíces: pila_top (cache de 4 registros)
-        for i in 0..self.top_longitud {
-            roots.push(self.pila_top[i]);
-        }
+        roots.extend_from_slice(&self.pila_top[..self.top_longitud]);
 
         // Raíces: frame_locals (todas las variables locales de cada frame)
         for frame in &self.frame_locals {

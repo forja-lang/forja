@@ -1004,8 +1004,8 @@ impl ForjaFast {
                         .find(|r| r.0 == i)
                         .map(|r| r.1)
                         .unwrap_or(self.bytecode.len());
-                    for j in (i + 1)..end {
-                        match &self.bytecode[j] {
+                    for op in &self.bytecode[(i + 1)..end] {
+                        match op {
                             Opcode::CargarIndice(idx)
                             | Opcode::GuardarIndice(idx)
                             | Opcode::DeclararIndice(idx, _) => {

@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (24)
+
+### Clippy bloqueante de CI limpio (`-D warnings`)
+
+- Arreglados los avisos nuevos de Rust 1.100 en los crates bloqueantes
+  (`forja-bytecode`, `forja-runtime`, `forja-native`, `forja-vm`):
+  `needless_range_loop` (iterar slices en vez de indexar), `needless_borrow`
+  y roots de pila con `extend_from_slice`.
+- `cargo clippy -p ... --all-targets --locked -- -D warnings` (13 crates de CI)
+  exit 0; tests lib de `bytecode`/`runtime`/`vm` OK; `cargo fmt --all --check` OK.
+
 ## [Sin publicar] - 2026-12-21 (23)
 
 ### `forja web dev`: recarga automática en el navegador (C1 parcial)
