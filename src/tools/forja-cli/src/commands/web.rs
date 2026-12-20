@@ -1,8 +1,9 @@
 //! `forja web dev [archivo]` — servidor de desarrollo con recarga.
 //!
 //! Corre la app (`forja run <archivo>`) y la reinicia cuando cambia cualquier
-//! `.fa` del proyecto. No inyecta recarga en el navegador: al reiniciar el
-//! proceso, la próxima petición ya sirve el código nuevo (recargá el navegador).
+//! `.fa` del proyecto. Con `FORJA_WEB_DEV=1` + token nuevo por reinicio, el
+//! servidor (`std/servidor_web`) inyecta `/__forja_dev.js` y el navegador se
+//! recarga solo al cambiar el token.
 //!
 //! El puerto se toma de `FORJA_WEB_PUERTO` (por defecto 8080), igual que en la
 //! app. La CLI no usa flags: es todo entorno + argumentos posicionales.
@@ -11,7 +12,7 @@ use super::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Extensiones que disparan una recarga.
 const VIGILADAS: &[&str] = &["fa", "sql", "css", "html", "json"];
@@ -56,9 +57,15 @@ fn modificaciones_por_archivo(raiz: &Path) -> HashMap<PathBuf, SystemTime> {
 
 fn lanzar(archivo: &str) -> Result<Child, String> {
     let exe = std::env::current_exe().map_err(|e| format!("No se pudo ubicar el binario: {e}"))?;
+    let token = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
     Command::new(exe)
         .arg("run")
         .arg(archivo)
+        .env("FORJA_WEB_DEV", "1")
+        .env("FORJA_WEB_DEV_TOKEN", token.to_string())
         .spawn()
         .map_err(|e| format!("No se pudo iniciar la app: {e}"))
 }

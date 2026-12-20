@@ -5,6 +5,23 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (23)
+
+### `forja web dev`: recarga automática en el navegador (C1 parcial)
+
+- `cmd_web_dev` arranca la app con `FORJA_WEB_DEV=1` y un
+  `FORJA_WEB_DEV_TOKEN` nuevo por reinicio; al detectar un cambio mata y
+  relanza el hijo con otro token.
+- `std/servidor_web`: en modo dev expone `/__forja_dev_token` y
+  `/__forja_dev.js` (cache no-store), inyecta el script al final de las
+  respuestas HTML 200 actualizando `Content-Length` y desactiva gzip de
+  estáticos para que la inyección aplique; en producción no se toca nada.
+- El JS consulta el token cada 400 ms y recarga la página cuando cambia.
+- Probado e2e con `forja web dev` + curl (página con script, token cambia y
+  HTML nuevo tras tocar `main.fa`); `library/std/tests/servidor_web.fa`:
+  **99 pruebas, 0 fallas**.
+- Submódulo `library/std` `b8e689f` (pusheado); `cargo fmt --check` OK.
+
 ## [Sin publicar] - 2026-12-21 (22)
 
 ### Alias de compatibilidad `#[deprecated]` (E1)
