@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (15)
+
+### Soak de GC activo por defecto en CI (D4)
+
+- `runtime::gc_stress::gc_soak_sin_fugas` deja de estar `#[ignore]` y corre
+  con 250k iteraciones (~0.41 s release: 250 colecciones, 1.25M slots
+  reciclados, heap 3 slots). `FORJA_GC_SOAK_ITERS=20000000` sigue disponible
+  para la corrida larga de ~30 min.
+- Comentario de CI actualizado; `runtime` 103/103.
+
 ## [Sin publicar] - 2026-12-21 (14)
 
 ### AOT: llamada directa `m["f"](args)` a closure guardada en mapa

@@ -409,15 +409,9 @@ jobs:
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
         run: cargo test --locked --verbose
-      # El soak de GC (`tests/runtime/gc_stress.rs:gc_soak_sin_fugas`, `#[ignore]`)
-      # NO se corre acá con `--ignored`, a propósito: con un
-      # `FORJA_GC_SOAK_ITERS` chico (2) falla con «el soak no ejecutó
-      # colecciones». El test baja el umbral de presión a 5000 slots y cada
-      # iteración asigna ~5, así que la primera recolección recién llega cerca
-      # de las 1000 iteraciones (medido: 2, 100 y 500 fallan; 1000 pasa). Un
-      # paso con 1000 iteraciones ya mide la recolección, pero deja de ser el
-      # smoke barato que se buscaba, así que queda para una corrida de soak
-      # aparte (ver el doc del test).
+      # `runtime::gc_stress::gc_soak_sin_fugas` corre por defecto (250k iteraciones,
+      # ~0.4 s release); para el soak largo de ~30 min se sube
+      # `FORJA_GC_SOAK_ITERS=20000000` en una corrida aparte.
 
   # `cargo test` desde la raíz solo selecciona el paquete raíz porque
   # el workspace tiene un paquete raíz y no define `default-members`. Los tests

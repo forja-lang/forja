@@ -194,22 +194,20 @@ escribir(total)
     );
 }
 
-/// Soak largo para el DoD de ("sin fugas en un benchmark de 30 min").
+/// Soak de GC (corre por defecto en CI con 250k iteraciones, ~0.4 s release).
 ///
-/// Ignorado por defecto (no ralentiza CI). Para ejecutarlo:
+/// Para el DoD de ("sin fugas en un benchmark de 30 min"), subir iteraciones:
 /// ```text
-/// FORJA_GC_SOAK_ITERS=20000000 cargo test -- --ignored gc_soak_sin_fugas --nocapture
+/// FORJA_GC_SOAK_ITERS=20000000 cargo test --release --test runtime gc_soak_sin_fugas -- --nocapture
 /// ```
-/// El número de iteraciones se ajusta para que la corrida dure ~30 minutos en
-/// la máquina de referencia; el invariante verificado es que el heap se mantiene
-/// **acotado** (sin crecimiento lineal con las iteraciones).
+/// El invariante verificado es que el heap se mantiene **acotado** (sin
+/// crecimiento lineal con las iteraciones).
 #[test]
-#[ignore = "soak largo de GC; ejecutar con --ignored y FORJA_GC_SOAK_ITERS"]
 fn gc_soak_sin_fugas() {
     let iters: usize = std::env::var("FORJA_GC_SOAK_ITERS")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(1_000_000);
+        .unwrap_or(250_000);
     let fuente = format!(
         r#"
 variable total = 0
