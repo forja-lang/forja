@@ -7,6 +7,19 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-19
 
+### Perfil de producto reproducible (compilación, JSON, UI, HTTP)
+
+- `scripts/bench-producto.py` + fixtures `benches/producto/`: compilación AOT
+  vs `rustc`, tamaño, arranque/RSS, JSON (serializar+parsear), latencia de
+  cuadros `std/ui` en headless y p50/p95/req/s/RSS de un servidor HTTP AOT real.
+- `perf-regression.yml`: job `producto` en Ubuntu que compila `forja`, corre el
+  perfil y publica `target/producto/producto.json` como artefacto.
+- Medición local Windows (Rust 1.100): binario 100.5 KiB vs 127.5; JSON
+  191 ms (262k ops/s, 66 MiB); UI 0.01 ms/cuadro; HTTP p50 0.43 ms, p95
+  0.60 ms, 2342 req/s, RSS servidor 16 MiB.
+
+## [Sin publicar] - 2026-12-19
+
 ### GC conservador en AOT (RSS de procesos largos) y paridad de closures
 
 - `runtime.c`: arena con cabecera de 8 bytes (tamaño + estado), listas de

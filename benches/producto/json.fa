@@ -1,0 +1,22 @@
+// JSON real (serializar + parsear un documento con arreglo) en un bucle.
+importar "std/json"
+importar "std/resultado"
+importar "std/sistema"
+
+variable doc = {}
+doc["nombre"] = "forja"
+doc["items"] = [1, 2, 3, 4, 5]
+doc["ok"] = verdadero
+
+variable inicio = tiempo_ms()
+variable total = 0
+variable i = 0
+mientras (i < 50000) {
+    variable texto = resultado.desenvolver(json.serializar(doc))
+    variable vuelta = resultado.desenvolver(json.parsear(texto))
+    total = total + longitud(texto)
+    i = i + 1
+}
+variable ms = tiempo_ms() - inicio
+escribir("JSON total: " + a_texto(total))
+escribir("JSON ms: " + a_texto(ms))

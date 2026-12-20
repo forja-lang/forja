@@ -1,0 +1,44 @@
+// Latencia por cuadro de UI inmediata nativa (modo headless con FORJA_UI_HEADLESS=1).
+importar "std/ui"
+importar "std/sistema"
+
+funcion main() {
+    si (!ui.iniciar("producto", 1024, 768)) {
+        escribir("UI error")
+        retornar
+    }
+    variable peor = 0.0
+    variable suma = 0.0
+    variable n = 0
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.titulo_ventana("producto")
+        ui.fila_celdas(3)
+        variable i = 0
+        mientras (i < 12) {
+            ui.tarjeta("Tarjeta " + a_texto(i), 0)
+            ui.etiqueta("Valor " + a_texto(i))
+            si (ui.boton_clic("ok")) {
+                ui.etiqueta("clic")
+            }
+            ui.fin_tarjeta()
+            i = i + 1
+        }
+        ui.fin_fila()
+        ui.progreso(0.5)
+        ui.fin_cuadro()
+        variable l = ui.latencia_ms()
+        si (ui.frames() > 2) {
+            suma = suma + l
+            n = n + 1
+            si (l > peor) {
+                peor = l
+            }
+        }
+    }
+    ui.cerrar()
+    escribir("UI promedio ms: " + a_texto(suma / n))
+    escribir("UI max ms: " + a_texto(peor))
+    escribir("UI cuadros: " + a_texto(n))
+}
+main()

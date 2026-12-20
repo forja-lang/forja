@@ -23,6 +23,7 @@ on:
       - 'benches/**'
       - 'scripts/check-perf-regression.sh'
       - 'scripts/perf_regression.py'
+      - 'scripts/bench-producto.py'
       - '.github/workflows/perf-regression.yml'
   push:
     branches: [ main, master ]
@@ -36,6 +37,7 @@ on:
       - 'benches/**'
       - 'scripts/check-perf-regression.sh'
       - 'scripts/perf_regression.py'
+      - 'scripts/bench-producto.py'
       - '.github/workflows/perf-regression.yml'
   workflow_dispatch:
 
@@ -106,3 +108,31 @@ jobs:
         with:
           path: benches/baseline-ci.json
           key: perf-baseline-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+  producto:
+    name: Perfil de producto (AOT/JSON/UI/HTTP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Instalar clang y runtime de UI
+        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
+
+      - name: Compilar binario forja
+        run: cargo build --locked --release --bin forja
+
+      - name: Perfil de producto
+        run: python3 scripts/bench-producto.py --json target/producto/producto.json
+
+      - name: Publicar perfil de producto
+        uses: actions/upload-artifact@v4
+        with:
+          name: perfil-producto
+          path: target/producto/producto.json

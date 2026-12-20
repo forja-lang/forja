@@ -1,0 +1,13 @@
+// Servidor HTTP nativo mínimo para medir latencia de /ping.
+importar "std/servidor_web"
+importar "std/sistema"
+
+funcion main() {
+    variable puerto = a_entero(variable_entorno_o("FORJA_BENCH_PORT", "19500"))
+    variable s = nuevo ServidorWeb(puerto)
+    servidor_web.registrar_obtener(s, "/ping", func(peticion, respuesta) {
+        retornar servidor_web.texto_plano(respuesta, "pong")
+    })
+    servidor_web.iniciar(s)
+}
+main()

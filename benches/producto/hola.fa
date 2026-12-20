@@ -1,0 +1,2 @@
+// Arranque mínimo: compilación, tamaño de binario y RSS de un programa AOT.
+escribir("hola producto")

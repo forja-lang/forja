@@ -30,3 +30,15 @@ Compila con LLVM + clang, ejecuta binarios y reporta mediana. Baseline en
 
 La memoización se controla con `memoizacion: verdadero|falso` en `forja.yaml`
 (por defecto `verdadero`).
+
+## Perfil de producto (AOT, JSON, UI, HTTP)
+
+```bash
+python scripts/bench-producto.py                 # tabla + target/bench-producto/producto.json
+RUSTUP_TOOLCHAIN=1.100.0 python scripts/bench-producto.py --update   # baseline
+```
+
+Mide compilación AOT vs `rustc`, tamaño de binario, arranque y RSS, JSON
+(serializar+parsear), latencia de cuadros de `std/ui` headless y p50/p95/req/s
+de un servidor HTTP AOT real. `perf-regression.yml` lo corre en CI y publica el
+JSON como artefacto `perfil-producto`.

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "fecha": "2026-12-20T12:06:47Z",
+  "os": "win32",
+  "reps": 3,
+  "metricas": {
+    "compilar_forja_ms": 5394.295700010844,
+    "binario_forja_kib": 100.5,
+    "arranque_forja_ms": 12.549650011351332,
+    "rss_forja_mib": 5.97265625,
+    "compilar_rust_ms": 273.7508999998681,
+    "binario_rust_kib": 127.5,
+    "arranque_rust_ms": 7.4871999968308955,
+    "rss_rust_mib": 4.626953125,
+    "compilar_ratio": 19.705124987766037,
+    "binario_ratio": 0.788235294117647,
+    "arranque_ratio": 1.6761472936028445,
+    "rss_ratio": 1.2908400168847616,
+    "json_ms": 166.0,
+    "json_ops_s": 301204.8192771084,
+    "json_rss_mib": 66.25390625,
+    "ui_promedio_ms": 0.0076432197780932415,
+    "ui_max_ms": 0.019299983978271484,
+    "ui_cuadros": 118,
+    "ui_wall_ms": 32.45480000623502,
+    "ui_rss_mib": 11.87890625,
+    "http_p50_ms": 0.3649999853223562,
+    "http_p95_ms": 0.5119999987073243,
+    "http_promedio_ms": 0.39565919956658036,
+    "http_rps": 2523.670770133702,
+    "http_rss_mib": 16.21484375
+  }
+}
