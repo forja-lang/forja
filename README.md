@@ -318,7 +318,8 @@ GUI retroalimentada (xilem/masonry) fue eliminada.
 >   `CoreGraphics` y `CoreFoundation`.
 > - **Todas**: `FORJA_UI_HEADLESS=1` corre sin ventana y dibuja sobre el buffer
 >   (para capturas BMP y CI); `forja aot` compila programas de consola y de UI
->   en las tres plataformas. Una app con UI nativa pesa **~150–260 KB** (AOT)
+>   en las tres plataformas. En CI, `scripts/probar-ui-x11.sh` prueba la ventana
+>   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~150–260 KB** (AOT)
 >   frente a **~24,8 MB** de la GUI anterior, y el proyecto pasó de 637 a 263
 >   paquetes en `Cargo.lock`.
 
@@ -401,6 +402,29 @@ ejemplos/            submódulo · ejemplos del lenguaje
 - El resto de `compiler/` vive **en el árbol**: sus cambios son atómicos con el
   compilador y no se publican de forma independiente.
 - Detalle de clonado, locks y submódulos: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+---
+
+## Paquetes, `forja.lock` y FFI
+
+- `forja new` crea el proyecto con `forja.json`; `forja add/remove` editan las
+  dependencias y `forja install` las resuelve/instala en la caché global
+  (`~/.forja/paquetes/<nombre>/<versión>`) y escribe **`forja.lock`** con la
+  versión concreta y el `sha256` del paquete.
+- `FORJA_LOCKED=1 forja install` exige que todas las dependencias estén fijadas
+  en `forja.lock` (falla si falta o no coincide); `FORJA_ACTUALIZAR=1` refresca
+  versiones. El resolvedor de imports prefiere la versión bloqueada/instalada.
+- `forja publish` empaqueta/firma y publica en el registry local
+  (`~/.forja/registro`); `forja registro-server` sirve el protocolo HTTP y
+  `forja yank` retira versiones. Configurando el registry remoto se publica e
+  instala por HTTP.
+- **FFI / Rust**: `std/ffi` y `funcion externa` funcionan en VM y AOT
+  (`forja aot` enlaza las librerías de `importar externa`; `importar externa`
+  carga la librería en runtime). `scripts/probar-interop-rust.sh` compila una
+  `cdylib` Rust y verifica salida idéntica VM/AOT.
+- **Cross-compile**: `forja aot --target <triple>` pasa el target a clang y
+  elige los flags de enlace del SO destino (requiere sysroot/headers de clang
+  para ese target).
 
 ---
 

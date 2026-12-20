@@ -100,29 +100,98 @@ impl PaqueteResolver {
             return Some(p);
         }
 
-        // 4. En paquetes globales
+        // 4. En paquetes globales (~/.forja/paquetes/<nombre>/<version>/...)
         let pkg = self.global_cache.join(ruta_paquete);
         if pkg.with_extension("fa").is_file() {
             return Some(pkg.with_extension("fa"));
         }
-        let pkg_entrypoint = pkg.join(format!("{}.fa", ruta_paquete.display()));
-        if pkg_entrypoint.is_file() {
-            return Some(pkg_entrypoint);
-        }
         if pkg.is_file() {
             return Some(pkg);
+        }
+        if pkg.is_dir() {
+            let nombre = ruta_paquete.to_string_lossy().replace('\\', "/");
+            let nombre = nombre.trim_end_matches('/');
+            let mut versiones: Vec<String> = Vec::new();
+            if let Ok(rd) = fs::read_dir(&pkg) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if e.path().is_dir() {
+                        versiones.push(n);
+                    }
+                }
+            }
+            // La versión fijada en forja.lock (si existe) va primero.
+            if let Some(bloqueada) = version_en_lock(&self.directorio_proyecto, nombre) {
+                if let Some(pos) = versiones.iter().position(|v| v == &bloqueada) {
+                    let v = versiones.remove(pos);
+                    versiones.insert(0, v);
+                } else {
+                    versiones.insert(0, bloqueada);
+                }
+            }
+            versiones.sort_by(|a, b| {
+                match (
+                    crate::registro::Semver::parsear(a),
+                    crate::registro::Semver::parsear(b),
+                ) {
+                    (Ok(sa), Ok(sb)) => sb.cmp(&sa),
+                    _ => b.cmp(a),
+                }
+            });
+            for ver in versiones {
+                let dir = pkg.join(&ver);
+                let entry = dir.join(format!("{}.fa", ruta_paquete.display()));
+                if entry.is_file() {
+                    return Some(entry);
+                }
+                let directa = dir.join(ruta_paquete).with_extension("fa");
+                if directa.is_file() {
+                    return Some(directa);
+                }
+                if let Ok(rd) = fs::read_dir(&dir) {
+                    let mut fa: Vec<PathBuf> = rd
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().map(|x| x == "fa").unwrap_or(false))
+                        .collect();
+                    fa.sort();
+                    if fa.len() == 1 {
+                        return Some(fa.remove(0));
+                    }
+                }
+            }
         }
 
         None
     }
 
-    /// Instala una dependencia desde el registro
-    pub fn instalar_dependencia(&mut self, nombre: &str, version: &str) -> Result<(), String> {
+    /// Instala una dependencia desde el registro (o caché/builtin) y devuelve
+    /// `(versión_resuelta, sha256)` para el lockfile.
+    pub fn instalar_dependencia(
+        &mut self,
+        nombre: &str,
+        version: &str,
+    ) -> Result<(String, String), String> {
+        // `latest`/`*` se fija a la última versión publicada si está en el índice
+        // local; así la caché y `forja.lock` guardan una versión concreta.
+        let version_real: String = if version.is_empty() || version == "latest" || version == "*" {
+            crate::registro::Index::cargar(&crate::registro::ruta_index())
+                .ok()
+                .and_then(|idx| {
+                    idx.resolver_version(nombre, version)
+                        .map(|v| v.version.clone())
+                })
+                .unwrap_or_else(|| version.to_string())
+        } else {
+            version.to_string()
+        };
+        let version: &str = version_real.as_str();
         let directorio_paquete = self.global_cache.join(nombre).join(version);
         if directorio_paquete.exists() {
+            let sha = sha_de_registro(nombre, version);
             self.installed
                 .insert(nombre.to_string(), version.to_string());
-            return Ok(());
+            return Ok((version.to_string(), sha));
         }
 
         fs::create_dir_all(&directorio_paquete)
@@ -180,9 +249,12 @@ impl PaqueteResolver {
             let dest = directorio_paquete.join(format!("{}.fa", nombre));
             fs::copy(&src, &dest)
                 .map_err(|e| format!("Error copiando paquete builtin '{}': {}", nombre, e))?;
+            let sha = fs::read(&dest)
+                .map(|d| crate::registro::sha256_hex(&d))
+                .unwrap_or_default();
             self.installed
                 .insert(nombre.to_string(), version.to_string());
-            return Ok(());
+            return Ok((version.to_string(), sha));
         }
 
         // No es builtin: intentar consumir del registro ruta_local.
@@ -190,8 +262,10 @@ impl PaqueteResolver {
         // que usaría el servidor remoto registro.forja-lang.dev (deuda futura).
         match crate::registro::instalar_desde_registro(nombre, version, &directorio_paquete) {
             Ok(version_instalada) => {
-                self.installed.insert(nombre.to_string(), version_instalada);
-                Ok(())
+                let sha = sha_de_registro(nombre, &version_instalada);
+                self.installed
+                    .insert(nombre.to_string(), version_instalada.clone());
+                Ok((version_instalada, sha))
             }
             Err(e_registry) => {
                 // si hay registro remoto configurado, intentar allí antes
@@ -205,8 +279,10 @@ impl PaqueteResolver {
                         &directorio_paquete,
                     ) {
                         Ok(version_instalada) => {
-                            self.installed.insert(nombre.to_string(), version_instalada);
-                            return Ok(());
+                            let sha = sha_de_registro(nombre, &version_instalada);
+                            self.installed
+                                .insert(nombre.to_string(), version_instalada.clone());
+                            return Ok((version_instalada, sha));
                         }
                         Err(e_remoto) => {
                             return Err(format!(
@@ -236,6 +312,30 @@ impl PaqueteResolver {
             }
         }
     }
+}
+
+/// SHA-256 registrado para `nombre@version` en el índice local, si existe.
+fn sha_de_registro(nombre: &str, version: &str) -> String {
+    crate::registro::Index::cargar(&crate::registro::ruta_index())
+        .ok()
+        .and_then(|idx| {
+            idx.paquetes
+                .get(nombre)
+                .and_then(|e| e.versiones.get(version))
+                .map(|v| v.sha256.clone())
+        })
+        .unwrap_or_default()
+}
+
+fn version_en_lock(proyecto: &Path, nombre: &str) -> Option<String> {
+    let txt = fs::read_to_string(proyecto.join("forja.lock")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+    let nombre = nombre.split('/').next()?;
+    v.get("paquetes")?
+        .get(nombre)?
+        .get("version")?
+        .as_str()
+        .map(|s| s.to_string())
 }
 
 fn buscar_en_stdlib(base: &Path, ruta_paquete: &Path) -> Option<PathBuf> {

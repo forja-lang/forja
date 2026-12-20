@@ -162,6 +162,16 @@ jobs:
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-interop-rust.sh
+      # Ventana X11 real bajo Xvfb: el clic de xdotool debe llegar al botón.
+      - name: UI X11 con entrada real
+        env:
+          FORJA: target/debug/forja
+        run: bash scripts/probar-ui-x11.sh
+      # Paquetes: registry local, publish, caché, forja.lock y FORJA_LOCKED.
+      - name: Paquetes y lockfile
+        env:
+          FORJA: target/debug/forja
+        run: bash scripts/probar-paquetes.sh
       # La demo completa: migraciones + SQLite + sesión + CSRF + plantillas + CSS.
       - name: Demo web de punta a punta
         run: bash scripts/probar-demo-web.sh
@@ -330,7 +340,7 @@ jobs:
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
       - name: Instalar clang y runtime de UI
-        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
+        run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6 xvfb xdotool
       - name: Compilar la CLI (release)
         run: cargo build --locked --release -p forja-cli
       - name: Medir y comparar con la baseline

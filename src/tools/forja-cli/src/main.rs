@@ -82,8 +82,10 @@ fn main() {
     }
 
     let comando = &args[1];
-    // Sin flags en toda la CLI (incluido el global): decirlo claro.
-    rechazar_flags(&args[1..]);
+    // Sin flags en toda la CLI salvo `aot --target` (cross-compile).
+    if comando != "aot" {
+        rechazar_flags(&args[1..]);
+    }
 
     // Aviso de versión nueva (cacheado 24 h; nunca falla en silencio) y
     // auto-actualización silenciosa si el usuario la activó.

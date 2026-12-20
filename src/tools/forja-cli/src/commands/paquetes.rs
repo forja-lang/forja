@@ -268,6 +268,63 @@ pub(crate) fn cmd_quitar() {
     println!("✅ Dependencia '{}' eliminada", nombre);
 }
 
+/// Carga `forja.lock` (JSON `{version:1, paquetes:{nombre:{version,sha256}}}`).
+fn cargar_lock() -> std::collections::BTreeMap<String, (String, String)> {
+    let mut res = std::collections::BTreeMap::new();
+    let Ok(txt) = std::fs::read_to_string("forja.lock") else {
+        return res;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+        return res;
+    };
+    if let Some(pkgs) = v.get("paquetes").and_then(|p| p.as_object()) {
+        for (n, d) in pkgs {
+            let ver = d
+                .get("version")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let sha = d
+                .get("sha256")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !ver.is_empty() {
+                res.insert(n.clone(), (ver, sha));
+            }
+        }
+    }
+    res
+}
+
+fn guardar_lock(
+    entradas: &std::collections::BTreeMap<String, (String, String)>,
+) -> Result<(), String> {
+    let mut out = String::from("{\n  \"version\": 1,\n  \"paquetes\": {");
+    let mut primero = true;
+    for (nombre, (ver, sha)) in entradas {
+        if !primero {
+            out.push(',');
+        }
+        primero = false;
+        let n = serde_json::to_string(nombre).map_err(|e| e.to_string())?;
+        let v = serde_json::to_string(ver).map_err(|e| e.to_string())?;
+        let s = serde_json::to_string(sha).map_err(|e| e.to_string())?;
+        out.push_str(&format!(
+            "\n    {n}: {{ \"version\": {v}, \"sha256\": {s} }}"
+        ));
+    }
+    if !entradas.is_empty() {
+        out.push_str("\n  ");
+    }
+    out.push_str("}\n}\n");
+    std::fs::write("forja.lock", out).map_err(|e| format!("Error escribiendo forja.lock: {e}"))
+}
+
+fn req_acepta_lock(req: &str, locked: &str) -> bool {
+    req.is_empty() || req == "latest" || req == "*" || req == locked
+}
+
 /// forja install|instalar
 pub(crate) fn cmd_install() {
     let ruta_config = Path::new("forja.json");
@@ -290,30 +347,88 @@ pub(crate) fn cmd_install() {
         return;
     }
 
+    let bloqueado = matches!(
+        std::env::var("FORJA_LOCKED").as_deref(),
+        Ok("1") | Ok("true") | Ok("si") | Ok("sí")
+    );
+    let actualizar = matches!(
+        std::env::var("FORJA_ACTUALIZAR").as_deref(),
+        Ok("1") | Ok("true") | Ok("si") | Ok("sí")
+    );
+    let anteriores = cargar_lock();
+    let mut nuevas: std::collections::BTreeMap<String, (String, String)> =
+        std::collections::BTreeMap::new();
+
     let directorio_proyecto =
         std::env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
     let mut resolver = PaqueteResolver::nuevo(&directorio_proyecto);
+    let mut fallo = false;
 
     println!("📦 Instalando dependencias...");
-    for (nombre, version) in &config.dependencias {
-        print!("   {}@{} ... ", nombre, version);
-        match resolver.instalar_dependencia(nombre, version) {
-            Ok(_) => println!("✅"),
-            Err(e) => println!("❌ {}", e),
-        }
-    }
+    let mut todas: Vec<(String, String)> = Vec::new();
+    todas.extend(
+        config
+            .dependencias
+            .iter()
+            .map(|(n, v)| (n.clone(), v.clone())),
+    );
+    todas.extend(
+        config
+            .dev_dependencias
+            .iter()
+            .map(|(n, v)| (n.clone(), v.clone())),
+    );
 
-    if !config.dev_dependencias.is_empty() {
-        println!("📦 Instalando dev-dependencias...");
-        for (nombre, version) in &config.dev_dependencias {
-            print!("   {}@{} ... ", nombre, version);
-            match resolver.instalar_dependencia(nombre, version) {
-                Ok(_) => println!("✅"),
-                Err(e) => println!("❌ {}", e),
+    for (nombre, req) in &todas {
+        let mut objetivo = req.clone();
+        let previo = anteriores.get(nombre).cloned();
+        if let Some((lv, _)) = &previo {
+            if req_acepta_lock(req, lv) && !actualizar {
+                objetivo = lv.clone();
+            } else if bloqueado {
+                eprintln!(
+                    "❌ forja.lock fija '{}@{}' y forja.json pide '{}' (FORJA_LOCKED)",
+                    nombre, lv, req
+                );
+                fallo = true;
+                continue;
+            }
+        } else if bloqueado {
+            eprintln!("❌ '{}' no está en forja.lock (FORJA_LOCKED)", nombre);
+            fallo = true;
+            continue;
+        }
+        print!("   {}@{} ... ", nombre, objetivo);
+        match resolver.instalar_dependencia(nombre, &objetivo) {
+            Ok((ver, sha)) => {
+                let sha_final = if sha.is_empty() {
+                    previo
+                        .as_ref()
+                        .filter(|(pv, _)| *pv == ver)
+                        .map(|(_, ps)| ps.clone())
+                        .unwrap_or_default()
+                } else {
+                    sha
+                };
+                nuevas.insert(nombre.clone(), (ver.clone(), sha_final));
+                println!("✅ {}", ver);
+            }
+            Err(e) => {
+                println!("❌ {}", e);
+                fallo = true;
             }
         }
     }
 
+    if fallo {
+        eprintln!("❌ Instalación incompleta; no se actualizó forja.lock");
+        process::exit(1);
+    }
+    if let Err(e) = guardar_lock(&nuevas) {
+        eprintln!("❌ {}", e);
+        process::exit(1);
+    }
+    println!("🔒 forja.lock actualizado ({} paquetes)", nuevas.len());
     println!("✅ Instalación completada");
 }
 

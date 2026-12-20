@@ -509,6 +509,39 @@ fn cli_ffi_enlace_automatico_de_funcion_externa() {
 }
 
 #[test]
+fn cli_aot_con_target_del_host() {
+    if std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let triple = match std::process::Command::new("clang")
+        .arg("-dumpmachine")
+        .output()
+    {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => return,
+    };
+    if triple.is_empty() {
+        return;
+    }
+    let directorio_raiz = directorio_raiz_prueba("aot_target");
+    escribir(&directorio_raiz, "p.fa", "escribir(2 + 3)\n");
+    let o = correr(
+        &directorio_raiz,
+        &["aot", "--target", &triple, "p.fa", "p.exe"],
+        None,
+    );
+    assert!(o.status.success(), "{}", salida(&o));
+    let bin = directorio_raiz.join("p.exe");
+    let out = std::process::Command::new(&bin).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "5");
+    let _ = std::fs::remove_dir_all(directorio_raiz);
+}
+
+#[test]
 fn cli_aot_nativo_compila_y_ejecuta() {
     if std::process::Command::new("clang")
         .arg("--version")
@@ -547,11 +580,7 @@ fn cli_aot_falla_sin_fallback_si_no_baja_a_nativo() {
         "no_nativo"
     });
     let nombre_exe = exe.file_name().unwrap().to_str().unwrap();
-    let o = correr(
-        &directorio_raiz,
-        &["aot", "no_nativo.fa", nombre_exe],
-        None,
-    );
+    let o = correr(&directorio_raiz, &["aot", "no_nativo.fa", nombre_exe], None);
     assert!(!o.status.success(), "debía fallar: {}", salida(&o));
     let texto = salida(&o);
     assert!(

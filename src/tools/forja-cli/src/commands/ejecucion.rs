@@ -2,8 +2,23 @@
 
 use super::*;
 
-/// Compila LLVM nativo de Forja a un ejecutable con clang.
+/// Compila LLVM nativo de Forja a un ejecutable con clang (target del host).
 pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<(), String> {
+    compilar_llvm_a_objetivo(fuente, salida, None)
+}
+
+/// Como [`compilar_llvm_a`], con `--target <triple>` opcional para clang
+/// (cross-compile; requiere que clang tenga sysroot/headers del target).
+pub(crate) fn compilar_llvm_a_objetivo(
+    fuente: &str,
+    salida: &std::path::Path,
+    objetivo: Option<&str>,
+) -> Result<(), String> {
+    let objetivo = objetivo.map(|t| t.trim()).filter(|t| !t.is_empty());
+    let t = objetivo.unwrap_or("");
+    let es_windows = cfg!(windows) || t.contains("windows") || t.contains("mingw");
+    let es_macos = cfg!(target_os = "macos") || t.contains("darwin") || t.contains("apple");
+    let es_linux = cfg!(target_os = "linux") || (t.contains("linux") && !es_macos && !es_windows);
     // `compilar_a_llvm_desde` resuelve `importar` y poda lo inalcanzable: la
     // stdlib entera se inlinearía y sus módulos sin usar chocan con el backend
     // (`coincidir` sobre funciones nativas sin tipo declarado). Con la poda,
@@ -17,14 +32,10 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     std::fs::write(&ll, ir).map_err(|e| e.to_string())?;
     // Runtime de soporte (texto, arreglos, tiempo): se compila junto al .ll.
     // En macOS la parte de ventana es Objective-C (Cocoa): archivo .m.
-    let rt = directorio.join(if cfg!(target_os = "macos") {
-        "forja_rt.m"
-    } else {
-        "forja_rt.c"
-    });
+    let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).map_err(|e| e.to_string())?;
     // Apple Clang con Objective-C + LTO es frágil: en macOS sin -flto.
-    let banderas_opt: &[&str] = if cfg!(target_os = "macos") {
+    let banderas_opt: &[&str] = if es_macos {
         &["-O3", "-Wno-override-module"]
     } else {
         &["-O3", "-flto", "-Wno-override-module"]
@@ -51,18 +62,21 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
         return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
     let mut orden = std::process::Command::new(compilador);
+    if let Some(t) = objetivo {
+        orden.arg(format!("--target={t}"));
+    }
     orden.args(banderas).arg("-o").arg(salida).arg(&ll).arg(&rt);
-    if cfg!(windows) {
+    if es_windows {
         // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");
         orden.arg("-lgdi32");
-    } else if cfg!(target_os = "linux") {
+    } else if es_linux {
         // Ventana X11 (`ui.c`): se enlaza contra el runtime del sistema.
         orden.arg("-lm");
         orden.arg("-l:libX11.so.6");
         orden.arg("-pthread");
         orden.arg("-ldl");
-    } else if cfg!(target_os = "macos") {
+    } else if es_macos {
         orden.arg("-framework").arg("Cocoa");
         orden.arg("-framework").arg("CoreGraphics");
         orden.arg("-framework").arg("CoreFoundation");
@@ -75,7 +89,7 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     // directas a `funcion externa` resuelvan en AOT (como en la VM).
     for ruta in &bibliotecas_externas {
         let p = std::path::Path::new(ruta);
-        if cfg!(windows) {
+        if es_windows {
             let import_lib = std::path::PathBuf::from(format!("{ruta}.lib"));
             let import_a = std::path::PathBuf::from(format!("{ruta}.a"));
             if p.exists() {
@@ -89,7 +103,11 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
             } else {
                 orden.arg(ruta);
             }
-        } else if p.exists() || ruta.contains('/') || ruta.ends_with(".so") || ruta.ends_with(".dylib") {
+        } else if p.exists()
+            || ruta.contains('/')
+            || ruta.ends_with(".so")
+            || ruta.ends_with(".dylib")
+        {
             orden.arg(ruta);
             if let Some(dir) = p.parent() {
                 if !dir.as_os_str().is_empty() {

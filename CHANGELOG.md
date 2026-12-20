@@ -5,6 +5,23 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (2)
+
+### Paquetes con lockfile/caché, `aot --target`, X11 real y cierre de lista
+
+- `compiler/forja-registry` + CLI: `forja install` resuelve versiones concretas
+  (`latest`/`*` contra el índice), reutiliza la caché global
+  (`~/.forja/paquetes/nombre/version`) y escribe `forja.lock` con versión y
+  `sha256`; `FORJA_LOCKED=1` exige lock y falla si falta o no coincide;
+  `FORJA_ACTUALIZAR=1` refresca versiones. El resolvedor elige la versión
+  bloqueada/instalada al importar paquetes.
+- `forja aot --target <triple>` pasa `--target` a clang y elige flags de
+  enlace según el SO del triple (cross-compile con el sysroot de clang).
+- `scripts/probar-paquetes.sh`: e2e publish + install + caché + lock + locked.
+- `scripts/probar-ui-x11.sh` + CI: ventana X11 real bajo Xvfb con clic de
+  xdotool.
+- `plans/` y docs vivas actualizadas; `llvm_backend` sigue 116/116.
+
 ## [Sin publicar] - 2026-12-20
 
 ### Interop Rust por cdylib en AOT y VM (`std/ffi`)
