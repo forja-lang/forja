@@ -79,6 +79,10 @@ for _ in $(seq 1 200); do
     sleep 0.1
 done
 echo "$cuerpo" | grep -q "marca-v1" || fallo "la app no respondió con la marca inicial (obtuve '$cuerpo')"
+echo "$cuerpo" | grep -q "/__forja_dev.js" || fallo "la página de dev no inyecta /__forja_dev.js"
+token1="$(curl -s "http://127.0.0.1:$PUERTO/__forja_dev_token" 2>/dev/null || true)"
+[ -n "$token1" ] || fallo "el endpoint /__forja_dev_token no devolvió token"
+curl -s "http://127.0.0.1:$PUERTO/__forja_dev.js" | grep -q "location.reload" || fallo "falta el script de recarga"
 
 # Cambiar el .fa: el watcher tiene que reiniciar la app.
 escribir_app "marca-v2"
@@ -93,8 +97,11 @@ for _ in $(seq 1 300); do
     sleep 0.1
 done
 echo "$cuerpo" | grep -q "marca-v2" || fallo "no se recargó: la página sigue en '$cuerpo'"
+echo "$cuerpo" | grep -q "/__forja_dev.js" || fallo "la página recargada no inyecta /__forja_dev.js"
+token2="$(curl -s "http://127.0.0.1:$PUERTO/__forja_dev_token" 2>/dev/null || true)"
+[ -n "$token2" ] && [ "$token1" != "$token2" ] || fallo "el token de dev no cambió tras el reinicio ($token1 vs $token2)"
 
 grep -q "cambio detectado" "$TMP/dev.log" || fallo "el log de 'web dev' no reporta la recarga"
 
-echo "   GET / -> marca-v1 · edición del .fa · GET / -> marca-v2"
+echo "   GET / -> marca-v1 (con /__forja_dev.js) · edición · GET / -> marca-v2 (token nuevo)"
 echo "✅ forja web dev OK"

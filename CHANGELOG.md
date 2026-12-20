@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (26)
+
+### E2E de `forja web dev` cubre la recarga inyectada
+
+- `scripts/probar-web-dev.sh` ahora verifica que la página incluye
+  `/__forja_dev.js`, que el script hace `location.reload()`, y que el token de
+  `/__forja_dev_token` cambia tras editar el `.fa`.
+- Además corridos en local: `probar-auth`, `probar-sesion`, `probar-web-build`
+  (con `forja-rt` fresco), `probar-demo-web` y `probar-nuevo-web`: todos OK.
+
 ## [Sin publicar] - 2026-12-21 (25)
 
 ### Fix: `/metricas` del servidor web usaba `compartido.mapa_claves`
