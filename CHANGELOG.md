@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (20)
+
+### Fix: `forja-native` compila sin la feature `h2-tls`
+
+- Las llamadas a `native_h2_tls::tls_socket_*` en `sockets.rs` quedaban sin
+  `#[cfg(feature = "h2-tls")]`; compilar `forja-interprete` (o `forja-native`)
+  sin la feature fallaba con `native_h2_tls` no encontrado.
+- Ahora `cargo test -p forja-interprete --lib` pasa con features por defecto
+  **8/8** y `cargo check -p forja-native --no-default-features` OK (además de
+  root `forja` check).
+
 ## [Sin publicar] - 2026-12-21 (19)
 
 ### Intérprete GUI: canales, hilos y seleccionar síncronos (C3)
