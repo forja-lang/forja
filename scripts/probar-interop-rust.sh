@@ -95,8 +95,36 @@ for lado in vm aot; do
         ok=0
     fi
 done
+
+echo "== importar externa + funcion externa (directo) =="
+cat > "$TMP/direct.fa" <<FORJA_DIRECT_EOF
+importar externa "$LIB_FORJA"
+funcion externa sumar(a: Entero, b: Entero) -> Entero;
+funcion externa multiplicar(a: Entero, b: Entero, c: Entero) -> Entero;
+funcion externa saludar(nombre: Texto) -> Texto;
+
+escribir("sumar=" + a_texto(sumar(20, 22)))
+escribir("multiplicar=" + a_texto(multiplicar(2, 3, 4)))
+escribir("saludar=" + saludar("Forja"))
+FORJA_DIRECT_EOF
+cat > "$TMP/esperado_direct.txt" <<'OUT_DIRECT_EOF'
+sumar=42
+multiplicar=24
+saludar=hola Forja
+OUT_DIRECT_EOF
+"$FORJA" ejecutar "$TMP/direct.fa" | tr -d '\r' > "$TMP/direct_vm.out"
+"$FORJA" aot "$TMP/direct.fa" "$TMP/direct.exe" >/dev/null
+"$TMP/direct.exe" | tr -d '\r' > "$TMP/direct_aot.out"
+for lado in vm aot; do
+    if ! diff -u "$TMP/esperado_direct.txt" "$TMP/direct_$lado.out" > "$TMP/direct_$lado.diff"; then
+        echo "❌ funcion externa directa ($lado) difiere:"
+        cat "$TMP/direct_$lado.diff"
+        ok=0
+    fi
+done
+
 if [ "$ok" = 1 ]; then
-    echo "✅ interop Rust cdylib: VM y AOT coinciden"
+    echo "✅ interop Rust cdylib (std/ffi + funcion externa): VM y AOT coinciden"
 else
     exit 1
 fi

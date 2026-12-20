@@ -17,9 +17,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `library/std/ffi`: `obtener_funcion`/`llamar_entero`/`llamar_texto` ahora
   devuelven `Resultado` real (Error si el símbolo no existe o el puntero es
   inválido), igual en VM y AOT.
+- `forja aot` enlaza automáticamente las librerías de `importar externa`
+  (`-Wl,-rpath` en Unix; `.dll.lib`/`.dll.a`/`.dll` en Windows), así que
+  `funcion externa f(...) -> ...;` resuelve directo contra la cdylib sin pasar
+  por `std/ffi`.
 - `scripts/probar-interop-rust.sh` (+ CI): compila una cdylib Rust
-  (`sumar`/`multiplicar`/`saludar`), la consume desde Forja y exige salida
-  idéntica VM/AOT.
+  (`sumar`/`multiplicar`/`saludar`), la consume desde Forja por `std/ffi` y por
+  `funcion externa` directa, y exige salida idéntica VM/AOT.
 
 ## [Sin publicar] - 2026-12-19
 

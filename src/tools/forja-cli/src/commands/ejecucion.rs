@@ -8,8 +8,9 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     // stdlib entera se inlinearía y sus módulos sin usar chocan con el backend
     // (`coincidir` sobre funciones nativas sin tipo declarado). Con la poda,
     // sólo se baja lo que el programa realmente llama.
-    let ir =
-        forja::compilar_a_llvm_desde(fuente, &raiz_proyecto()).map_err(|e| format!("{e:?}"))?;
+    let (ir, bibliotecas_externas) =
+        forja::compilar_a_llvm_desde_con_bibliotecas(fuente, &raiz_proyecto())
+            .map_err(|e| format!("{e:?}"))?;
     let directorio = std::env::temp_dir().join(format!("forja_llvm_{}", std::process::id()));
     std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
     let ll = directorio.join("main.ll");
@@ -69,6 +70,33 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     } else {
         orden.arg("-lm");
         orden.arg("-pthread");
+    }
+    // `importar externa`: pasar las librerías al linker para que las llamadas
+    // directas a `funcion externa` resuelvan en AOT (como en la VM).
+    for ruta in &bibliotecas_externas {
+        let p = std::path::Path::new(ruta);
+        if cfg!(windows) {
+            let import_lib = std::path::PathBuf::from(format!("{ruta}.lib"));
+            let import_a = std::path::PathBuf::from(format!("{ruta}.a"));
+            if p.exists() {
+                if import_lib.exists() {
+                    orden.arg(import_lib);
+                } else if import_a.exists() {
+                    orden.arg(import_a);
+                } else {
+                    orden.arg(p);
+                }
+            } else {
+                orden.arg(ruta);
+            }
+        } else if p.exists() || ruta.contains('/') || ruta.ends_with(".so") || ruta.ends_with(".dylib") {
+            orden.arg(ruta);
+            if let Some(dir) = p.parent() {
+                if !dir.as_os_str().is_empty() {
+                    orden.arg(format!("-Wl,-rpath,{}", dir.display()));
+                }
+            }
+        }
     }
     let out = orden
         .output()

@@ -1594,6 +1594,27 @@ pub fn compilar_a_llvm_desde(
     compilar_a_llvm_programa(programa_para_backend_nativo(codigo, raiz)?)
 }
 
+/// Como [`compilar_a_llvm_desde`] pero además devuelve las rutas de las
+/// librerías declaradas con `importar externa` (para que la CLI las pase al
+/// enlazador y las llamadas directas a `funcion externa` resuelvan en AOT).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn compilar_a_llvm_desde_con_bibliotecas(
+    codigo: &str,
+    raiz: &std::path::Path,
+) -> Result<(String, Vec<String>), Vec<error::ErrorForja>> {
+    let programa = programa_para_backend_nativo(codigo, raiz)?;
+    let mut bibliotecas = Vec::new();
+    for d in &programa.declaraciones {
+        if let ast::Declaracion::ImportarExterna(ruta) = d {
+            if !bibliotecas.contains(ruta) {
+                bibliotecas.push(ruta.clone());
+            }
+        }
+    }
+    let ir = compilar_a_llvm_programa(programa)?;
+    Ok((ir, bibliotecas))
+}
+
 /// Compila a **assembly** resolviendo `importar` y podando lo inalcanzable,
 /// igual que [`compilar_a_llvm_desde`].
 ///
