@@ -5,6 +5,24 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (11)
+
+### Runtime precompilado embebido en `forja` (frío 2.8 s → 0.36 s)
+
+- `src/tools/forja-cli/build.rs`: en perfiles release/dist precompila con clang
+  el runtime (`runtime_core.o` sin UI y `runtime_full.o` con UI/stb) en bitcode
+  LTO (Windows/Linux) o nativo sin LTO (macOS), y lo embebe en el binario. Sin
+  clang o en debug escribe objetos vacíos y el CLI compila desde fuente.
+- `ejecucion.rs`: escribe el objeto embebido en la caché de runtime y enlaza
+  directo; si el link falla (p. ej. clang incompatible) reintenta compilando
+  desde fuente. `--target` sigue compilando desde fuente.
+- Medición local (Windows): `forja aot` consola **fría 0.36 s / caliente
+  0.35 s** (antes 2.8 / 0.31; rustc 0.25). App UI **fría 1.28 s** (antes 5.0),
+  caliente 0.88 s. El binario `forja` crece ~0.9 MB con los objetos embebidos.
+  Rendimiento de ejecución intacto (`parseo` 463 ms, LTO igual).
+- `cli_aot` 4/4; `bench-identico.py` refleja el frío nuevo.
+- Plan vivo: `plans/MEJORAS-COMPILACION.md` (ítem 1 tachado; sigue el 2).
+
 ## [Sin publicar] - 2026-12-20 (10)
 
 ### Menos overhead de arranque de clang en compilación caliente

@@ -89,8 +89,31 @@ pub(crate) fn compilar_llvm_a_objetivo(
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("forja-runtime-cache"));
     std::fs::create_dir_all(&rt_cache_dir).map_err(|e| e.to_string())?;
-    let rt_obj = rt_cache_dir.join(format!("runtime-{:016x}.o", h.finish()));
-    if !rt_obj.exists() {
+    let hash_rt = format!("{:016x}", h.finish());
+    // Runtime precompilado en el build release (mismo source/flags): se escribe
+    // directo a la caché y se enlaza sin invocar clang sobre el C.
+    let embebido: &[u8] = if objetivo.is_none() {
+        if usa_ui {
+            include_bytes!(concat!(env!("OUT_DIR"), "/runtime_full.o")).as_slice()
+        } else {
+            include_bytes!(concat!(env!("OUT_DIR"), "/runtime_core.o")).as_slice()
+        }
+    } else {
+        &[]
+    };
+    let embed_obj = rt_cache_dir.join(format!("runtime-embed-{hash_rt}.o"));
+    let src_obj = rt_cache_dir.join(format!("runtime-src-{hash_rt}.o"));
+    let uso_embed = !embebido.is_empty();
+    let rt_obj = if uso_embed {
+        embed_obj.clone()
+    } else {
+        src_obj.clone()
+    };
+
+    let compilar_runtime_fuente = || -> Result<(), String> {
+        if src_obj.exists() {
+            return Ok(());
+        }
         let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
         std::fs::write(&rt, runtime_src).map_err(|e| e.to_string())?;
         let tmp_obj = directorio.join(format!("runtime-{}.o", std::process::id()));
@@ -111,14 +134,30 @@ pub(crate) fn compilar_llvm_a_objetivo(
             return Err(String::from_utf8_lossy(&out_rt.stderr).into_owned());
         }
         // Otro proceso pudo escribir la misma caché en paralelo.
-        let _ = std::fs::rename(&tmp_obj, &rt_obj);
-        if !rt_obj.exists() {
+        let _ = std::fs::rename(&tmp_obj, &src_obj);
+        if !src_obj.exists() {
             if let Ok(bytes) = std::fs::read(&tmp_obj) {
-                let _ = std::fs::write(&rt_obj, bytes);
+                let _ = std::fs::write(&src_obj, bytes);
             }
         }
         let _ = std::fs::remove_file(&tmp_obj);
+        Ok(())
+    };
+
+    if uso_embed {
+        if !rt_obj.exists() {
+            let tmp = directorio.join(format!("embed-{}.o", std::process::id()));
+            std::fs::write(&tmp, embebido).map_err(|e| e.to_string())?;
+            let _ = std::fs::rename(&tmp, &rt_obj);
+            if !rt_obj.exists() {
+                std::fs::write(&rt_obj, embebido).map_err(|e| e.to_string())?;
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+    } else {
+        compilar_runtime_fuente()?;
     }
+
     let mut orden = std::process::Command::new(compilador);
     if let Some(t) = objetivo {
         orden.arg(format!("--target={t}"));
@@ -182,10 +221,33 @@ pub(crate) fn compilar_llvm_a_objetivo(
     let out = orden
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    if out.status.success() {
+        return Ok(());
     }
-    Ok(())
+    if uso_embed {
+        // Bitcode embebido incompatible con este clang / corrupto: reintentar
+        // compilando el runtime desde fuente (y limpiar la entrada embebida).
+        let _ = std::fs::remove_file(&embed_obj);
+        compilar_runtime_fuente()?;
+        let mut orden2 = std::process::Command::new(compilador);
+        if let Some(t) = objetivo {
+            orden2.arg(format!("--target={t}"));
+        }
+        orden2
+            .args(banderas.iter().copied())
+            .arg("-o")
+            .arg(salida)
+            .arg(&ll)
+            .arg(&src_obj);
+        let out2 = orden2
+            .output()
+            .map_err(|e| format!("{compilador} no disponible: {e}"))?;
+        if out2.status.success() {
+            return Ok(());
+        }
+        return Err(String::from_utf8_lossy(&out2.stderr).into_owned());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
 /// Directorio de caché de ejecutables nativos (`target/forja-cache`).
