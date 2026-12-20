@@ -5,6 +5,23 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (19)
+
+### Intérprete GUI: canales, hilos y seleccionar síncronos (C3)
+
+- `canal()` / `canal(cap)`: extremos emisor/receptor con cola compartida; tokens
+  `\0__canal_env:id` / `\0__canal_rec:id` para sobrevivir al almacén/mapas.
+- `hilo { ... }`: el intérprete tree-walking no tiene planificador; ejecuta el
+  cuerpo al momento (síncrono) y guarda el resultado; `.unir()` lo devuelve.
+- Métodos de canal: `enviar`, `recibir`, `try_recibir`/`intentar_recibir`,
+  `cerrar`; `.unir()`/`.join()` en hilo.
+- `seleccionar { caso ... }`: elige la primera recepción con mensaje; si no hay
+  ninguno ejecuta el brazo `otro`/`tiempo` como default.
+- `esperar()` no-op en intérprete; `tipo(canal/hilo)` y `a_texto` muestran
+  `canal`/`hilo`/`<canal>`/`<hilo>`.
+- Tests `canal_hilo_y_unir_en_interprete` y `seleccionar_elige_canal_con_mensaje`;
+  `forja-interprete` **8/8** (`--no-default-features`); `forja` check OK.
+
 ## [Sin publicar] - 2026-12-21 (18)
 
 ### Intérprete GUI: closures y llamadas indirectas (C3 parcial)

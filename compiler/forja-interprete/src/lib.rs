@@ -39,7 +39,7 @@ pub trait AlmacenValores {
 //   - Soporta llamadas a funciones definidas en el AST y funciones nativas
 
 use forja_syntax::ast::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::{Add, Div, Mul, Sub};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -257,6 +257,12 @@ impl Valor {
         if id_de_clausura(self).is_some() {
             return "<funcion>".to_string();
         }
+        if id_canal_env(self).is_some() || id_canal_rec(self).is_some() {
+            return "<canal>".to_string();
+        }
+        if id_hilo(self).is_some() {
+            return "<hilo>".to_string();
+        }
         match self {
             Valor::Texto(s) => s.clone(),
             Valor::Entero(n) => n.to_string(),
@@ -361,6 +367,7 @@ fn obtener_nativas() -> HashMap<&'static str, FuncionNativa> {
     m.insert("escribir", nativa_escribir);
     m.insert("salir_app", nativa_salir_app);
     m.insert("empujar", nativa_empujar);
+    m.insert("esperar", nativa_esperar);
     // SQLite
     // Archivo
     // JSON
@@ -512,6 +519,12 @@ fn nativa_tipo(args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Valor, S
     if id_de_clausura(val).is_some() {
         return Ok(Valor::Texto("funcion".to_string()));
     }
+    if id_canal_env(val).is_some() || id_canal_rec(val).is_some() {
+        return Ok(Valor::Texto("canal".to_string()));
+    }
+    if id_hilo(val).is_some() {
+        return Ok(Valor::Texto("hilo".to_string()));
+    }
     let nombre = match val {
         Valor::Entero(_) => "entero",
         Valor::Decimal(_) => "decimal",
@@ -553,6 +566,12 @@ fn nativa_salir_app(args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Val
     #[cfg(not(target_arch = "wasm32"))]
     std::process::exit(0);
     #[cfg(target_arch = "wasm32")]
+    Ok(Valor::Nulo)
+}
+
+/// `esperar(segundos)` — el intérprete no duerme en hilos (síncrono): no-op
+/// para que los ejemplos/callbacks con esperas no fallen (la VM sí espera).
+fn nativa_esperar(_args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Valor, String> {
     Ok(Valor::Nulo)
 }
 
@@ -777,6 +796,106 @@ fn ejecutar_clausura(
         }
     }
     evaluar_bloque(&cl.cuerpo, &mut ambito, almacen, declaraciones)
+}
+
+// ── Canales e hilos (ejecución síncrona) ─────────────────────────────
+// El intérprete tree-walking no tiene planificador: `hilo { ... }` ejecuta el
+// cuerpo al momento (los envíos quedan en la cola del canal) y `.unir()`
+// devuelve el resultado guardado. Los extremos viajan como tokens de texto,
+// igual que las closures, para sobrevivir al almacén/mapas del host.
+const PREFIJO_CANAL_ENV: &str = "\u{0}__canal_env:";
+const PREFIJO_CANAL_REC: &str = "\u{0}__canal_rec:";
+const PREFIJO_HILO: &str = "\u{0}__hilo:";
+
+static CANALES: OnceLock<Mutex<HashMap<u64, VecDeque<Valor>>>> = OnceLock::new();
+static HILOS: OnceLock<Mutex<HashMap<u64, Valor>>> = OnceLock::new();
+static SIGUIENTE_ESPECIAL: AtomicU64 = AtomicU64::new(1);
+
+fn registro_canales() -> &'static Mutex<HashMap<u64, VecDeque<Valor>>> {
+    CANALES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+fn registro_hilos() -> &'static Mutex<HashMap<u64, Valor>> {
+    HILOS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+fn token_id(v: &Valor, prefijo: &str) -> Option<u64> {
+    let Valor::Texto(s) = v else { return None };
+    s.strip_prefix(prefijo)?.parse().ok()
+}
+fn id_canal_env(v: &Valor) -> Option<u64> {
+    token_id(v, PREFIJO_CANAL_ENV)
+}
+fn id_canal_rec(v: &Valor) -> Option<u64> {
+    token_id(v, PREFIJO_CANAL_REC)
+}
+fn id_hilo(v: &Valor) -> Option<u64> {
+    token_id(v, PREFIJO_HILO)
+}
+fn crear_canal() -> Valor {
+    let id = SIGUIENTE_ESPECIAL.fetch_add(1, Ordering::Relaxed);
+    registro_canales()
+        .lock()
+        .expect("registro de canales")
+        .insert(id, VecDeque::new());
+    Valor::Arreglo(vec![
+        Valor::Texto(format!("{PREFIJO_CANAL_ENV}{id}")),
+        Valor::Texto(format!("{PREFIJO_CANAL_REC}{id}")),
+    ])
+}
+fn llamar_metodo_especial(metodo: &str, obj: &Valor, args: &[Valor]) -> Option<Result<Valor, String>> {
+    if let Some(id) = id_canal_env(obj) {
+        if metodo == "enviar" {
+            let Some(v) = args.first() else {
+                return Some(Err("canal.enviar(valor) requiere un argumento".to_string()));
+            };
+            let mut canales = match registro_canales().lock() {
+                Ok(c) => c,
+                Err(_) => return Some(Err("registro de canales bloqueado".to_string())),
+            };
+            let Some(cola) = canales.get_mut(&id) else {
+                return Some(Err("canal no encontrado".to_string()));
+            };
+            cola.push_back(v.clone());
+            return Some(Ok(Valor::Nulo));
+        }
+        if metodo == "cerrar" {
+            return Some(Ok(Valor::Nulo));
+        }
+    }
+    if let Some(id) = id_canal_rec(obj) {
+        if metodo == "try_recibir" {
+            let mut canales = match registro_canales().lock() {
+                Ok(c) => c,
+                Err(_) => return Some(Err("registro de canales bloqueado".to_string())),
+            };
+            return Some(Ok(canales
+                .get_mut(&id)
+                .and_then(|c| c.pop_front())
+                .unwrap_or(Valor::Nulo)));
+        }
+        if metodo == "recibir" || metodo == "intentar_recibir" || metodo == "recv" {
+            let mut canales = match registro_canales().lock() {
+                Ok(c) => c,
+                Err(_) => return Some(Err("registro de canales bloqueado".to_string())),
+            };
+            let v = canales.get_mut(&id).and_then(|c| c.pop_front());
+            return Some(match v {
+                Some(v) => Ok(v),
+                None if metodo == "intentar_recibir" => Ok(Valor::Nulo),
+                None => Err("canal.recibir() sin mensajes (el intérprete no bloquea)".to_string()),
+            });
+        }
+    }
+    if let Some(id) = id_hilo(obj) {
+        if metodo == "unir" || metodo == "join" {
+            let r = registro_hilos()
+                .lock()
+                .ok()
+                .and_then(|h| h.get(&id).cloned())
+                .unwrap_or(Valor::Nulo);
+            return Some(Ok(r));
+        }
+    }
+    None
 }
 
 pub fn ejecutar_funcion(
@@ -1283,6 +1402,9 @@ fn evaluar_declaracion(
                         return Ok(retorno);
                     }
                 }
+                if let Some(r) = llamar_metodo_especial(metodo, &obj_val, &args) {
+                    return r;
+                }
                 let mut metodo_args = vec![obj_val];
                 metodo_args.extend(args);
                 let resultado = ejecutar_funcion(metodo, &metodo_args, declaraciones, almacen)?;
@@ -1319,9 +1441,17 @@ fn evaluar_declaracion(
             variables, valor, ..
         } => {
             let val = evaluar_expresion(valor, ambito, almacen, declaraciones)?;
-            for var in variables {
-                ambito.asignar(var.clone(), val.clone());
-                almacen.fijar(var, val.to_json_valor());
+            if let Valor::Arreglo(items) = &val {
+                for (i, var) in variables.iter().enumerate() {
+                    let v = items.get(i).cloned().unwrap_or(Valor::Nulo);
+                    ambito.asignar(var.clone(), v.clone());
+                    almacen.fijar(var, v.to_json_valor());
+                }
+            } else {
+                for var in variables {
+                    ambito.asignar(var.clone(), val.clone());
+                    almacen.fijar(var, val.to_json_valor());
+                }
             }
             Ok(Valor::Nulo)
         }
@@ -1734,11 +1864,27 @@ fn evaluar_expresion(
         // ── Grupo (expresión agrupada) ────────────────────────
         Expresion::Grupo(inner) => evaluar_expresion(inner, ambito, almacen, declaraciones),
 
-        // ── Hilo ligero ───────────────────────────────────────
-        Expresion::Hilo { .. } => Err("Hilos ligeros no soportados en runtime GUI".to_string()),
+        // ── Hilo ligero (síncrono en el intérprete) ───────────
+        Expresion::Hilo { cuerpo } => {
+            let mut hijo = Ambito {
+                variables: ambito.obtener_todas().clone(),
+            };
+            let resultado = evaluar_bloque(cuerpo, &mut hijo, almacen, declaraciones)?;
+            let id = SIGUIENTE_ESPECIAL.fetch_add(1, Ordering::Relaxed);
+            registro_hilos()
+                .lock()
+                .map_err(|_| "registro de hilos bloqueado".to_string())?
+                .insert(id, resultado);
+            Ok(Valor::Texto(format!("{PREFIJO_HILO}{id}")))
+        }
 
         // ── Canal ─────────────────────────────────────────────
-        Expresion::CanalNuevo(_) => Err("Canales no soportados en runtime GUI".to_string()),
+        Expresion::CanalNuevo(capacidad) => {
+            if let Some(cap) = capacidad {
+                let _ = evaluar_expresion(cap, ambito, almacen, declaraciones)?;
+            }
+            Ok(crear_canal())
+        }
 
         // ── Try (propagación de error) ────────────────────────
         Expresion::Try(inner) => {
@@ -1751,7 +1897,37 @@ fn evaluar_expresion(
         }
 
         // ── Seleccionar ───────────────────────────────────────
-        Expresion::Seleccionar { .. } => Err("Seleccionar no soportado en runtime GUI".to_string()),
+        Expresion::Seleccionar { brazos } => {
+            // Elige el primer brazo de recepción con un mensaje disponible;
+            // si ninguno lo tiene, el primer `otro`/tiempo como default.
+            let mut default: Option<usize> = None;
+            for (i, brazo) in brazos.iter().enumerate() {
+                if let Some((nombre, expr)) = &brazo.recepcion {
+                    let canal_val = evaluar_expresion(expr, ambito, almacen, declaraciones)?;
+                    let Some(id) = id_canal_rec(&canal_val) else {
+                        return Err("seleccionar: la expresión no es un canal receptor".to_string());
+                    };
+                    let msg = registro_canales()
+                        .lock()
+                        .map_err(|_| "registro de canales bloqueado".to_string())?
+                        .get_mut(&id)
+                        .and_then(|c| c.pop_front());
+                    if let Some(v) = msg {
+                        if nombre != "_" {
+                            ambito.asignar(nombre.clone(), v.clone());
+                            almacen.fijar(nombre, v.to_json_valor());
+                        }
+                        return evaluar_bloque(&brazo.cuerpo, ambito, almacen, declaraciones);
+                    }
+                } else if default.is_none() {
+                    default = Some(i);
+                }
+            }
+            if let Some(i) = default {
+                return evaluar_bloque(&brazos[i].cuerpo, ambito, almacen, declaraciones);
+            }
+            Ok(Valor::Nulo)
+        }
 
         // ── Asignación como expresión ─────────────────────────
         Expresion::Asignacion { variable, valor } => {
@@ -1928,6 +2104,10 @@ fn evaluar_expresion(
             let obj_val = evaluar_expresion(objeto, ambito, almacen, declaraciones)?;
             for arg in argumentos {
                 valores.push(evaluar_expresion(arg, ambito, almacen, declaraciones)?);
+            }
+
+            if let Some(r) = llamar_metodo_especial(metodo, &obj_val, &valores) {
+                return r;
             }
 
             // `p.metodo(args)`: si `p` es una instancia, se ejecuta el método de
@@ -2136,6 +2316,57 @@ mod pruebas_control {
         let decls = declaraciones_de(fuente);
         let almacen = AlmacenPrueba::default();
         ejecutar_funcion(funcion, &[], &decls, &almacen)
+    }
+
+    #[test]
+    fn canal_hilo_y_unir_en_interprete() {
+        let resultado = ejecutar(
+            r#"
+funcion calcular() -> Texto {
+    variable emisor, receptor = canal()
+    hilo {
+        emisor.enviar(41)
+    }
+    variable x = receptor.recibir()
+    variable h = hilo { retornar x + 1 }
+    variable vacio = receptor.try_recibir()
+    retornar a_texto(h.unir()) + ":" + a_texto(vacio == nulo) + ":" + tipo(emisor)
+}
+"#,
+            "calcular",
+        );
+        assert_eq!(
+            resultado.expect("canal/hilo"),
+            Valor::Texto("42:verdadero:canal".to_string())
+        );
+    }
+
+    #[test]
+    fn seleccionar_elige_canal_con_mensaje() {
+        let resultado = ejecutar(
+            r#"
+funcion calcular() -> Texto {
+    variable e1, r1 = canal()
+    variable e2, r2 = canal()
+    hilo { e2.enviar("dos") }
+    variable res = "sin elegir"
+    seleccionar {
+        caso m = r1 {
+            res = "r1:" + m
+        }
+        caso m = r2 {
+            res = "r2:" + m
+        }
+        otro {
+            res = "otro"
+        }
+    }
+    retornar res
+}
+"#,
+            "calcular",
+        );
+        assert_eq!(resultado.expect("seleccionar"), Valor::Texto("r2:dos".to_string()));
     }
 
     #[test]
