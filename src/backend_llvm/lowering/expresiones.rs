@@ -4123,7 +4123,7 @@ impl Lowering {
                 pa,
                 clase,
                 a,
-                i + 1
+                i
             ));
             let pb = self.r();
             self.linea(&format!(
@@ -4131,7 +4131,7 @@ impl Lowering {
                 pb,
                 clase,
                 b,
-                i + 1
+                i
             ));
             let va = self.cargar(&pa, t);
             let vb = self.cargar(&pb, t);
@@ -4209,7 +4209,7 @@ impl Lowering {
                 p,
                 clase,
                 obj,
-                i + 1
+                i
             ));
             let v = self.cargar(&p, t);
             let valor = match t {
@@ -4512,8 +4512,6 @@ impl Lowering {
         c.campos
             .iter()
             .position(|(n, _)| n == campo)
-            // +1: la palabra 0 del objeto es el tag de la clase.
-            .map(|i| i + 1)
             .ok_or_else(|| format!("la clase `{clase}` no tiene el campo `{campo}`"))
     }
 
@@ -4558,12 +4556,12 @@ impl Lowering {
             })
             .ok_or_else(|| format!("clase `{clase}` desconocida"))?;
         let (n, ctor) = informacion;
-        let bytes = ((n + 1).max(1) * 8).to_string();
+        let bytes = (n.max(1) * 8).to_string();
         let r = self.r();
         self.linea(&format!("{} = call ptr @forja_alloc(i64 {})", r, bytes));
-        // Palabra 0: tag de la clase (lo consulta el despacho dinámico).
+        // Tag de la clase en la cabecera del objeto (lo consulta despacho).
         let tag = self.clases.get(clase).map(|c| c.tag).unwrap_or(0);
-        self.linea(&format!("store i64 {}, ptr {}", tag, r));
+        self.linea(&format!("call void @forja_clase_tag_poner(ptr {}, i64 {})", r, tag));
         // `nuevo Caja { campo: valor }`: el parser lo entrega como un mapa con
         // los campos por nombre (sin constructor). Antes se ignoraba y los
         // campos quedaban en cero (`721`: `persona = 0 (0)`).
@@ -5079,8 +5077,7 @@ impl Lowering {
                 c.campos
                     .iter()
                     .position(|(cn, _)| cn == campo)
-                    // +1: la palabra 0 del objeto es el tag de la clase.
-                    .map(|i| (c.tag, n.clone(), i + 1, c.campos[i].1.clone()))
+                    .map(|i| (c.tag, n.clone(), i, c.campos[i].1.clone()))
             })
             .collect()
     }
@@ -5125,7 +5122,7 @@ impl Lowering {
         self.linea(&format!("br label %{}", fin));
         self.etiqueta(&con_tag);
         let tag = self.r();
-        self.linea(&format!("{} = load i64, ptr {}", tag, obj));
+        self.linea(&format!("{} = call i64 @forja_clase_tag(ptr {})", tag, obj));
         let desconocido = self.bloque("despacho.sin_clase");
         let casos: Vec<String> = tags.iter().map(|_| self.bloque("despacho.caso")).collect();
         let ramas: Vec<String> = tags

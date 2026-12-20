@@ -5,6 +5,24 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (4)
+
+### Objetos de clase sin palabra de tag y alineación 8 (RSS ≤ Rust)
+
+- El tag de clase se guarda en los bits altos de `tam` de la cabecera GC
+  (`0x7FFFF` tamaño, 13 bits de tag); `%Clase` ya no tiene la palabra 0 de tag
+  y los campos empiezan en el índice 0. Funciones nuevas `forja_clase_tag_poner`
+  / `forja_clase_tag` (despacho dinámico por cabecera); objetos nativos
+  (Timer/ReportePerfilado/SalidaProceso) actualizados al nuevo layout.
+- `forja_alloc` alinea a **8 B** (antes 16): un objeto de 24 B como `Nodo`
+  ocupa 24+8=32 B (antes 32+8=40). Free lists por buckets de 8 B (128 buckets);
+  validación GC `tam & 7`. Umbral de GC "casi todo vivo" baja a ≥50% para que
+  `stress` no entre en ciclos de GC extra por el nuevo ratio payload/cabecera.
+- Resultados: `stress` RSS **196.3 → 158.0 MiB** (Rust 158.9), 73 ms (0.26×);
+  `erroresanidados` RSS **647.4 → 518.9 MiB** (Rust 582.9), 321 ms (0.24×);
+  `parseo` 474 ms (0.90×); `llvm_backend` 119/119, `llvm_runtime` 11/11;
+  baselines regeneradas.
+
 ## [Sin publicar] - 2026-12-21 (3)
 
 ### Parser: campos de clase con `variable` ya no duplican palabras

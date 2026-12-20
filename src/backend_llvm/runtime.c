@@ -71,16 +71,22 @@
  * desde bloques de 1 MB, alineado a 16 bytes (ABI). Los pedidos grandes van
  * directo a `calloc`. */
 #define FORJA_ARENA_BLOQUE (1024 * 1024)
-#define FORJA_GC_MAGIA 0x0A4A4141U
+#define FORJA_GC_MAGIA 0x004A4141U
 #define FORJA_GC_MARCA (1U << 31)
 #define FORJA_GC_REGISTRADO (1U << 30)
 #define FORJA_GC_TEXTO (1U << 29)
 #define FORJA_GC_LIBRE (1U << 28)
-#define FORJA_GC_FLAGS (FORJA_GC_MARCA | FORJA_GC_REGISTRADO | FORJA_GC_TEXTO | FORJA_GC_LIBRE)
+#define FORJA_GC_GRANDE (1U << 27)
+#define FORJA_GC_FLAGS (FORJA_GC_MARCA | FORJA_GC_REGISTRADO | FORJA_GC_TEXTO | FORJA_GC_LIBRE | FORJA_GC_GRANDE)
 #define FORJA_GC_MAGIA_BITS (FORJA_GC_MAGIA & ~FORJA_GC_FLAGS)
+/* En objetos chicos, los bits altos de `tam` guardan el tag de clase
+ * (13 bits: shift 19) y los bajos el tamaño en bytes (hasta 512 KiB). */
+#define FORJA_GC_TAM_MASK 0x0007FFFFU
+#define FORJA_GC_TAG_SHIFT 19
+#define FORJA_GC_TAG_MASK 0x1FFFU
 #define FORJA_GC_UMBRAL_MIN (16 * 1024 * 1024)
 static int64_t forja_gc_umbral = FORJA_GC_UMBRAL_MIN;
-#define FORJA_GC_BUCKETS 64
+#define FORJA_GC_BUCKETS 128
 /* Cabecera de 8 bytes: tam (payload, múltiplo de 16) y estado (magia +
  * flags). El payload va en cabecera+8 y queda alineado a 16 si el bloque
  * arranca alineado. */
@@ -210,12 +216,27 @@ static int forja_en_arena(const void *p) {
     return r;
 }
 
+void forja_clase_tag_poner(void *obj, int64_t tag) {
+    if (!obj) return;
+    ForjaObjCab *h = (ForjaObjCab *)((char *)obj - FORJA_GC_CAB);
+    uint32_t t = (uint32_t)tag & FORJA_GC_TAG_MASK;
+    h->tam = (h->tam & FORJA_GC_TAM_MASK) | (t << FORJA_GC_TAG_SHIFT);
+}
+
+int64_t forja_clase_tag(const void *obj) {
+    if (!obj || !forja_en_arena(obj)) return 0;
+    const ForjaObjCab *h = (const ForjaObjCab *)((const char *)obj - FORJA_GC_CAB);
+    if ((h->estado & FORJA_GC_MAGIA_BITS) != FORJA_GC_MAGIA ||
+        (h->estado & FORJA_GC_GRANDE)) return 0;
+    return (int64_t)((h->tam >> FORJA_GC_TAG_SHIFT) & FORJA_GC_TAG_MASK);
+}
+
 /* Saca una cabecera libre del tamaño pedido (o una mayor para tamaños
  * grandes), o NULL. Devuelve el payload ya en cero. */
 static void *forja_gc_tomar_libre(int64_t n) {
     ForjaObjCab *h = NULL;
-    if (n <= FORJA_GC_BUCKETS * 16) {
-        int b = (int)(n / 16) - 1;
+    if (n <= FORJA_GC_BUCKETS * 8) {
+        int b = (int)(n / 8) - 1;
         h = forja_gc_libres_chico[b];
         if (h) forja_gc_libres_chico[b] = *(ForjaObjCab **)((char *)h + FORJA_GC_CAB);
     } else {
@@ -230,7 +251,8 @@ static void *forja_gc_tomar_libre(int64_t n) {
         }
     }
     if (!h) return NULL;
-    int64_t cap = h->tam;
+    int64_t cap = h->tam & FORJA_GC_TAM_MASK;
+    h->tam = (uint32_t)cap;
     void *payload = (void *)((char *)h + FORJA_GC_CAB);
     h->estado = FORJA_GC_MAGIA;
     memset(payload, 0, (size_t)cap);
@@ -243,9 +265,11 @@ static void forja_gc_marcar(void *p, uint32_t flag) {
 }
 
 static void forja_gc_guardar_libre(ForjaObjCab *h, void *payload) {
+    int64_t tam = h->tam & FORJA_GC_TAM_MASK;
+    h->tam = (uint32_t)tam;
     h->estado = FORJA_GC_MAGIA | FORJA_GC_LIBRE;
-    if (h->tam <= FORJA_GC_BUCKETS * 16) {
-        int b = (int)(h->tam / 16) - 1;
+    if (tam <= FORJA_GC_BUCKETS * 8) {
+        int b = (int)(tam / 8) - 1;
         *(ForjaObjCab **)payload = forja_gc_libres_chico[b];
         forja_gc_libres_chico[b] = h;
     } else {
@@ -275,7 +299,9 @@ void forja_gc_global(void *addr) {
 
 void *forja_alloc(int64_t bytes) {
     int64_t n = bytes > 0 ? bytes : 1;
-    n = (n + 15) & ~(int64_t)15;
+    /* Alineación 8 (todos los campos Forja son i64/ptr/double): antes 16
+     * redondeaba objetos de 24 B a 32 B (+8 B por objeto, p. ej. Nodo). */
+    n = (n + 7) & ~(int64_t)7;
     if (forja_gc_listo && !forja_gc_activo && !forja_gc_bloqueado &&
         forja_gc_pendiente >= forja_gc_umbral) {
         forja_gc_paso();
@@ -291,7 +317,7 @@ void *forja_alloc(int64_t bytes) {
         }
         ForjaObjCab *h = (ForjaObjCab *)(base + 8);
         h->tam = (uint32_t)n;
-        h->estado = FORJA_GC_MAGIA;
+        h->estado = FORJA_GC_MAGIA | FORJA_GC_GRANDE;
         registrar_bloque(base, total + 8, 0);
         forja_arena_salir();
         return base + 16;
@@ -1527,7 +1553,8 @@ static ForjaObjCab *forja_gc_cabecera(const void *p) {
     if (x <= ini + 15 || x >= fin) return NULL;
     ForjaObjCab *h = (ForjaObjCab *)(x - FORJA_GC_CAB);
     if ((h->estado & FORJA_GC_MAGIA_BITS) != FORJA_GC_MAGIA) return NULL;
-    if (h->tam == 0 || (h->tam & 15U) != 0 || x + (uintptr_t)h->tam > fin) return NULL;
+    uint32_t tam = (h->estado & FORJA_GC_GRANDE) ? h->tam : (h->tam & FORJA_GC_TAM_MASK);
+    if (tam == 0 || (tam & 7U) != 0 || x + (uintptr_t)tam > fin) return NULL;
     return h;
 }
 
@@ -1603,7 +1630,8 @@ static void forja_gc_procesar(void) {
             continue;
         }
 #endif
-        forja_gc_marcar_palabras(p, h->tam);
+        uint32_t tam = (h->estado & FORJA_GC_GRANDE) ? h->tam : (h->tam & FORJA_GC_TAM_MASK);
+        forja_gc_marcar_palabras(p, (int64_t)tam);
     }
 }
 
@@ -1660,12 +1688,13 @@ static void forja_gc_recolectar(void) {
         while (off + 8 <= b->usado) {
             ForjaObjCab *h = (ForjaObjCab *)(b->inicio + off);
             if ((h->estado & FORJA_GC_MAGIA_BITS) != FORJA_GC_MAGIA) break;
-            int64_t paso = FORJA_GC_CAB + (int64_t)h->tam;
-            if (h->tam == 0 || off + paso > b->usado) break;
+            int64_t tam = (int64_t)(h->tam & FORJA_GC_TAM_MASK);
+            int64_t paso = FORJA_GC_CAB + tam;
+            if (tam == 0 || off + paso > b->usado) break;
             if (!(h->estado & FORJA_GC_LIBRE)) {
                 if (h->estado & FORJA_GC_MARCA) {
                     h->estado &= ~FORJA_GC_MARCA;
-                    vivos_bytes += h->tam;
+                    vivos_bytes += tam;
                 } else {
                     char *payload = b->inicio + off + FORJA_GC_CAB;
                     if (h->estado & FORJA_GC_REGISTRADO) forja_reg_quitar(payload);
@@ -1679,7 +1708,7 @@ static void forja_gc_recolectar(void) {
      * que reclamar: desactivar el GC evita reescanear cientos de MB (O(n²)).
      * Si no, el próximo umbral crece con lo vivo para que el costo amortizado
      * sea lineal. */
-    if (total_arena > 0 && vivos_bytes * 4 >= total_arena * 3) {
+    if (total_arena > 0 && vivos_bytes * 2 >= total_arena) {
         forja_gc_umbral = INT64_MAX;
     } else {
         int64_t siguiente = vivos_bytes > (INT64_MAX / 8) ? INT64_MAX : vivos_bytes * 8;
@@ -5877,12 +5906,12 @@ static ForjaPerfil *forja_perfil_buscar(const char *etiqueta, int crear) {
  * tiempo_medio_us }` con el tag de la clase en la palabra 0. */
 static void *forja_perfil_objeto(const char *etiqueta, int64_t total_ms, int64_t iteraciones,
                                 int64_t tag) {
-    int64_t *obj = (int64_t *)forja_alloc(5 * 8);
-    obj[0] = tag;
-    obj[1] = (int64_t)(intptr_t)forja_dup(etiqueta ? etiqueta : "");
-    obj[2] = total_ms;
-    obj[3] = iteraciones;
-    obj[4] = iteraciones > 0 ? total_ms / iteraciones : 0;
+    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
+    forja_clase_tag_poner(obj, tag);
+    obj[0] = (int64_t)(intptr_t)forja_dup(etiqueta ? etiqueta : "");
+    obj[1] = total_ms;
+    obj[2] = iteraciones;
+    obj[3] = iteraciones > 0 ? total_ms / iteraciones : 0;
     return obj;
 }
 
@@ -6595,11 +6624,11 @@ void *forja_csv_generar_con_cabeceras(void *cabeceras, void *filas) {
 /* Objeto `Timer { id, duracion_ms, activo }` (los tres campos son Entero). */
 void *forja_temporizador_nuevo(int64_t duracion_ms, int64_t tag) {
     static int64_t contador = 0;
-    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
-    obj[0] = tag;
-    obj[1] = contador++;
-    obj[2] = duracion_ms;
-    obj[3] = 1;
+    int64_t *obj = (int64_t *)forja_alloc(3 * 8);
+    forja_clase_tag_poner(obj, tag);
+    obj[0] = contador++;
+    obj[1] = duracion_ms;
+    obj[2] = 1;
     return obj;
 }
 
@@ -6802,11 +6831,11 @@ void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *d
         if (out_r) CloseHandle(out_r); if (out_w) CloseHandle(out_w);
         if (err_r) CloseHandle(err_r); if (err_w) CloseHandle(err_w);
         if (in_r) CloseHandle(in_r); if (in_w) CloseHandle(in_w);
-        int64_t *obj = (int64_t *)forja_alloc(4 * 8);
-        obj[0] = tag;
-        obj[1] = (int64_t)(intptr_t)forja_dup("");
-        obj[2] = (int64_t)(intptr_t)forja_dup("no se pudo crear el proceso");
-        obj[3] = -1;
+        int64_t *obj = (int64_t *)forja_alloc(3 * 8);
+        forja_clase_tag_poner(obj, tag);
+        obj[0] = (int64_t)(intptr_t)forja_dup("");
+        obj[1] = (int64_t)(intptr_t)forja_dup("no se pudo crear el proceso");
+        obj[2] = -1;
         return obj;
     }
     SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
@@ -6856,17 +6885,17 @@ void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *d
     }
     CloseHandle(out_r);
     CloseHandle(err_r);
-    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
-    obj[0] = tag;
+    int64_t *obj = (int64_t *)forja_alloc(3 * 8);
+    forja_clase_tag_poner(obj, tag);
     char *t_out = forja_texto_alloc((int64_t)n_out + 1);
     memcpy(t_out, salida_out, n_out + 1);
     char *t_err = forja_texto_alloc((int64_t)n_err + 1);
     memcpy(t_err, salida_err, n_err + 1);
     free(salida_out);
     free(salida_err);
-    obj[1] = (int64_t)(intptr_t)t_out;
-    obj[2] = (int64_t)(intptr_t)t_err;
-    obj[3] = codigo;
+    obj[0] = (int64_t)(intptr_t)t_out;
+    obj[1] = (int64_t)(intptr_t)t_err;
+    obj[2] = codigo;
     return obj;
 }
 #else
@@ -6923,17 +6952,17 @@ void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *d
         codigo = WIFEXITED(estado) ? WEXITSTATUS(estado) : -1;
         (void)n2;
     }
-    int64_t *obj = (int64_t *)forja_alloc(4 * 8);
-    obj[0] = tag;
+    int64_t *obj = (int64_t *)forja_alloc(3 * 8);
+    forja_clase_tag_poner(obj, tag);
     char *t_out = forja_texto_alloc((int64_t)strlen(salida_out) + 1);
     strcpy(t_out, salida_out);
     char *t_err = forja_texto_alloc((int64_t)strlen(salida_err) + 1);
     strcpy(t_err, salida_err);
     free(salida_out);
     free(salida_err);
-    obj[1] = (int64_t)(intptr_t)t_out;
-    obj[2] = (int64_t)(intptr_t)t_err;
-    obj[3] = codigo;
+    obj[0] = (int64_t)(intptr_t)t_out;
+    obj[1] = (int64_t)(intptr_t)t_err;
+    obj[2] = codigo;
     return obj;
 }
 #endif

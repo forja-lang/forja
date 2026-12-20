@@ -355,6 +355,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("_ffi_llamar_entero", "i64 (i64, ptr)"),
     ("_ffi_llamar_texto", "ptr (i64, ptr)"),
     ("forja_gc_fondo", "void (ptr)"),
+    ("forja_clase_tag_poner", "void (ptr, i64)"),
+    ("forja_clase_tag", "i64 (ptr)"),
     ("forja_gc_global", "void (ptr)"),
     ("forja_imprimir_dinamico", "void (ptr)"),
     ("forja_a_texto_dinamico", "ptr (ptr)"),
@@ -1634,9 +1636,15 @@ impl Lowering {
         let _ = writeln!(salida, "%ForjaArreglo = type {{ i64, i64, i64, ptr, i64, ptr }}"  /* len, cap, tipo, datos, magia, tags */);
         salida.push('\n');
         for (nombre, campos) in &clases {
-            // Palabra 0: tag de la clase (despacho dinámico). Campos desde 1.
-            let mut fs = vec!["i64".to_string()];
-            fs.extend(campos.iter().map(|(_, t)| t.llvm().to_llvm_ir()));
+            // Sin palabra de tag: el tag de clase vive en la cabecera GC del
+            // objeto (bits altos de `tam`), así cada objeto ahorra 8 B.
+            let mut fs: Vec<String> = campos
+                .iter()
+                .map(|(_, t)| t.llvm().to_llvm_ir())
+                .collect();
+            if fs.is_empty() {
+                fs.push("i64".to_string()); // objeto vacío: payload mínimo de 8 B
+            }
             let _ = writeln!(salida, "%{} = type {{ {} }}", nombre, fs.join(", "));
         }
         let enums: Vec<(String, usize)> = self
