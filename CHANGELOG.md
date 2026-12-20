@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-19
+
+### GC conservador en AOT (RSS de procesos largos) y paridad de closures
+
+- `runtime.c`: arena con cabecera de 8 bytes (tamaño + estado), listas de
+  reutilización por tamaño y **GC conservador de marca y barrido** (raíces
+  explícitas, pila/registros, bloques grandes; traza arreglos/mapas por tag).
+  Se desactiva al lanzar hilos y cuando casi todo lo asignado sigue vivo.
+- `lowering.rs`: registra las raíces `ptr` de `@forja_init` y los globales;
+  propaga la firma de closures declaradas a nivel superior (antes `f("texto")`
+  top-level convertía el argumento a entero).
+- `benches`: `parseo` RSS pico **310 → 24 MiB** (tiempo 742→820 ms; ratio
+  1.57× Rust, dentro del umbral); `hash` 431 ms; `erroresanidados` 361 ms;
+  baseline regenerada. Tests: `llvm_backend` 116/116, `llvm_runtime` 11/11.
+
 ## [Sin publicar] - 2026-12-16
 
 ### TLS servidor en AOT (OpenSSL dinámico, mínimo)

@@ -346,6 +346,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_mapa_valores", "ptr (ptr)"),
     ("forja_mapa_pares", "ptr (ptr)"),
     ("forja_registrar_texto", "void (ptr)"),
+    ("forja_gc_fondo", "void (ptr)"),
+    ("forja_gc_global", "void (ptr)"),
     ("forja_imprimir_dinamico", "void (ptr)"),
     ("forja_a_texto_dinamico", "ptr (ptr)"),
     ("forja_arreglo_longitud", "i64 (ptr)"),
@@ -1557,6 +1559,7 @@ impl Lowering {
                                 }
                             }
                             let val = self.expr(v)?;
+                            self.propagar_firma_closure(&val, &slot);
                             self.guardar(&slot, val, t);
                             // recordar arreglos de textos también a nivel superior
                             if self.arreglo_de_texto(v) {
@@ -1573,6 +1576,26 @@ impl Lowering {
         }
         let prologo_inicializar = std::mem::take(&mut self.prologo);
         let mut cuerpo_inicializar_fn = prologo_inicializar;
+        // Los allocas `ptr` del prólogo de @forja_init son las variables de
+        // nivel superior que viven en la pila: raíces explícitas del GC (las
+        // escalares no hacen falta: no son punteros).
+        let mut raices_init: Vec<String> = Vec::new();
+        for linea in cuerpo_inicializar_fn.lines() {
+            if linea.contains(" = alloca ptr") {
+                if let Some(slot) = linea.trim().split_whitespace().next() {
+                    if !raices_init.iter().any(|s| s == slot) {
+                        raices_init.push(slot.to_string());
+                    }
+                }
+            }
+        }
+        for slot in &raices_init {
+            let _ = writeln!(
+                cuerpo_inicializar_fn,
+                "  call void @forja_gc_global(ptr {})",
+                slot
+            );
+        }
         cuerpo_inicializar_fn.push_str(&std::mem::take(&mut self.cuerpos));
         self.cuerpos = cuerpo_funciones;
 
@@ -1611,6 +1634,11 @@ impl Lowering {
         for nombre in self.consts.values() {
             let _ = writeln!(salida, "  call void @forja_registrar_texto(ptr {})", nombre);
         }
+        for var in self.vars.values() {
+            if var.slot.starts_with("@g_") {
+                let _ = writeln!(salida, "  call void @forja_gc_global(ptr {})", var.slot);
+            }
+        }
         salida.push_str(&cuerpo_inicializar_fn);
         let _ = writeln!(salida, "  ret void");
         let _ = writeln!(salida, "}}");
@@ -1621,6 +1649,10 @@ impl Lowering {
             salida,
             "  call void @forja_guardar_args(i32 %argc, ptr %argv)"
         );
+        // El fondo de pila se toma en @main (frame llamador, arriba de
+        // @forja_init): el GC escanea desde su frame actual hasta acá.
+        let _ = writeln!(salida, "  %forja_gc_fondo = alloca i8, align 8");
+        let _ = writeln!(salida, "  call void @forja_gc_fondo(ptr %forja_gc_fondo)");
         let _ = writeln!(salida, "  call void @forja_init()");
         // `main()` sólo corre si el programa lo llama: así se comporta la VM
         // (antes el nativo lo invocaba solo y un ejemplo imprimía de más).

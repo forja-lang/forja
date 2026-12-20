@@ -2968,3 +2968,37 @@ escribir(h(1, 2))
 "#;
     assert_igual_que_la_vm(fuente);
 }
+
+/// El GC conservador no debe tocar textos vivos en mapas, arreglos, closures
+/// ni objetos mientras reclama basura de un bucle largo (más de 16 MB).
+#[test]
+fn gc_conserva_vivos_y_reclama_textos_muertos() {
+    let fuente = r#"
+clase Nodo {
+    variable texto: Texto
+    variable siguiente
+    constructor(t) { este.texto = t }
+}
+variable mapa = {}
+variable arreglo = ["a", "b", "c"]
+variable cerrado = func(x) { retornar "f_" + x }
+variable cadena = nuevo Nodo("fin")
+variable i = 0
+mientras (i < 300000) {
+    variable basura = "item_" + a_texto(i) + ":val_" + a_texto(i * 2) + "xxxxxxxxxxxxxxxx"
+    si (i % 50000 == 0) {
+        mapa["k" + a_texto(i)] = "v" + a_texto(i)
+    }
+    i = i + 1
+}
+variable j = nuevo Nodo("penultimo")
+j.siguiente = cadena
+escribir(arreglo[1] + "|" + cerrado("ok") + "|" + j.siguiente.texto)
+variable k = 0
+mientras (k < 10) {
+    escribir(mapa["k" + a_texto(k * 50000)])
+    k = k + 1
+}
+"#;
+    assert_igual_que_la_vm(fuente);
+}

@@ -775,7 +775,7 @@ impl Lowering {
     /// de cada `retornar`. Upgrade: cuando algún ejemplo lo necesite.
     /// Si el valor es una closure recién creada (`%vN`), su firma pasa a la
     /// variable que la guarda: la llamada `f(1)` la consulta por el slot.
-    fn propagar_firma_closure(&mut self, v: &V, slot: &str) {
+    pub(super) fn propagar_firma_closure(&mut self, v: &V, slot: &str) {
         if let V::Closure(reg) = v {
             if let Some(firma) = self.firmas_closure.get(reg).cloned() {
                 self.firmas_closure.insert(slot.to_string(), firma);
