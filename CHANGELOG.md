@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (15)
+
+### #2 base mínima (`FORJA_RT_MIN`) lleva el fallback a ~1 s
+
+- Se excluyen también arreglos, mapas, operaciones dinámicas, canales,
+  closures dinámicas, mapas en print/a_texto y división/input; la base mínima
+  queda con memoria/GC/texto básico/print/args/tiempo y una versión escalar de
+  `forja_a_texto_dinamico` para `a_texto(variable)`.
+- Detección de opcionales reescrita con anidamiento real de `#if*`/`#endif` y
+  restando los nombres definidos en `#ifdef FORJA_RT_MIN` (arregla falsos
+  positivos tipo `a_texto_dinamico`).
+- Fallback frío (`--target host`): **hola 1.60→1.02 s**, **pesado
+  1.47 s**; JSON/opcionales compilan full. Release embebido ~0.31 s.
+- `cli_aot` 4/4; JSON fallback verificado.
+
 ## [Sin publicar] - 2026-12-20 (14)
 
 ### #4 caché de ejecutable completo para `forja aot`

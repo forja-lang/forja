@@ -630,6 +630,7 @@ char *forja_decimal_a_texto(double v) {
 
 char *forja_texto_nulo(void) { return forja_dup("nulo"); }
 
+#ifndef FORJA_RT_MIN
 /* Los índices y longitudes de texto son en caracteres UTF-8, como la VM. */
 
 /* Cantidad de caracteres: bytes que no son de continuación (0b10xxxxxx). */
@@ -767,6 +768,8 @@ char *forja_a_minusculas(const char *s) {
     return r;
 }
 
+#endif
+
 /* ── impresión ────────────────────────────────────────────────────────── */
 
 void forja_imprimir_texto(const char *s) { fputs(s ? s : "nulo", stdout); }
@@ -791,6 +794,7 @@ void *forja_caja_nueva(int64_t tag, int64_t bits) {
     return c;
 }
 
+#ifndef FORJA_RT_MIN
 /* ── arreglos ─────────────────────────────────────────────────────────── */
 /* Tag del valor de una casilla de contenedor (mapa y arreglo): el i64 no dice
  * si lleva un texto, un nulo, un booleano o un decimal. */
@@ -1064,6 +1068,22 @@ static void forja_arreglo_crecer(ForjaArreglo *a, int64_t necesarios) {
 void forja_empujar(void *pv, int64_t v);
 void forja_empujar_tag(void *pv, int64_t v, int64_t tag);
 
+#endif
+
+#ifdef FORJA_RT_MIN
+/* Versión mínima para programas sin arreglos/mapas (el IR de `a_texto(variable)`
+ * llama a esta primitiva dinámica). Si el programa usa contenedores, sus
+ * llamadas a arreglo/mapa fuerzan el runtime completo. */
+char *forja_a_texto_dinamico(void *v) {
+    int64_t tag = forja_tag_de(v);
+    if (tag == FORJA_T_NULO) return forja_dup("nulo");
+    if (tag == FORJA_T_TEXTO) return forja_dup((const char *)v);
+    if (tag == FORJA_T_CANAL) return forja_dup("[<CanalEmisor>,<CanalReceptor>]");
+    return forja_a_texto((int64_t)(intptr_t)v);
+}
+#endif
+
+#ifndef FORJA_RT_MIN
 /* ── operaciones por valor (como la VM) ────────────────────────────────── */
 /* La VM indexa, mide e imprime cualquier valor según su tipo del momento; acá
  * se pregunta el tag del objeto (ver `forja_tag_de`). Un slot tipado «arreglo»
@@ -1480,6 +1500,8 @@ int64_t forja_mapa_obtener_texto(void *pm, const char *clave) {
     return (m->meta[d] & PAR_META_USADO) ? m->tabla[d].valor : 0;
 }
 
+#endif
+
 /* ── GC conservador de la arena ──────────────────────────────────────── */
 /* Reclama textos, arreglos, mapas y objetos de la arena que ya no son
  * alcanzables desde la pila, los registros, los globales del programa o los
@@ -1556,6 +1578,7 @@ static void forja_gc_procesar(void) {
         if (h->estado & FORJA_GC_TEXTO) continue;
         int64_t tag = (h->estado & FORJA_GC_REGISTRADO) ? forja_tag_registrado(p) : 0;
         if (tag == FORJA_T_TEXTO) continue;
+#ifndef FORJA_RT_MIN
         if (tag == FORJA_T_ARREGLO) {
             ForjaArreglo *a = (ForjaArreglo *)p;
             if (a->datos) {
@@ -1579,6 +1602,7 @@ static void forja_gc_procesar(void) {
             }
             continue;
         }
+#endif
         forja_gc_marcar_palabras(p, h->tam);
     }
 }
@@ -1671,6 +1695,7 @@ static void forja_gc_paso(void) {
 }
 
 
+#ifndef FORJA_RT_MIN
 /* Clave de mapa decidida por el **valor**, no por el slot: la VM indexa con el
  * valor del momento. `m[partes[i][0]] = v` llega como los bits de un Texto en
  * un slot Entero; guardarlo con `fijar_i64` dejaba la clave como número y la
@@ -1778,6 +1803,7 @@ int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave) {
     return forja_mapa_obtener_i64(pm, clave);
 }
 
+#ifndef FORJA_RT_MIN
 /* `m[clave]` como texto: si la casilla guarda un Texto se devuelve tal cual, si
  * guarda un número se formatea. Es lo que imprime la VM. */
 char *forja_mapa_valor_a_texto_i64(void *pm, int64_t clave) {
@@ -1816,6 +1842,11 @@ char *forja_indice_a_texto_dinamico(void *v, int64_t i) {
             return forja_dup("nulo");
     }
 }
+
+#endif
+
+#ifndef FORJA_RT_MIN
+#endif
 
 /* ── closures dinámicas ──────────────────────────────────────────────── */
 #define FORJA_CLOSURE_MAGIA 0x464F524A41434C4FULL /* "FORJACLO" */
@@ -2071,6 +2102,8 @@ int64_t forja_hilo_unir(void *hilo) {
 #endif
 
 #ifndef FORJA_RT_MIN
+#endif
+
 /* ── sockets (TCP cliente y UDP) ──────────────────────────────────────── */
 /* Contrato de `forja-native` (`native_registry/sockets.rs`), traducido a lo que
  * se puede hacer sin excepciones: -1 donde la VM lanza error y texto vacío al
@@ -3180,6 +3213,7 @@ char *forja_http_crear_solicitud_raw(const char *metodo, const char *ruta,
 
 #endif
 
+#ifndef FORJA_RT_MIN
 /* Imprime un mapa como `{"clave":valor,…}`, el formato de la VM
  * (`mostrar_valor`): clave entre comillas y el valor por su tag. */
 /* Clave de un par como texto (las claves de la VM son `String`). */
@@ -3292,6 +3326,8 @@ static void forja_error(const char *msg) {
     fprintf(stderr, "forja: %s\n", msg);
     exit(1);
 }
+
+#endif
 
 #ifndef FORJA_RT_MIN
 /* ── Exacto (decimal de precisión arbitraria) ─────────────────────────── */
@@ -3481,6 +3517,7 @@ char *forja_exacto_a_texto(void *pe) {
 
 #endif
 
+#ifndef FORJA_RT_MIN
 /* Divide `s` por `sep` y devuelve un arreglo de textos (no incluye el separador). */
 void *forja_dividir(const char *s, const char *sep) {
     ForjaArreglo *a = (ForjaArreglo *)forja_arreglo_nuevo(0, 1);
@@ -3568,6 +3605,8 @@ char *forja_leer_linea(void) {
     free(buf);
     return r;
 }
+
+#endif
 
 /* Reloj de pared en milisegundos desde epoch, como
  * `SystemTime::now().duration_since(UNIX_EPOCH)`: lo usan log y perfilado. */
@@ -3764,6 +3803,7 @@ void forja_guardar_args(int32_t argc, void *argv) {
     forja_argv = (char **)argv;
 }
 
+#ifndef FORJA_RT_MIN
 void *forja_argumentos(void) {
     int64_t n = forja_argc > 0 ? forja_argc : 0;
     ForjaArreglo *a = (ForjaArreglo *)forja_arreglo_nuevo(n, 1);
@@ -3773,6 +3813,8 @@ void *forja_argumentos(void) {
     }
     return a;
 }
+
+#endif
 
 #ifndef FORJA_RT_MIN
 /* ── archivos: copiar ─────────────────────────────────────────────────── */

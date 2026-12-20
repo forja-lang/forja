@@ -80,19 +80,47 @@ pub(crate) fn compilar_llvm_a_objetivo(
         static OPCIONALES: OnceLock<Vec<String>> = OnceLock::new();
         let nombres = OPCIONALES.get_or_init(|| {
             let src = forja::backend_llvm::RUNTIME_BASE_C;
-            let mut v = Vec::new();
-            let mut prof = 0usize;
+            let mut opt = Vec::new();
+            let mut base_min = Vec::new();
+            let mut prof_opt = 0usize;
+            let mut prof_min = 0usize;
             for line in src.lines() {
                 let t = line.trim();
-                if t.starts_with("#ifndef FORJA_RT_MIN") {
-                    prof += 1;
+                if prof_opt > 0 {
+                    if t.starts_with("#if") {
+                        prof_opt += 1;
+                        continue;
+                    }
+                    if t.starts_with("#endif") {
+                        prof_opt -= 1;
+                        continue;
+                    }
+                } else if prof_min > 0 {
+                    if t.starts_with("#if") {
+                        prof_min += 1;
+                        continue;
+                    }
+                    if t.starts_with("#endif") {
+                        prof_min -= 1;
+                        continue;
+                    }
+                } else if t.starts_with("#ifndef FORJA_RT_MIN") {
+                    prof_opt = 1;
+                    continue;
+                } else if t.starts_with("#ifdef FORJA_RT_MIN") {
+                    prof_min = 1;
+                    continue;
+                } else if t.starts_with("#if") {
+                    continue;
+                } else if t.starts_with("#endif") {
+                    continue;
+                } else if t.starts_with("#else") || t.starts_with("#elif") {
                     continue;
                 }
-                if t.starts_with("#endif") {
-                    prof = prof.saturating_sub(1);
-                    continue;
-                }
-                if prof == 0 || line.starts_with(' ') || line.starts_with('\t') {
+                if (prof_opt == 0 && prof_min == 0)
+                    || line.starts_with(' ')
+                    || line.starts_with('\t')
+                {
                     continue;
                 }
                 if let Some(paren) = line.find('(') {
@@ -107,13 +135,18 @@ pub(crate) fn compilar_llvm_a_objetivo(
                     if (nombre.starts_with("forja_") || nombre.starts_with('_'))
                         && !nombre.is_empty()
                     {
-                        v.push(format!("@{nombre}"));
+                        if prof_opt > 0 {
+                            opt.push(format!("@{nombre}"));
+                        } else {
+                            base_min.push(format!("@{nombre}"));
+                        }
                     }
                 }
             }
-            v.sort();
-            v.dedup();
-            v
+            opt.retain(|n| !base_min.contains(n));
+            opt.sort();
+            opt.dedup();
+            opt
         });
         ir.lines().any(|l| {
             let t = l.trim_start();
