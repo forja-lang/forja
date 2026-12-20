@@ -3569,6 +3569,34 @@ char *forja_leer_linea(void) {
     return r;
 }
 
+/* Reloj de pared en milisegundos desde epoch, como
+ * `SystemTime::now().duration_since(UNIX_EPOCH)`: lo usan log y perfilado. */
+static int64_t forja_epoch_ms(void);
+
+/* `_sistema_tiempo_ms`/`_sistema_tiempo_actual_ms` de la VM devuelven ms desde
+ * epoch (SystemTime), no el reloj monótono del proceso. El monotónico
+ * (`forja_tiempo_ms`) queda para medir duraciones y uptime. */
+int64_t forja_sistema_tiempo_ms(void) { return forja_epoch_ms(); }
+
+static int64_t forja_epoch_ms(void) {
+#ifdef _WIN32
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    /* `GetSystemTimePreciseAsFileTime` (100 ns) en vez de
+     * `GetSystemTimeAsFileTime` (~1 ms): un `espera_ms` de una ventana recién
+     * creada daba 59999 por el redondeo del reloj. */
+    GetSystemTimePreciseAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (int64_t)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+#ifndef FORJA_RT_MIN
 /* ── hexadecimal ─────────────────────────────────────────────────────── */
 static int forja_hex_valor(unsigned char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -3723,6 +3751,8 @@ int64_t forja_binario_tamano(const char *formato) {
     return total;
 }
 
+#endif
+
 /* ── argumentos del proceso ───────────────────────────────────────────── */
 /* `main` recibe `argc`/`argv` y los guarda acá; `_sistema_argumentos()` los
  * devuelve como arreglo de textos (el primero es la ruta del ejecutable). */
@@ -3744,6 +3774,7 @@ void *forja_argumentos(void) {
     return a;
 }
 
+#ifndef FORJA_RT_MIN
 /* ── archivos: copiar ─────────────────────────────────────────────────── */
 /* `_archivo_copiar(origen, destino)`: 0 si copió, -1 si no (como la VM). */
 int64_t forja_archivo_copiar(const char *origen, const char *destino) {
@@ -4438,33 +4469,6 @@ void forja_sistema_salir(int64_t codigo) {
  * la clase, después los campos en orden de declaración— porque las palabras del
  * objeto son i64/ptr y la memoria es la misma que escribiría el lowering.
  * ═══════════════════════════════════════════════════════════════════════ */
-
-/* Reloj de pared en milisegundos desde epoch, como
- * `SystemTime::now().duration_since(UNIX_EPOCH)`: lo usan log y perfilado. */
-static int64_t forja_epoch_ms(void);
-
-/* `_sistema_tiempo_ms`/`_sistema_tiempo_actual_ms` de la VM devuelven ms desde
- * epoch (SystemTime), no el reloj monótono del proceso. El monotónico
- * (`forja_tiempo_ms`) queda para medir duraciones y uptime. */
-int64_t forja_sistema_tiempo_ms(void) { return forja_epoch_ms(); }
-
-static int64_t forja_epoch_ms(void) {
-#ifdef _WIN32
-    FILETIME ft;
-    ULARGE_INTEGER u;
-    /* `GetSystemTimePreciseAsFileTime` (100 ns) en vez de
-     * `GetSystemTimeAsFileTime` (~1 ms): un `espera_ms` de una ventana recién
-     * creada daba 59999 por el redondeo del reloj. */
-    GetSystemTimePreciseAsFileTime(&ft);
-    u.LowPart = ft.dwLowDateTime;
-    u.HighPart = ft.dwHighDateTime;
-    return (int64_t)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
-#else
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-#endif
-}
 
 /* ── rutas (`std/ruta`) ───────────────────────────────────────────────── */
 /* Mismo criterio que `std::path`: separadores `/` y `\` y se devuelve siempre
@@ -7911,4 +7915,5 @@ void *forja_xhb_serializar(void *pdoc) {
     free(b.datos);
     return r;
 }
+#endif
 #endif

@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (13)
+
+### #2 runtime por features: más bloques fuera de la base mínima
+
+- `FORJA_RT_MIN` excluye también hex/binario, SHA/base64, rutas/log/env/url,
+  archivos/fecha/random/crypto y primitivas stdlib; quedan en base sólo
+  memoria/texto/arreglos/mapas/GC/canales + `guardar_args` +
+  `sistema_tiempo_ms` + línea de entrada.
+- El CLI extrae los nombres de función de los bloques `#ifndef FORJA_RT_MIN`
+  de `RUNTIME_BASE_C` y fuerza runtime completo si el IR llama alguno
+  (detección por token `@nombre`, arreglado falso negativo por slice).
+- Consola fallback frío (`--target host`): hola **1.60 s**, pesado **1.34 s**
+  (antes 2.06 s; sin embedded). JSON/opcionales compilan full (~3.6 s).
+- Embebido release sin cambios: consola ~0.33 s. `cli_aot` 4/4.
+
 ## [Sin publicar] - 2026-12-20 (12)
 
 ### Runtime por features (`FORJA_RT_MIN`) y objetos completos embebidos

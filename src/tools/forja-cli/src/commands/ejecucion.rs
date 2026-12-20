@@ -72,32 +72,66 @@ pub(crate) fn compilar_llvm_a_objetivo(
     let usa_ui = ir
         .lines()
         .any(|l| !l.trim_start().starts_with("declare") && l.contains("@forja_ui_"));
-    let opcionales = [
-        "@_ffi_",
-        "@forja_socket_",
-        "@_socket_",
-        "@forja_tls_",
-        "@_tls_",
-        "@forja_http_",
-        "@_http_",
-        "@forja_exacto_",
-        "@forja_atomico_",
-        "@forja_perfilado_",
-        "@forja_json_",
-        "@_json_",
-        "@forja_csv_",
-        "@_csv_",
-        "@forja_ws_",
-        "@forja_proceso_",
-        "@forja_compartido_",
-        "@forja_toml_",
-        "@forja_xhb_",
-        "@forja_h2_",
-        "@_hpack_",
-    ];
-    let usa_opcional = ir.lines().any(|l| {
-        !l.trim_start().starts_with("declare") && opcionales.iter().any(|s| l.contains(s))
-    });
+    // Nombres de funciones dentro de los bloques `#ifndef FORJA_RT_MIN`
+    // (se extraen una vez de RUNTIME_BASE_C): si el IR llama alguna, hace
+    // falta el runtime completo. Así no hay que mantener una lista a mano.
+    let usa_opcional = {
+        use std::sync::OnceLock;
+        static OPCIONALES: OnceLock<Vec<String>> = OnceLock::new();
+        let nombres = OPCIONALES.get_or_init(|| {
+            let src = forja::backend_llvm::RUNTIME_BASE_C;
+            let mut v = Vec::new();
+            let mut prof = 0usize;
+            for line in src.lines() {
+                let t = line.trim();
+                if t.starts_with("#ifndef FORJA_RT_MIN") {
+                    prof += 1;
+                    continue;
+                }
+                if t.starts_with("#endif") {
+                    prof = prof.saturating_sub(1);
+                    continue;
+                }
+                if prof == 0 || line.starts_with(' ') || line.starts_with('\t') {
+                    continue;
+                }
+                if let Some(paren) = line.find('(') {
+                    if line[..paren].contains('=') {
+                        continue;
+                    }
+                    let pref = &line[..paren];
+                    let nombre = pref
+                        .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .next()
+                        .unwrap_or("");
+                    if (nombre.starts_with("forja_") || nombre.starts_with('_'))
+                        && !nombre.is_empty()
+                    {
+                        v.push(format!("@{nombre}"));
+                    }
+                }
+            }
+            v.sort();
+            v.dedup();
+            v
+        });
+        ir.lines().any(|l| {
+            let t = l.trim_start();
+            if t.starts_with("declare") {
+                return false;
+            }
+            nombres.iter().any(|n| {
+                t.find(n.as_str()).is_some_and(|pos| {
+                    t[pos + n.len()..]
+                        .chars()
+                        .next()
+                        .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(true)
+                })
+            }) || t.contains("@forja_h2_")
+                || t.contains("@_hpack_")
+        })
+    };
     let usa_min = !usa_ui && !usa_opcional;
     let runtime_src: &str = if usa_ui {
         forja::backend_llvm::RUNTIME_C
