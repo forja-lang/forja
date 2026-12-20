@@ -41,7 +41,8 @@ pub trait AlmacenValores {
 use forja_syntax::ast::*;
 use std::collections::HashMap;
 use std::ops::{Add, Div, Mul, Sub};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // ─── Operadores aritméticos para Valor ────────────────────────
@@ -253,6 +254,9 @@ impl Valor {
 
     /// Convierte el valor a String (display)
     pub fn to_display(&self) -> String {
+        if id_de_clausura(self).is_some() {
+            return "<funcion>".to_string();
+        }
         match self {
             Valor::Texto(s) => s.clone(),
             Valor::Entero(n) => n.to_string(),
@@ -505,6 +509,9 @@ fn nativa_tipo(args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Valor, S
     let val = args
         .first()
         .ok_or("tipo(valor) requiere 1 argumento".to_string())?;
+    if id_de_clausura(val).is_some() {
+        return Ok(Valor::Texto("funcion".to_string()));
+    }
     let nombre = match val {
         Valor::Entero(_) => "entero",
         Valor::Decimal(_) => "decimal",
@@ -698,6 +705,80 @@ const SENAL_CONTINUAR: &str = "\u{0}continuar";
 // ─── Evaluación de funciones ─────────────────────────────────────
 
 /// Evalúa una función Forja a partir del AST
+/// Closures del intérprete: el valor viaja como `Valor::Mapa` con un id oculto
+/// (así sobrevive en variables, mapas y el almacén del host sin abrir un
+/// variant nuevo de `Valor`); el AST y el entorno capturado viven acá.
+const PREFIJO_CLAUSURA: &str = "\u{0}__clausura_forja:";
+
+#[derive(Clone)]
+struct Clausura {
+    parametros: Vec<Parametro>,
+    cuerpo: Vec<Declaracion>,
+    entorno: HashMap<String, Valor>,
+}
+
+static CLAUSURAS: OnceLock<Mutex<HashMap<u64, Clausura>>> = OnceLock::new();
+static SIGUIENTE_CLAUSURA: AtomicU64 = AtomicU64::new(1);
+
+fn registro_clausuras() -> &'static Mutex<HashMap<u64, Clausura>> {
+    CLAUSURAS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn id_de_clausura(v: &Valor) -> Option<u64> {
+    let Valor::Texto(s) = v else { return None };
+    let id: u64 = s.strip_prefix(PREFIJO_CLAUSURA)?.parse().ok()?;
+    if id == 0 {
+        return None;
+    }
+    registro_clausuras()
+        .lock()
+        .ok()
+        .and_then(|r| r.contains_key(&id).then_some(id))
+}
+
+fn crear_clausura(parametros: Vec<Parametro>, cuerpo: Vec<Declaracion>, ambito: &Ambito) -> Valor {
+    let id = SIGUIENTE_CLAUSURA.fetch_add(1, Ordering::Relaxed);
+    let cl = Clausura {
+        parametros,
+        cuerpo,
+        entorno: ambito.obtener_todas().clone(),
+    };
+    registro_clausuras()
+        .lock()
+        .expect("registro de clausuras")
+        .insert(id, cl);
+    // Viaja como texto con prefijo NUL: así sobrevive a `to_json_valor`,
+    // `from_serde` (mapas/arreglos se serializan a JSON textual) y al almacén.
+    Valor::Texto(format!("{PREFIJO_CLAUSURA}{id}"))
+}
+
+fn ejecutar_clausura(
+    id: u64,
+    args: &[Valor],
+    almacen: &dyn AlmacenValores,
+    declaraciones: &[Declaracion],
+) -> Result<Valor, String> {
+    let cl = registro_clausuras()
+        .lock()
+        .map_err(|_| "registro de clausuras bloqueado".to_string())?
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| "Closure no encontrada en el intérprete".to_string())?;
+    let mut ambito = Ambito {
+        variables: cl.entorno.clone(),
+    };
+    for (i, param) in cl.parametros.iter().enumerate() {
+        if let Some(val) = args.get(i) {
+            ambito.asignar(param.nombre.clone(), val.clone());
+        } else if let Some(json_val) = almacen.obtener(&param.nombre) {
+            ambito.asignar(param.nombre.clone(), Valor::from_serde(&json_val));
+        } else {
+            ambito.asignar(param.nombre.clone(), Valor::Nulo);
+        }
+    }
+    evaluar_bloque(&cl.cuerpo, &mut ambito, almacen, declaraciones)
+}
+
 pub fn ejecutar_funcion(
     nombre: &str,
     args: &[Valor],
@@ -1411,6 +1492,16 @@ fn evaluar_expresion(
             for arg in argumentos {
                 args.push(evaluar_expresion(arg, ambito, almacen, declaraciones)?);
             }
+            // Variable local/almacén que guarda una closure: `f(x)`.
+            if !nombre.contains('.') {
+                let candidato = ambito
+                    .obtener(nombre)
+                    .cloned()
+                    .or_else(|| almacen.obtener(nombre).map(|j| Valor::from_serde(&j)));
+                if let Some(id) = candidato.as_ref().and_then(id_de_clausura) {
+                    return ejecutar_clausura(id, &args, almacen, declaraciones);
+                }
+            }
             // Si el nombre contiene un punto (ej: "params.empujar"),
             // el compilador Forja genera LlamadaFuncion con nombre "objeto.metodo".
             // Resolver: buscar el objeto en el scope y anteponerlo como primer argumento,
@@ -1618,11 +1709,26 @@ fn evaluar_expresion(
         }
 
         // ── Closure ───────────────────────────────────────────
-        Expresion::Closure { .. } => Err("Closures no soportados en runtime GUI".to_string()),
+        Expresion::Closure { parametros, cuerpo } => Ok(crear_clausura(
+            parametros.clone(),
+            cuerpo.clone(),
+            ambito,
+        )),
 
         // ── Llamada a un valor guardado (`m["k"](args)`) ──────
-        Expresion::Invocar { .. } => {
-            Err("Llamadas indirectas no soportadas en runtime GUI".to_string())
+        Expresion::Invocar {
+            destinatario,
+            argumentos,
+        } => {
+            let callee = evaluar_expresion(destinatario, ambito, almacen, declaraciones)?;
+            let mut args = Vec::new();
+            for arg in argumentos {
+                args.push(evaluar_expresion(arg, ambito, almacen, declaraciones)?);
+            }
+            if let Some(id) = id_de_clausura(&callee) {
+                return ejecutar_clausura(id, &args, almacen, declaraciones);
+            }
+            Err("Llamada indirecta: el valor no es una función/closure".to_string())
         }
 
         // ── Grupo (expresión agrupada) ────────────────────────
@@ -2080,6 +2186,60 @@ funcion calcular() -> Texto {
         assert_eq!(
             resultado.expect("no debería fallar"),
             Valor::Texto("12".to_string())
+        );
+    }
+
+    #[test]
+    fn closure_captura_local_y_se_llama_como_variable() {
+        let resultado = ejecutar(
+            r#"
+funcion calcular() -> Texto {
+    variable base = 10
+    variable f = func(x) { retornar x + base }
+    retornar a_texto(f(5))
+}
+"#,
+            "calcular",
+        );
+        assert_eq!(resultado.expect("closure"), Valor::Texto("15".to_string()));
+    }
+
+    #[test]
+    fn closure_en_mapa_se_llama_por_indice() {
+        let resultado = ejecutar(
+            r#"
+funcion calcular() -> Texto {
+    variable m = {}
+    m["f"] = func(a, b) { retornar a * b }
+    retornar a_texto(m["f"](6, 7)) + ":" + tipo(m["f"])
+}
+"#,
+            "calcular",
+        );
+        assert_eq!(
+            resultado.expect("closure en mapa"),
+            Valor::Texto("42:funcion".to_string())
+        );
+    }
+
+    #[test]
+    fn closure_devuelta_por_funcion_conserva_entorno() {
+        let resultado = ejecutar(
+            r#"
+funcion crear(n) {
+    retornar func(x) { retornar x + n }
+}
+funcion calcular() -> Texto {
+    variable sumar3 = crear(3)
+    variable doblar = crear(0)
+    retornar a_texto(sumar3(4)) + ":" + a_texto(doblar(9))
+}
+"#,
+            "calcular",
+        );
+        assert_eq!(
+            resultado.expect("closure devuelta"),
+            Valor::Texto("7:9".to_string())
         );
     }
 

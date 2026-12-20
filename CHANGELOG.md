@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (18)
+
+### Intérprete GUI: closures y llamadas indirectas (C3 parcial)
+
+- `Expresion::Closure`: registra AST + entorno capturado por valor en un
+  registro global y devuelve un token de texto interno (sobrevive a
+  `to_json_valor`/`from_serde` y al almacén de la GUI).
+- `Expresion::Invocar`: llama closures guardadas en mapas (`m["f"](args)`).
+- `LlamadaFuncion`: una variable local/almacén con closure se invoca como
+  `f(x)`; también funciona devuelta por una función (`crear(n)(x)` vía var).
+- `tipo(closure)` → `funcion`; `a_texto(closure)` → `<funcion>`.
+- Tests en `forja-interprete`: captura local, closure en mapa por índice,
+  closure devuelta con entorno; **6/6** (`--no-default-features`).
+
 ## [Sin publicar] - 2026-12-21 (17)
 
 ### Paridad: exclusiones sin uso fallan (F4) y limpieza de obsoletas
