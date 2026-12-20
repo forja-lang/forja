@@ -1,0 +1,15 @@
+// Fibonacci recursivo ingenuo (sin memoización): mismo algoritmo que fib.rs.
+importar "std/sistema"
+
+funcion fib(n: Entero) -> Entero {
+    si (n < 2) {
+        retornar n
+    }
+    retornar fib(n - 1) + fib(n - 2)
+}
+
+variable inicio = tiempo_ms()
+variable r = fib(40)
+variable ms = tiempo_ms() - inicio
+escribir("resultado=" + a_texto(r))
+escribir("tiempo interno=" + a_texto(ms))

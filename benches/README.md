@@ -42,3 +42,14 @@ Mide compilación AOT vs `rustc`, tamaño de binario, arranque y RSS, JSON
 (serializar+parsear), latencia de cuadros de `std/ui` headless y p50/p95/req/s
 de un servidor HTTP AOT real. `perf-regression.yml` lo corre en CI y publica el
 JSON como artefacto `perfil-producto`.
+
+## Mismo código: Forja AOT vs Rust
+
+```bash
+python scripts/bench-identico.py --compilar-reps 3 --reps 5
+```
+
+Fixtures en `benches/identico/` (`pesado.fa/.rs`: 80M iteraciones con módulo;
+`fib.fa/.rs`: Fibonacci recursivo `fib(40)` sin memoización). Mide compilación
+(`forja aot` vs `rustc -O`), binario, ejecución interna y pared, y verifica que
+el resultado sea idéntico.

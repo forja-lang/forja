@@ -1,0 +1,21 @@
+// Mismo algoritmo que pesado.rs: recurrencia lineal con módulo constante.
+importar "std/sistema"
+
+funcion pesado(n: Entero) -> Entero {
+    variable a = 1
+    variable b = 1
+    variable i = 0
+    mientras (i < n) {
+        variable t = (a * 3 + b) % 1000000007
+        a = b
+        b = t
+        i = i + 1
+    }
+    retornar b
+}
+
+variable inicio = tiempo_ms()
+variable r = pesado(80000000)
+variable ms = tiempo_ms() - inicio
+escribir("resultado=" + a_texto(r))
+escribir("tiempo interno=" + a_texto(ms))

@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (8)
+
+### Comparación de código idéntico y pesado: Forja AOT vs Rust
+
+- Nuevos fixtures `benches/identico/{pesado,fib}.{fa,rs}` y
+  `scripts/bench-identico.py`: compilación (`forja aot` vs `rustc -O`),
+  binario, tiempo interno y pared, con resultado verificado idéntico.
+- Medición local (Windows, Rust 1.100): `pesado` 469 vs 458 ms (1.02×),
+  `fib(40)` 438 vs 435 ms (1.01×); compilación 4.56 s vs 0.26 s (~17×); binario
+  110 KiB vs 154 KiB.
+
 ## [Sin publicar] - 2026-12-20 (7)
 
 ### Pesos de rama sólo cuando el caso es raramente cierto
