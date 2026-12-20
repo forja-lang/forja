@@ -154,6 +154,50 @@ pub(crate) fn compilar_llvm_a_objetivo(
         .unwrap_or_else(|| std::env::temp_dir().join("forja-runtime-cache"));
     std::fs::create_dir_all(&rt_cache_dir).map_err(|e| e.to_string())?;
     let hash_rt = format!("{:016x}", h.finish());
+    // Caché del ejecutable completo para `forja aot`: mismo IR+target+flags+
+    // runtime+librerías externas → copiar el binario sin invocar clang.
+    let exe_cache_off = std::env::var("FORJA_SIN_CACHE_EXE").is_ok();
+    let mut exe_cache_dest: Option<std::path::PathBuf> = None;
+    if !exe_cache_off {
+        let mut eh = std::collections::hash_map::DefaultHasher::new();
+        "forja-exe-cache-v1".hash(&mut eh);
+        ir.hash(&mut eh);
+        hash_rt.hash(&mut eh);
+        objetivo.unwrap_or("").hash(&mut eh);
+        for ruta in &bibliotecas_externas {
+            ruta.hash(&mut eh);
+            for extra in [ruta.clone(), format!("{ruta}.lib"), format!("{ruta}.a")] {
+                if let Ok(md) = std::fs::metadata(&extra) {
+                    md.len().hash(&mut eh);
+                    if let Ok(m) = md.modified() {
+                        if let Ok(d) = m.duration_since(std::time::UNIX_EPOCH) {
+                            d.as_secs().hash(&mut eh);
+                            d.subsec_nanos().hash(&mut eh);
+                        }
+                    }
+                }
+            }
+        }
+        let exe_cache_dir = std::env::var_os("FORJA_EXE_CACHE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("forja-exe-cache"));
+        let exe_cache = exe_cache_dir.join(format!(
+            "aot-{:016x}{}",
+            eh.finish(),
+            if es_windows { ".exe" } else { ".bin" }
+        ));
+        exe_cache_dest = Some(exe_cache.clone());
+        if exe_cache.exists() {
+            if let Some(p) = salida.parent() {
+                if !p.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(p);
+                }
+            }
+            if std::fs::copy(&exe_cache, salida).is_ok() {
+                return Ok(());
+            }
+        }
+    }
     // Runtime precompilado en el build release (mismo source/flags): se escribe
     // directo a la caché y se enlaza sin invocar clang sobre el C.
     let embebido: &[u8] = if objetivo.is_none() {
@@ -285,6 +329,16 @@ pub(crate) fn compilar_llvm_a_objetivo(
         .output()
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;
     if out.status.success() {
+        if let Some(dest) = &exe_cache_dest {
+            if let Some(dir) = dest.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
+            if std::fs::copy(salida, &tmp).is_ok() {
+                let _ = std::fs::rename(&tmp, dest);
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
         return Ok(());
     }
     if uso_embed {
@@ -306,6 +360,16 @@ pub(crate) fn compilar_llvm_a_objetivo(
             .output()
             .map_err(|e| format!("{compilador} no disponible: {e}"))?;
         if out2.status.success() {
+            if let Some(dest) = &exe_cache_dest {
+                if let Some(dir) = dest.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
+                if std::fs::copy(salida, &tmp).is_ok() {
+                    let _ = std::fs::rename(&tmp, dest);
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
             return Ok(());
         }
         return Err(String::from_utf8_lossy(&out2.stderr).into_owned());

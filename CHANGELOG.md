@@ -5,6 +5,19 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (14)
+
+### #4 caché de ejecutable completo para `forja aot`
+
+- Hash de (IR generado, versión de caché runtime, target, compilador, flags,
+  librerías externas con path/len/mtime) → binario en
+  `%TEMP%/forja-exe-cache` (override `FORJA_EXE_CACHE`; desactivable con
+  `FORJA_SIN_CACHE_EXE`). Si existe, se copia a la salida sin invocar clang.
+- Medición: recompilar el mismo programa **~0.31 s → 62 ms** (también si se
+  pide otra ruta de salida); con caché desactivada vuelve a ~0.31 s.
+- `cli_aot` 4/4. #3 (runtime UI nativo sin LTO) se evaluó y descartó: link
+  0.9→0.17 s, pero UI ~10% más lenta (68.6 vs 61.9 ms/120 cuadros).
+
 ## [Sin publicar] - 2026-12-20 (13)
 
 ### #2 runtime por features: más bloques fuera de la base mínima
