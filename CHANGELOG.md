@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (27)
+
+### `forja web build`: Dockerfile/README al día
+
+- El Dockerfile generado usa `CMD ["./ejecutar.sh"]` (aprovecha `app` o cae a
+  `forja run main.fa`) en vez de exigir copiar `forja` sí o sí.
+- El README del paquete ya no dice que Forja no habla HTTPS ni que no hay
+  concurrencia: menciona `iniciar_tls` e `iniciar_concurrente`.
+- `scripts/probar-web-build.sh` OK tras regenerar el paquete (con `forja-rt`
+  actualizado).
+- Corridos también: `probar-auth`, `probar-sesion`, `probar-demo-web`,
+  `probar-nuevo-web`, `probar-paquetes` y `probar-interop-rust` (con `rustc`
+  1.100.0 explícito; el fallo local era un rustup `stable` con std 1.100.1
+  sobre rustc 1.100.0) -> todos OK.
+
 ## [Sin publicar] - 2026-12-21 (26)
 
 ### E2E de `forja web dev` cubre la recarga inyectada

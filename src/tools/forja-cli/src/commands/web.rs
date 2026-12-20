@@ -163,8 +163,8 @@ fn copiar_dir(origen: &Path, destino: &Path) -> Result<(), String> {
 ///
 /// Arma el paquete para desplegar la app SSR: fuentes, estáticos y migraciones
 /// en un solo directorio, más `Dockerfile`, `ejecutar.sh`, `.env.example` y un
-/// README con los pasos. No compila un binario: el ejecutable de Forja se
-/// copia (o se monta) en la imagen.
+/// README con los pasos. Incluye un ejecutable autónomo (bytecode embebido en
+/// `forja-rt`, o `forja run main.fa` como fallback).
 pub(crate) fn cmd_web_build(args: &[String]) {
     let salida = args
         .iter()
@@ -224,15 +224,16 @@ pub(crate) fn cmd_web_build(args: &[String]) {
         }
     };
 
-    let dockerfile = r#"# Imagen de la app. Poné un binario de Forja para Linux en este directorio
-# (por ejemplo `forja` copiado desde una release) y construí:
+    let dockerfile = r#"# Imagen de la app. El paquete ya trae `app` (ejecutable autónomo de esta
+# plataforma) o `ejecutar.sh` (que cae a `forja run main.fa` si copiás un
+# binario de Forja para Linux en este directorio). Construí:
 #   docker build -t mi-app .
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY . .
 EXPOSE 8080
 ENV FORJA_WEB_PUERTO=8080
-CMD ["./forja", "run", "main.fa"]
+CMD ["./ejecutar.sh"]
 "#;
     let ejecutar = format!(
         r#"#!/usr/bin/env bash
@@ -278,8 +279,8 @@ FORJA_WEB_PUERTO=8080 ./{nombre_binario}
 ## Antes de publicar
 
 - Cambiá `FORJA_WEB_SECRETO` (ver `.env.example`): es la clave que firma la cookie.
-- Serví detrás de un proxy con TLS (Caddy, nginx): el servidor de Forja hoy no habla HTTPS.
-- Un proceso y un hilo por conexión: para más tráfico hace falta el pool de hilos.
+- Serví detrás de un proxy con TLS (Caddy, nginx) o usá `servidor_web.iniciar_tls` con certificado/clave (TLS de servidor soportado en VM y AOT).
+- Para carga concurrente usá `servidor_web.iniciar_concurrente(servidor)` (un hilo por conexión; el estado compartido va por `std/compartido` y `std/datos`).
 "#,
         copiados = copiados.join(", ")
     );
