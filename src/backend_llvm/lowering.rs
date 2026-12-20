@@ -313,6 +313,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_tiempo_ms", "i64 ()"),
     ("forja_sistema_tiempo_ms", "i64 ()"),
     ("forja_concat", "ptr (ptr, ptr)"),
+    ("forja_concat_v", "ptr (ptr, i64)"),
     ("forja_a_texto", "ptr (i64)"),
     ("forja_decimal_a_texto", "ptr (double)"),
     ("forja_texto_nulo", "ptr ()"),

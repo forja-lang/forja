@@ -560,6 +560,26 @@ char *forja_concat(const char *a, const char *b) {
     return r;
 }
 
+/* Concatenación de N partes en una sola asignación (cadenas planas del
+ * lowering): evita los temporales intermedios de `a + b + c + …`. */
+char *forja_concat_v(const char *const *partes, int64_t n) {
+    size_t total = 0;
+    for (int64_t i = 0; i < n; i++) {
+        const char *s = partes[i] ? partes[i] : "nulo";
+        total += strlen(s);
+    }
+    char *r = forja_texto_alloc((int64_t)total + 1);
+    char *o = r;
+    for (int64_t i = 0; i < n; i++) {
+        const char *s = partes[i] ? partes[i] : "nulo";
+        size_t l = strlen(s);
+        memcpy(o, s, l);
+        o += l;
+    }
+    *o = '\0';
+    return r;
+}
+
 char *forja_a_texto(int64_t v) {
     /* itoa propio: snprintf era ~1/3 del tiempo de `parseo` (4M llamadas). */
     char buf[24];
@@ -804,7 +824,7 @@ typedef struct {
 void *forja_arreglo_nuevo(int64_t n, int64_t tipo) {
     ForjaArreglo *a = (ForjaArreglo *)forja_alloc((int64_t)sizeof(ForjaArreglo));
     a->len = n;
-    a->cap = n > 4 ? n : 4;
+    a->cap = n > 8 ? n : 8;
     a->tipo = tipo;
     a->magia = FORJA_ARREGLO_MAGIA;
     int64_t *base = (int64_t *)calloc((size_t)a->cap, sizeof(int64_t));
@@ -1013,8 +1033,10 @@ static void forja_arreglo_crecer(ForjaArreglo *a, int64_t necesarios) {
      * realojamientos/copias en vectores que crecen sin reserva (5000 elementos:
      * 4→24→144→864→5184). shortcut: gasto de hasta 6x en arreglos chicos;
      * Upgrade: bajar a x3 si la memoria de muchos arreglos chicos importa. */
+    /* x3: tope de desperdicio <3× y pocos realojamientos con capacidad
+     * inicial 8 (5000 elementos: 8→24→72→216→648→1944→5832). */
     while (cap < necesarios) {
-        int64_t siguiente = cap < 1024 ? cap * 6 : cap * 2;
+        int64_t siguiente = cap * 3;
         cap = siguiente > cap ? siguiente : necesarios;
     }
     int64_t *d = (int64_t *)realloc((void *)a->datos,

@@ -3034,3 +3034,19 @@ escribir(acc)
 "#;
     assert_igual_que_la_vm(fuente);
 }
+
+/// Concatenación plana (`a + b + c + d`): una sola asignación con
+/// `forja_concat_v`, incluyendo textos vacíos y variables.
+#[test]
+fn concatenacion_plana_de_textos_igual_que_la_vm() {
+    let fuente = r#"
+variable a = "item_"
+variable b = "val_"
+variable vacio = ""
+variable i = 42
+escribir(a + a_texto(i) + ":" + b + a_texto(i * 2))
+escribir(vacio + a + vacio + b)
+escribir("x" + "y" + "z")
+"#;
+    assert_igual_que_la_vm(fuente);
+}

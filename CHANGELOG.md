@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (5)
+
+### Parseo vuela (0.89×) y crecimiento de arreglos acotado
+
+- Concatenación plana: el lowering reconoce cadenas `a + b + c + …` con todos
+  los operandos estáticamente `Texto` y emite **una** llamada a
+  `forja_concat_v` (un solo `forja_texto_alloc` + copia), en vez de una
+  asignación por cada `+`.
+  `parseo`: 554 → **462 ms** (ratio **0.89× Rust**), RSS 25.2 → **22.1 MiB**.
+- Crecimiento de arreglos: capacidad inicial **8** y factor **×3** (tope de
+  desperdicio **<3×** lo pedido; se eliminó el ×6 que podía desperdiciar 6×).
+  `vectores`: **23 ms** vs 26 ms Rust (**0.89×**), RSS 48.5 vs 47.2 MiB.
+- Test nuevo `concatenacion_plana_de_textos_igual_que_la_vm`;
+  `llvm_backend` **119/119**, `llvm_runtime` **11/11**; baseline regenerada.
+
 ## [Sin publicar] - 2026-12-20 (4)
 
 ### Victoria en memcache, hash y vectores

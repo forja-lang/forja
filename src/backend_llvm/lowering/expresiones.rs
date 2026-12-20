@@ -1652,6 +1652,48 @@ impl Lowering {
                 return Ok(V::Texto(r));
             }
         }
+        // Cadena plana de concatenaciones `a + b + c + …` con todos los
+        // operandos estáticamente Texto: una sola asignación y un solo
+        // `forja_concat_v` en vez de una por cada `+`.
+        if matches!(operador, Operador::Suma)
+            && self.es_cadena_plana(izquierda)
+            && self.es_cadena_plana(derecha)
+        {
+            let mut partes: Vec<&Expresion> = Vec::new();
+            self.recolectar_cadena(izquierda, &mut partes);
+            self.recolectar_cadena(derecha, &mut partes);
+            if partes.len() >= 3 {
+                self.lc += 1;
+                let buf = format!("%concat.{}", self.lc);
+                let _ = writeln!(
+                    self.prologo,
+                    "  {} = alloca [{} x ptr], align 8",
+                    buf,
+                    partes.len()
+                );
+                for (i, parte) in partes.iter().enumerate() {
+                    let v = self.expr(parte)?;
+                    let x = self.como(&v, T::Texto);
+                    let p = self.r();
+                    self.linea(&format!(
+                        "{} = getelementptr inbounds [{} x ptr], ptr {}, i64 0, i64 {}",
+                        p,
+                        partes.len(),
+                        buf,
+                        i
+                    ));
+                    self.linea(&format!("store ptr {}, ptr {}", x, p));
+                }
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @forja_concat_v(ptr {}, i64 {})",
+                    r,
+                    buf,
+                    partes.len()
+                ));
+                return Ok(V::Texto(r));
+            }
+        }
         let a = self.expr(izquierda)?;
         let b = self.expr(derecha)?;
         // `"" + este.matriz[i]`: un lado sale de una casilla dudosa, así que lo
@@ -1680,6 +1722,35 @@ impl Lowering {
             return Ok(V::Texto(r));
         }
         self.binaria_valores_con(a, b, operador)
+    }
+
+    /// ¿La expresión es una concatenación de textos puros (todos los operandos
+    /// estáticamente `Texto`)? Habilita `forja_concat_v`.
+    fn es_cadena_plana(&self, e: &Expresion) -> bool {
+        match e {
+            Expresion::Binaria {
+                izquierda,
+                operador: Operador::Suma,
+                derecha,
+            } => self.es_cadena_plana(izquierda) && self.es_cadena_plana(derecha),
+            Expresion::Grupo(g) => self.es_cadena_plana(g),
+            _ => self.tipo_estatico(e) == T::Texto,
+        }
+    }
+
+    fn recolectar_cadena<'a>(&self, e: &'a Expresion, out: &mut Vec<&'a Expresion>) {
+        match e {
+            Expresion::Binaria {
+                izquierda,
+                operador: Operador::Suma,
+                derecha,
+            } if self.es_cadena_plana(izquierda) && self.es_cadena_plana(derecha) => {
+                self.recolectar_cadena(izquierda, out);
+                self.recolectar_cadena(derecha, out);
+            }
+            Expresion::Grupo(g) => self.recolectar_cadena(g, out),
+            _ => out.push(e),
+        }
     }
 
     pub(super) fn binaria_valores(
