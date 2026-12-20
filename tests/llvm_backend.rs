@@ -2021,7 +2021,8 @@ fn a6_escalares_en_mapas_y_arreglos_igual_que_la_vm() {
     // A6: la casilla de un mapa/arreglo guarda un tag (texto, nulo, booleano,
     // decimal) porque el i64 no lo dice. Antes, `verdadero` salía como 1 y
     // `1.5` como los bits del double.
-    let fuente = "variable m = {\"b\": verdadero, \"d\": 1.5, \"n\": nulo, \"t\": \"x\", \"i\": 7}\n\
+    let fuente =
+        "variable m = {\"b\": verdadero, \"d\": 1.5, \"n\": nulo, \"t\": \"x\", \"i\": 7}\n\
                   escribir(m)\n\
                   escribir(a_texto(m))\n\
                   variable a = [verdadero, 1.5, nulo, 3]\n\

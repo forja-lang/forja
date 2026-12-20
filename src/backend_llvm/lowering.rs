@@ -373,7 +373,10 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_titulo", "void (ptr)"),
     ("forja_ui_boton", "i64 (ptr)"),
     ("forja_ui_casilla", "i64 (ptr, i64)"),
-    ("forja_ui_deslizador", "double (ptr, double, double, double)"),
+    (
+        "forja_ui_deslizador",
+        "double (ptr, double, double, double)",
+    ),
     ("forja_ui_campo", "ptr (ptr, ptr)"),
     ("forja_ui_progreso", "void (double)"),
     ("forja_ui_separador", "void ()"),
@@ -402,7 +405,10 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_interruptor", "i64 (ptr, i64)"),
     ("forja_ui_radio", "i64 (ptr, i64)"),
     ("forja_ui_selector", "i64 (ptr, ptr, i64)"),
-    ("forja_ui_entrada_numero", "double (ptr, double, double, double, double)"),
+    (
+        "forja_ui_entrada_numero",
+        "double (ptr, double, double, double, double)",
+    ),
     ("forja_ui_password", "ptr (ptr, ptr)"),
     ("forja_ui_area_texto", "ptr (ptr, ptr)"),
     ("forja_ui_insignia", "void (ptr, i64)"),
@@ -1329,7 +1335,10 @@ impl Lowering {
         let _ = writeln!(self.decls, "declare noalias ptr @forja_alloc(i64)");
         // Cada creación devuelve un objeto nuevo que no aliasa otro vivo: deja
         // que LLVM mantenga campos/len/cap en registros dentro de los bucles.
-        let _ = writeln!(self.decls, "declare noalias ptr @forja_arreglo_nuevo(i64, i64)");
+        let _ = writeln!(
+            self.decls,
+            "declare noalias ptr @forja_arreglo_nuevo(i64, i64)"
+        );
         let _ = writeln!(self.decls, "declare noalias ptr @forja_mapa_nuevo()");
         for (nombre, firma) in RUNTIME.iter().filter(|(n, _)| {
             *n != "forja_alloc" && *n != "forja_arreglo_nuevo" && *n != "forja_mapa_nuevo"
@@ -1633,15 +1642,15 @@ impl Lowering {
         let mut salida = String::new();
         salida.push_str(&self.header);
         // Layout del arreglo del runtime: { len, cap, datos }.
-        let _ = writeln!(salida, "%ForjaArreglo = type {{ i64, i64, i64, ptr, i64, ptr }}"  /* len, cap, tipo, datos, magia, tags */);
+        let _ = writeln!(
+            salida,
+            "%ForjaArreglo = type {{ i64, i64, i64, ptr, i64, ptr }}" /* len, cap, tipo, datos, magia, tags */
+        );
         salida.push('\n');
         for (nombre, campos) in &clases {
             // Sin palabra de tag: el tag de clase vive en la cabecera GC del
             // objeto (bits altos de `tam`), así cada objeto ahorra 8 B.
-            let mut fs: Vec<String> = campos
-                .iter()
-                .map(|(_, t)| t.llvm().to_llvm_ir())
-                .collect();
+            let mut fs: Vec<String> = campos.iter().map(|(_, t)| t.llvm().to_llvm_ir()).collect();
             if fs.is_empty() {
                 fs.push("i64".to_string()); // objeto vacío: payload mínimo de 8 B
             }
@@ -1824,7 +1833,9 @@ impl Lowering {
                         en_expr(a, campo, pistas, out, clase_objetivo);
                     }
                 }
-                Expresion::AccesoMiembro { objeto, .. } => en_expr(objeto, campo, pistas, out, clase_objetivo),
+                Expresion::AccesoMiembro { objeto, .. } => {
+                    en_expr(objeto, campo, pistas, out, clase_objetivo)
+                }
                 _ => {}
             }
         }
@@ -1845,7 +1856,9 @@ impl Lowering {
                         }
                         en_expr(valor, campo, pistas, out, clase_objetivo);
                     }
-                    Declaracion::Variable { valor: Some(v), .. } => en_expr(v, campo, pistas, out, clase_objetivo),
+                    Declaracion::Variable { valor: Some(v), .. } => {
+                        en_expr(v, campo, pistas, out, clase_objetivo)
+                    }
                     Declaracion::Asignacion { valor, .. }
                     | Declaracion::AsignacionIndex { valor, .. } => {
                         en_expr(valor, campo, pistas, out, clase_objetivo)
@@ -1868,7 +1881,9 @@ impl Lowering {
                     Declaracion::Para { bloque, .. } | Declaracion::Repetir { bloque, .. } => {
                         en_sentencias(bloque, campo, pistas, out, clase_objetivo)
                     }
-                    Declaracion::Retornar { valor: Some(v) } => en_expr(v, campo, pistas, out, clase_objetivo),
+                    Declaracion::Retornar { valor: Some(v) } => {
+                        en_expr(v, campo, pistas, out, clase_objetivo)
+                    }
                     Declaracion::Expresion(e) => en_expr(e, campo, pistas, out, clase_objetivo),
                     Declaracion::LlamadaFuncion { argumentos, .. } => {
                         for a in argumentos {
@@ -1961,7 +1976,9 @@ impl Lowering {
             .evidencia
             .get(&clave_de_evidencia(clase, nombre))
             .or_else(|| self.evidencia.get(nombre));
-        por_llamada.and_then(|v| v.get(i).cloned().flatten()).is_none()
+        por_llamada
+            .and_then(|v| v.get(i).cloned().flatten())
+            .is_none()
             && inferir_parametro(&p.nombre, cuerpo).is_none()
     }
 
@@ -2970,8 +2987,8 @@ fn evidencia_de_llamadas(
                 // No es evidencia del constructor (contaminaba el tipo de sus
                 // parámetros: `Persona("Ana", 30)` + `Persona { … }` dejaban
                 // `nombre` en Entero y guardaba 0).
-                let es_struct_literal = argumentos.len() == 1
-                    && matches!(argumentos.first(), Some(Expresion::Mapa(_)));
+                let es_struct_literal =
+                    argumentos.len() == 1 && matches!(argumentos.first(), Some(Expresion::Mapa(_)));
                 if es_struct_literal {
                     if let Some(Expresion::Mapa(pares)) = argumentos.first() {
                         for (_, valor) in pares {
@@ -3630,8 +3647,10 @@ fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
             if f == "contiene" && argumentos.get(1).map(|a| es(a, nombre)).unwrap_or(false) {
                 uso.texto = true;
             }
-            if matches!(f.as_str(), "_json_stringificar" | "tipo" | "longitud" | "a_texto")
-                && argumentos.iter().any(|a| es(a, nombre))
+            if matches!(
+                f.as_str(),
+                "_json_stringificar" | "tipo" | "longitud" | "a_texto"
+            ) && argumentos.iter().any(|a| es(a, nombre))
             {
                 uso.valor = true;
             }

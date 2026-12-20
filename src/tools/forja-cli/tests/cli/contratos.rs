@@ -543,8 +543,7 @@ fn contratos_del_lenguaje() {
     let forja = env!("CARGO_BIN_EXE_forja");
     let nativo = hay_clang();
     let mut fallos: Vec<String> = Vec::new();
-    let directorio =
-        std::env::temp_dir().join(format!("forja_contratos_{}", std::process::id()));
+    let directorio = std::env::temp_dir().join(format!("forja_contratos_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directorio);
     std::fs::create_dir_all(&directorio).unwrap();
 
@@ -561,7 +560,11 @@ fn contratos_del_lenguaje() {
             fallos.push(format!(
                 "[{}] VM{}\n  esperado: {:?}\n  obtenido: {:?}\n  stderr: {}",
                 caso.nombre,
-                if vm.status.success() { "" } else { " (código != 0)" },
+                if vm.status.success() {
+                    ""
+                } else {
+                    " (código != 0)"
+                },
                 caso.esperado,
                 salida_vm,
                 normalizar(&vm.stderr).trim()
@@ -576,16 +579,17 @@ fn contratos_del_lenguaje() {
                 caso.nombre.to_string()
             });
             let mut cmd = Command::new(forja);
-            cmd.arg("aot")
-                .arg(&fa)
-                .arg(&exe)
-                .current_dir(&repo);
+            cmd.arg("aot").arg(&fa).arg(&exe).current_dir(&repo);
             let aot = correr(cmd, "");
             if !aot.status.success() || !exe.is_file() {
                 fallos.push(format!(
                     "[{}] AOT no compiló{}\n  {}",
                     caso.nombre,
-                    if aot.status.success() { "" } else { " (código != 0)" },
+                    if aot.status.success() {
+                        ""
+                    } else {
+                        " (código != 0)"
+                    },
                     normalizar(&aot.stderr).trim()
                 ));
             } else {
@@ -597,7 +601,11 @@ fn contratos_del_lenguaje() {
                     fallos.push(format!(
                         "[{}] AOT{}\n  esperado: {:?}\n  obtenido: {:?}\n  stderr: {}",
                         caso.nombre,
-                        if nat.status.success() { "" } else { " (código != 0)" },
+                        if nat.status.success() {
+                            ""
+                        } else {
+                            " (código != 0)"
+                        },
                         caso.esperado,
                         salida_nat,
                         normalizar(&nat.stderr).trim()

@@ -5,6 +5,15 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (21)
+
+### `cargo fmt --all` limpio (F1)
+
+- Formateados los 14 archivos que fallaban `cargo fmt --all -- --check`
+  (bloqueante en CI): lowering, runtime tests, intérprete, forja-native/registry,
+  build.rs y CLI. Sólo formato; `cargo check --release -p forja -p
+  forja-interprete` OK y `cargo fmt --all -- --check` exit 0.
+
 ## [Sin publicar] - 2026-12-21 (20)
 
 ### Fix: `forja-native` compila sin la feature `h2-tls`

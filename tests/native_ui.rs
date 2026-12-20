@@ -416,7 +416,12 @@ ui.cerrar()
     let lineas: Vec<&str> = salida.lines().collect();
     assert_eq!(
         lineas,
-        vec!["a=falso", "b=verdadero", "angosta_x=falso", "angosta_y=falso"],
+        vec![
+            "a=falso",
+            "b=verdadero",
+            "angosta_x=falso",
+            "angosta_y=falso"
+        ],
         "{salida}"
     );
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
@@ -469,7 +474,11 @@ ui.cerrar()
     assert!(es_acento(30, 49), "borde inferior: {:?}", px(30, 49));
     // Esquina fuera del radio: debe quedar el fondo (14,15,19), no el acento.
     let (r, g, b) = px(12, 12);
-    assert!(r < 40 && g < 40 && b < 40, "esquina no redondeada: {:?}", (r, g, b));
+    assert!(
+        r < 40 && g < 40 && b < 40,
+        "esquina no redondeada: {:?}",
+        (r, g, b)
+    );
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
 
@@ -526,7 +535,9 @@ ui.cerrar()
         .expect("ejecutar");
     assert!(salida.status.success());
     assert_eq!(
-        String::from_utf8_lossy(&salida.stdout).replace("\r\n", "\n").trim(),
+        String::from_utf8_lossy(&salida.stdout)
+            .replace("\r\n", "\n")
+            .trim(),
         "a=verdadero b=falso"
     );
     let datos = std::fs::read(&bmp).expect("bmp");
@@ -537,10 +548,18 @@ ui.cerrar()
     };
     // Casilla A en (12,12)-(30,30): interior con acento (99,102,241).
     let (r, g, b) = px(14, 21);
-    assert!(b > 200 && r > 70 && g > 70, "A no quedo marcada: {:?}", (r, g, b));
+    assert!(
+        b > 200 && r > 70 && g > 70,
+        "A no quedo marcada: {:?}",
+        (r, g, b)
+    );
     // Casilla B debajo en (12,40)-(30,58): sigue con el fondo del campo (17,19,24).
     let (r, g, b) = px(14, 49);
-    assert!(r < 40 && g < 40 && b < 40, "B cambio de color: {:?}", (r, g, b));
+    assert!(
+        r < 40 && g < 40 && b < 40,
+        "B cambio de color: {:?}",
+        (r, g, b)
+    );
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
 }
 
@@ -604,7 +623,9 @@ ui.cerrar()
         .expect("ejecutar");
     assert!(salida.status.success());
     assert_eq!(
-        String::from_utf8_lossy(&salida.stdout).replace("\r\n", "\n").trim(),
+        String::from_utf8_lossy(&salida.stdout)
+            .replace("\r\n", "\n")
+            .trim(),
         "ok1=verdadero ok2=falso"
     );
     let datos = std::fs::read(&bmp).expect("bmp");

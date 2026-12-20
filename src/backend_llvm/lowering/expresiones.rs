@@ -90,7 +90,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     ("_sha256", "forja_sha256", &[T::Texto], T::Texto),
     ("_sha224", "forja_sha224", &[T::Texto], T::Texto),
-    ("_json_parsear", "forja_json_parsear", &[T::Texto], T::Arreglo),
+    (
+        "_json_parsear",
+        "forja_json_parsear",
+        &[T::Texto],
+        T::Arreglo,
+    ),
     ("_sha384", "forja_sha384", &[T::Texto], T::Texto),
     ("_sha512", "forja_sha512", &[T::Texto], T::Texto),
     (
@@ -259,9 +264,19 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     // `std/url`: mapa con esquema/host/puerto/ruta/query.
     ("_url_parsear", "forja_url_parsear", &[T::Texto], T::Mapa),
-    ("_url_codificar", "forja_url_codificar", &[T::Texto], T::Texto),
+    (
+        "_url_codificar",
+        "forja_url_codificar",
+        &[T::Texto],
+        T::Texto,
+    ),
     // UI inmediata nativa (`std/ui`).
-    ("_ui_iniciar", "forja_ui_iniciar", &[T::Texto, T::Int, T::Int], T::Bool),
+    (
+        "_ui_iniciar",
+        "forja_ui_iniciar",
+        &[T::Texto, T::Int, T::Int],
+        T::Bool,
+    ),
     ("_ui_abierta", "forja_ui_abierta", &[], T::Bool),
     ("_ui_cerrar", "forja_ui_cerrar", &[], T::Nulo),
     ("_ui_cuadro", "forja_ui_cuadro", &[], T::Nulo),
@@ -269,26 +284,51 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_etiqueta", "forja_ui_etiqueta", &[T::Texto], T::Nulo),
     ("_ui_titulo", "forja_ui_titulo", &[T::Texto], T::Nulo),
     ("_ui_boton", "forja_ui_boton", &[T::Texto], T::Bool),
-    ("_ui_casilla", "forja_ui_casilla", &[T::Texto, T::Bool], T::Bool),
+    (
+        "_ui_casilla",
+        "forja_ui_casilla",
+        &[T::Texto, T::Bool],
+        T::Bool,
+    ),
     (
         "_ui_deslizador",
         "forja_ui_deslizador",
         &[T::Texto, T::Dec, T::Dec, T::Dec],
         T::Dec,
     ),
-    ("_ui_campo", "forja_ui_campo", &[T::Texto, T::Texto], T::Texto),
+    (
+        "_ui_campo",
+        "forja_ui_campo",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
     ("_ui_progreso", "forja_ui_progreso", &[T::Dec], T::Nulo),
     ("_ui_separador", "forja_ui_separador", &[], T::Nulo),
     ("_ui_panel", "forja_ui_panel", &[], T::Nulo),
     ("_ui_fin_panel", "forja_ui_fin_panel", &[], T::Nulo),
     ("_ui_fila", "forja_ui_fila", &[], T::Nulo),
     ("_ui_fin_fila", "forja_ui_fin_fila", &[], T::Nulo),
-    ("_ui_color", "forja_ui_color", &[T::Int, T::Int, T::Int, T::Int], T::Nulo),
+    (
+        "_ui_color",
+        "forja_ui_color",
+        &[T::Int, T::Int, T::Int, T::Int],
+        T::Nulo,
+    ),
     ("_ui_medida", "forja_ui_medida", &[T::Int, T::Int], T::Nulo),
-    ("_ui_empujar_estilo", "forja_ui_empujar_estilo", &[], T::Nulo),
+    (
+        "_ui_empujar_estilo",
+        "forja_ui_empujar_estilo",
+        &[],
+        T::Nulo,
+    ),
     ("_ui_quitar_estilo", "forja_ui_quitar_estilo", &[], T::Nulo),
     ("_ui_latencia_ms", "forja_ui_latencia_ms", &[], T::Dec),
-    ("_ui_latencia_promedio_ms", "forja_ui_latencia_promedio_ms", &[], T::Dec),
+    (
+        "_ui_latencia_promedio_ms",
+        "forja_ui_latencia_promedio_ms",
+        &[],
+        T::Dec,
+    ),
     ("_ui_frames", "forja_ui_frames", &[], T::Int),
     ("_ui_ancho", "forja_ui_ancho", &[], T::Int),
     ("_ui_alto", "forja_ui_alto", &[], T::Int),
@@ -301,42 +341,147 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_tecla", "forja_ui_tecla", &[T::Int], T::Nulo),
     ("_ui_subtitulo", "forja_ui_subtitulo", &[T::Texto], T::Nulo),
     ("_ui_espacio", "forja_ui_espacio", &[T::Dec], T::Nulo),
-    ("_ui_interruptor", "forja_ui_interruptor", &[T::Texto, T::Bool], T::Bool),
+    (
+        "_ui_interruptor",
+        "forja_ui_interruptor",
+        &[T::Texto, T::Bool],
+        T::Bool,
+    ),
     ("_ui_radio", "forja_ui_radio", &[T::Texto, T::Bool], T::Bool),
-    ("_ui_selector", "forja_ui_selector", &[T::Texto, T::Arreglo, T::Int], T::Int),
+    (
+        "_ui_selector",
+        "forja_ui_selector",
+        &[T::Texto, T::Arreglo, T::Int],
+        T::Int,
+    ),
     (
         "_ui_entrada_numero",
         "forja_ui_entrada_numero",
         &[T::Texto, T::Dec, T::Dec, T::Dec, T::Dec],
         T::Dec,
     ),
-    ("_ui_password", "forja_ui_password", &[T::Texto, T::Texto], T::Texto),
-    ("_ui_area_texto", "forja_ui_area_texto", &[T::Texto, T::Texto], T::Texto),
-    ("_ui_insignia", "forja_ui_insignia", &[T::Texto, T::Int], T::Nulo),
-    ("_ui_alerta", "forja_ui_alerta", &[T::Texto, T::Int], T::Nulo),
-    ("_ui_tarjeta", "forja_ui_tarjeta", &[T::Texto, T::Int], T::Nulo),
+    (
+        "_ui_password",
+        "forja_ui_password",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ui_area_texto",
+        "forja_ui_area_texto",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_ui_insignia",
+        "forja_ui_insignia",
+        &[T::Texto, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_ui_alerta",
+        "forja_ui_alerta",
+        &[T::Texto, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_ui_tarjeta",
+        "forja_ui_tarjeta",
+        &[T::Texto, T::Int],
+        T::Nulo,
+    ),
     ("_ui_fin_tarjeta", "forja_ui_fin_tarjeta", &[], T::Nulo),
-    ("_ui_progreso_circular", "forja_ui_progreso_circular", &[T::Dec, T::Int], T::Nulo),
-    ("_ui_grafico_barras", "forja_ui_grafico_barras", &[T::Arreglo, T::Dec], T::Nulo),
-    ("_ui_pestanas", "forja_ui_pestanas", &[T::Arreglo, T::Int], T::Int),
-    ("_ui_desplegable_abierto", "forja_ui_desplegable_abierto", &[], T::Bool),
-    ("_ui_limitar_ancho", "forja_ui_limitar_ancho", &[T::Dec], T::Nulo),
+    (
+        "_ui_progreso_circular",
+        "forja_ui_progreso_circular",
+        &[T::Dec, T::Int],
+        T::Nulo,
+    ),
+    (
+        "_ui_grafico_barras",
+        "forja_ui_grafico_barras",
+        &[T::Arreglo, T::Dec],
+        T::Nulo,
+    ),
+    (
+        "_ui_pestanas",
+        "forja_ui_pestanas",
+        &[T::Arreglo, T::Int],
+        T::Int,
+    ),
+    (
+        "_ui_desplegable_abierto",
+        "forja_ui_desplegable_abierto",
+        &[],
+        T::Bool,
+    ),
+    (
+        "_ui_limitar_ancho",
+        "forja_ui_limitar_ancho",
+        &[T::Dec],
+        T::Nulo,
+    ),
     ("_ui_centrar", "forja_ui_centrar", &[T::Dec], T::Nulo),
-    ("_ui_fila_celdas", "forja_ui_fila_celdas", &[T::Int], T::Nulo),
-    ("_ui_fila_responsiva", "forja_ui_fila_responsiva", &[T::Dec], T::Nulo),
-    ("_ui_imagen", "forja_ui_imagen", &[T::Texto, T::Dec, T::Dec], T::Bool),
-    ("_ws_handshake_aceptar", "forja_ws_handshake_aceptar", &[T::Texto], T::Texto),
+    (
+        "_ui_fila_celdas",
+        "forja_ui_fila_celdas",
+        &[T::Int],
+        T::Nulo,
+    ),
+    (
+        "_ui_fila_responsiva",
+        "forja_ui_fila_responsiva",
+        &[T::Dec],
+        T::Nulo,
+    ),
+    (
+        "_ui_imagen",
+        "forja_ui_imagen",
+        &[T::Texto, T::Dec, T::Dec],
+        T::Bool,
+    ),
+    (
+        "_ws_handshake_aceptar",
+        "forja_ws_handshake_aceptar",
+        &[T::Texto],
+        T::Texto,
+    ),
     (
         "_ws_frame_codificar",
         "forja_ws_frame_codificar",
         &[T::Texto, T::Int, T::Bool],
         T::Texto,
     ),
-    ("_ws_frame_decodificar", "forja_ws_frame_decodificar", &[T::Texto], T::Texto),
-    ("_proceso_pid_actual", "forja_proceso_pid_actual", &[], T::Int),
-    ("_proceso_esta_ejecutando", "forja_proceso_esta_ejecutando", &[T::Int], T::Bool),
-    ("_query_parsear", "forja_query_parsear", &[T::Texto], T::Mapa),
-    ("_url_decodificar", "forja_url_decodificar", &[T::Texto], T::Texto),
+    (
+        "_ws_frame_decodificar",
+        "forja_ws_frame_decodificar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_proceso_pid_actual",
+        "forja_proceso_pid_actual",
+        &[],
+        T::Int,
+    ),
+    (
+        "_proceso_esta_ejecutando",
+        "forja_proceso_esta_ejecutando",
+        &[T::Int],
+        T::Bool,
+    ),
+    (
+        "_query_parsear",
+        "forja_query_parsear",
+        &[T::Texto],
+        T::Mapa,
+    ),
+    (
+        "_url_decodificar",
+        "forja_url_decodificar",
+        &[T::Texto],
+        T::Texto,
+    ),
     (
         "_url_construir",
         "forja_url_construir",
@@ -561,7 +706,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Int, T::Texto],
         T::Texto,
     ),
-    ("_compartido_mapa_nuevo", "forja_compartido_mapa_nuevo", &[], T::Int),
+    (
+        "_compartido_mapa_nuevo",
+        "forja_compartido_mapa_nuevo",
+        &[],
+        T::Int,
+    ),
     (
         "_compartido_mapa_fijar",
         "forja_compartido_mapa_fijar",
@@ -631,11 +781,21 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Int,
     ),
     ("_socket_aceptar", "forja_socket_aceptar", &[T::Int], T::Int),
-    ("_tls_aceptar", "forja_tls_aceptar", &[T::Int, T::Texto, T::Texto], T::Bool),
+    (
+        "_tls_aceptar",
+        "forja_tls_aceptar",
+        &[T::Int, T::Texto, T::Texto],
+        T::Bool,
+    ),
     ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
     // HTTP/2 + HPACK (`std/cliente_h2`, `std/servidor_h2`), ver `h2.c`.
     ("_h2_preface", "forja_h2_preface", &[], T::Texto),
-    ("_h2_settings_default", "forja_h2_settings_default", &[], T::Texto),
+    (
+        "_h2_settings_default",
+        "forja_h2_settings_default",
+        &[],
+        T::Texto,
+    ),
     (
         "_h2_escribir_frame",
         "forja_h2_escribir_frame",
@@ -643,8 +803,18 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Nulo,
     ),
     ("_h2_leer_frame", "forja_h2_leer_frame", &[T::Int], T::Texto),
-    ("_hpack_codificar", "forja_hpack_codificar", &[T::Texto], T::Texto),
-    ("_hpack_decodificar", "forja_hpack_decodificar", &[T::Texto], T::Texto),
+    (
+        "_hpack_codificar",
+        "forja_hpack_codificar",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_hpack_decodificar",
+        "forja_hpack_decodificar",
+        &[T::Texto],
+        T::Texto,
+    ),
     (
         "_h2_enviar_goaway",
         "forja_h2_enviar_goaway",
@@ -738,8 +908,18 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Texto],
         T::Texto,
     ),
-    ("_http_parsear_solicitud", "forja_http_parsear_solicitud", &[T::Texto], T::Texto),
-    ("_http_texto_status", "forja_http_texto_status", &[T::Int], T::Texto),
+    (
+        "_http_parsear_solicitud",
+        "forja_http_parsear_solicitud",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
+        "_http_texto_status",
+        "forja_http_texto_status",
+        &[T::Int],
+        T::Texto,
+    ),
     ("_http_fecha_texto", "forja_http_fecha_texto", &[], T::Texto),
     (
         "_http_crear_respuesta_raw",
@@ -971,9 +1151,7 @@ impl Lowering {
                         }
                         _ => false,
                     };
-                    if es_modulo
-                        && (self.firmas.contains_key(miembro) || es_builtin(miembro))
-                    {
+                    if es_modulo && (self.firmas.contains_key(miembro) || es_builtin(miembro)) {
                         return self.llamada(miembro, argumentos);
                     }
                     return self.llamada_metodo(objeto, miembro, argumentos);
@@ -1002,10 +1180,7 @@ impl Lowering {
                     let cl = self.bloque("closure.dinamica");
                     let fno = self.bloque("closure.funcion");
                     let fin = self.bloque("closure.fin");
-                    self.linea(&format!(
-                        "br i1 {}, label %{}, label %{}",
-                        cond, cl, fno
-                    ));
+                    self.linea(&format!("br i1 {}, label %{}, label %{}", cond, cl, fno));
                     self.etiqueta(&cl);
                     let pfn = self.r();
                     self.linea(&format!(
@@ -1027,10 +1202,7 @@ impl Lowering {
                         format!("ptr {}, {}", eprev, lista.join(", "))
                     };
                     let rc = self.r();
-                    self.linea(&format!(
-                        "{} = call i64 {}({})",
-                        rc, fp, lista_cl
-                    ));
+                    self.linea(&format!("{} = call i64 {}({})", rc, fp, lista_cl));
                     self.linea(&format!("br label %{}", fin));
                     self.etiqueta(&fno);
                     let rf = self.r();
@@ -1130,7 +1302,8 @@ impl Lowering {
                 // que se puede guardar mezclado. El `tipo` del arreglo queda en 0
                 // (casillas crudas) y la variable se marca incierta para que las
                 // lecturas vayan por `forja_indice_dinamico`.
-                let heterogeneo = con_texto && items.iter().any(|e| self.tipo_estatico(e) != T::Texto);
+                let heterogeneo =
+                    con_texto && items.iter().any(|e| self.tipo_estatico(e) != T::Texto);
                 let tag = if con_texto && !heterogeneo { "1" } else { "0" };
                 let decimales = items.iter().any(|e| self.tipo_estatico(e) == T::Dec);
                 let r = self.r();
@@ -1154,8 +1327,7 @@ impl Lowering {
                 // real puede ser un mapa (el payload de `Ok(...)` de
                 // `json.parsear`, que declara `Resultado<Texto, ErrorJSON>`). Un
                 // índice de texto no existe en un texto, así que decide el tag.
-                if self.tipo_estatico(objeto) == T::Texto
-                    && self.tipo_estatico(indice) == T::Texto
+                if self.tipo_estatico(objeto) == T::Texto && self.tipo_estatico(indice) == T::Texto
                 {
                     let txt = self.expr(objeto)?;
                     let p = self.como_slot(&txt);
@@ -2513,7 +2685,11 @@ impl Lowering {
                     // {fn, env, magia}): si el runtime confirma la magia, se
                     // llama a fn(env, args...); si no, llamada indirecta normal.
                     let es = self.r();
-                    self.linea(&format!("{} = call i64 @forja_es_closure(ptr {})", es, callee.r()));
+                    self.linea(&format!(
+                        "{} = call i64 @forja_es_closure(ptr {})",
+                        es,
+                        callee.r()
+                    ));
                     let cond = self.r();
                     self.linea(&format!("{} = icmp ne i64 {}, 0", cond, es));
                     let cl = self.bloque("closure.dinamica");
@@ -2522,23 +2698,55 @@ impl Lowering {
                     self.linea(&format!("br i1 {}, label %{}, label %{}", cond, cl, fno));
                     self.etiqueta(&cl);
                     let pfn = self.r();
-                    self.linea(&format!("{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 0", pfn, callee.r()));
+                    self.linea(&format!(
+                        "{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 0",
+                        pfn,
+                        callee.r()
+                    ));
                     let fp = self.r();
                     self.linea(&format!("{} = load ptr, ptr {}", fp, pfn));
                     let pen = self.r();
-                    self.linea(&format!("{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 1", pen, callee.r()));
+                    self.linea(&format!(
+                        "{} = getelementptr inbounds [2 x ptr], ptr {}, i64 0, i64 1",
+                        pen,
+                        callee.r()
+                    ));
                     let eprev = self.r();
                     self.linea(&format!("{} = load ptr, ptr {}", eprev, pen));
-                    let lista_cl = if lista.is_empty() { format!("ptr {}", eprev) } else { format!("ptr {}, {}", eprev, lista.join(", ")) };
+                    let lista_cl = if lista.is_empty() {
+                        format!("ptr {}", eprev)
+                    } else {
+                        format!("ptr {}, {}", eprev, lista.join(", "))
+                    };
                     let rc = self.r();
-                    self.linea(&format!("{} = call {} {}({})", rc, ret.llvm().to_llvm_ir(), fp, lista_cl));
+                    self.linea(&format!(
+                        "{} = call {} {}({})",
+                        rc,
+                        ret.llvm().to_llvm_ir(),
+                        fp,
+                        lista_cl
+                    ));
                     self.linea(&format!("br label %{}", fin));
                     self.etiqueta(&fno);
                     let rf = self.r();
-                    self.linea(&format!("{} = call {} {}({})", rf, ret.llvm().to_llvm_ir(), callee.r(), lista.join(", ")));
+                    self.linea(&format!(
+                        "{} = call {} {}({})",
+                        rf,
+                        ret.llvm().to_llvm_ir(),
+                        callee.r(),
+                        lista.join(", ")
+                    ));
                     self.linea(&format!("br label %{}", fin));
                     self.etiqueta(&fin);
-                    self.linea(&format!("{} = phi {} [ {}, %{} ], [ {}, %{} ]", r, ret.llvm().to_llvm_ir(), rc, cl, rf, fno));
+                    self.linea(&format!(
+                        "{} = phi {} [ {}, %{} ], [ {}, %{} ]",
+                        r,
+                        ret.llvm().to_llvm_ir(),
+                        rc,
+                        cl,
+                        rf,
+                        fno
+                    ));
                     return Ok(valor_de(&ret, r));
                 }
                 self.linea(&format!(
@@ -2659,7 +2867,10 @@ impl Lowering {
             "_ffi_cargar_libreria" => {
                 let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
                 let r = self.r();
-                self.linea(&format!("{} = call i64 @_ffi_cargar_libreria(ptr {})", r, ruta));
+                self.linea(&format!(
+                    "{} = call i64 @_ffi_cargar_libreria(ptr {})",
+                    r, ruta
+                ));
                 V::Bool(r)
             }
             "_ffi_liberar" => {
@@ -2671,7 +2882,10 @@ impl Lowering {
             "_ffi_esta_cargada" => {
                 let ruta = self.argumento_como(nombre, args, 0, T::Texto)?;
                 let r = self.r();
-                self.linea(&format!("{} = call i64 @_ffi_esta_cargada(ptr {})", r, ruta));
+                self.linea(&format!(
+                    "{} = call i64 @_ffi_esta_cargada(ptr {})",
+                    r, ruta
+                ));
                 V::Bool(r)
             }
             "_ffi_obtener_funcion" => {
@@ -2840,7 +3054,9 @@ impl Lowering {
                 // `a_texto(m[clave])`: la casilla lleva su tag (booleano, decimal,
                 // nulo o texto) y el slot del índice dice Entero, así que el
                 // texto lo arma el runtime como en `escribir(m[clave])`.
-                if let Some(r) = self.mapa_index_a_texto(args.first().unwrap_or(&Expresion::LiteralNulo))? {
+                if let Some(r) =
+                    self.mapa_index_a_texto(args.first().unwrap_or(&Expresion::LiteralNulo))?
+                {
                     return Ok(Some(V::Texto(r)));
                 }
                 let v = self.arg(nombre, args, 0)?;
@@ -3468,9 +3684,7 @@ impl Lowering {
             "{} = getelementptr inbounds i8, ptr {}, i64 16",
             pm, obj
         ));
-        self.linea(&format!(
-            "store i64 5066358584691084367, ptr {}", pm
-        ));
+        self.linea(&format!("store i64 5066358584691084367, ptr {}", pm));
         // La firma queda asociada al registro del objeto; al guardarlo en una
         // variable se propaga al slot (`propagar_firma_closure`).
         self.firmas_closure.insert(obj.clone(), (tipos, ret));
@@ -4191,18 +4405,12 @@ impl Lowering {
             let pa = self.r();
             self.linea(&format!(
                 "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
-                pa,
-                clase,
-                a,
-                i
+                pa, clase, a, i
             ));
             let pb = self.r();
             self.linea(&format!(
                 "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
-                pb,
-                clase,
-                b,
-                i
+                pb, clase, b, i
             ));
             let va = self.cargar(&pa, t);
             let vb = self.cargar(&pb, t);
@@ -4277,10 +4485,7 @@ impl Lowering {
             let p = self.r();
             self.linea(&format!(
                 "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
-                p,
-                clase,
-                obj,
-                i
+                p, clase, obj, i
             ));
             let v = self.cargar(&p, t);
             let valor = match t {
@@ -4632,7 +4837,10 @@ impl Lowering {
         self.linea(&format!("{} = call ptr @forja_alloc(i64 {})", r, bytes));
         // Tag de la clase en la cabecera del objeto (lo consulta despacho).
         let tag = self.clases.get(clase).map(|c| c.tag).unwrap_or(0);
-        self.linea(&format!("call void @forja_clase_tag_poner(ptr {}, i64 {})", r, tag));
+        self.linea(&format!(
+            "call void @forja_clase_tag_poner(ptr {}, i64 {})",
+            r, tag
+        ));
         // `nuevo Caja { campo: valor }`: el parser lo entrega como un mapa con
         // los campos por nombre (sin constructor). Antes se ignoraba y los
         // campos quedaban en cero (`721`: `persona = 0 (0)`).
@@ -4641,9 +4849,7 @@ impl Lowering {
                 let campo = match clave {
                     Expresion::LiteralTexto(s) => s.clone(),
                     _ => {
-                        return Err(
-                            "`nuevo Clase { … }` necesita nombres de campo literales".into()
-                        )
+                        return Err("`nuevo Clase { … }` necesita nombres de campo literales".into())
                     }
                 };
                 let idx = self.indice_campo(clase, &campo)?;
@@ -4655,12 +4861,7 @@ impl Lowering {
                     "{} = getelementptr inbounds %{}, ptr {}, i32 0, i32 {}",
                     p, clase, r, idx
                 ));
-                self.linea(&format!(
-                    "store {} {}, ptr {}",
-                    t.llvm().to_llvm_ir(),
-                    x,
-                    p
-                ));
+                self.linea(&format!("store {} {}, ptr {}", t.llvm().to_llvm_ir(), x, p));
             }
             return Ok(V::Clase(r, clase.to_string()));
         }
@@ -5166,8 +5367,8 @@ impl Lowering {
         // es un no-op que devuelve el valor cero del tipo (no aborta).
         let _ = mensaje_nulo;
         let obj = self.como(receptor, T::Arreglo); // puntero opaco al objeto
-        // El slot del resultado (en cero) se aloca en el bloque dominante, antes
-        // del salto: las ramas de nulo/tag desconocido también llegan a `fin`.
+                                                   // El slot del resultado (en cero) se aloca en el bloque dominante, antes
+                                                   // del salto: las ramas de nulo/tag desconocido también llegan a `fin`.
         let slot = if matches!(ret, T::Nulo) {
             None
         } else {

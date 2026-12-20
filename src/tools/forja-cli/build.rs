@@ -53,7 +53,10 @@ fn main() {
     let es_macos = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
 
     let core_src = match std::fs::read_to_string(b.join("runtime.c")) {
-        Ok(c) => format!("{c}\n{}", std::fs::read_to_string(b.join("h2.c")).unwrap_or_default()),
+        Ok(c) => format!(
+            "{c}\n{}",
+            std::fs::read_to_string(b.join("h2.c")).unwrap_or_default()
+        ),
         Err(_) => {
             limpiar();
             return;

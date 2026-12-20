@@ -224,10 +224,7 @@ fn h2_hpack_y_frames_del_runtime() {
     let Some(salida) = compilar_y_ejecutar(DRIVER_H2) else {
         return;
     };
-    assert_eq!(
-        salida.replace("\r\n", "\n").trim(),
-        "1 1 1 1 1 1\n1"
-    );
+    assert_eq!(salida.replace("\r\n", "\n").trim(), "1 1 1 1 1 1\n1");
 }
 
 #[test]
@@ -235,10 +232,7 @@ fn crecimiento_de_arreglo_conserva_casillas_y_tags() {
     let Some(salida) = compilar_y_ejecutar(DRIVER_CRECER) else {
         return;
     };
-    assert_eq!(
-        salida.replace("\r\n", "\n").trim(),
-        "5000 4999 1 4 77 1 1"
-    );
+    assert_eq!(salida.replace("\r\n", "\n").trim(), "5000 4999 1 4 77 1 1");
 }
 
 /* Base64 y hex: mismo contrato que la VM (cadena vacía = entrada inválida). */

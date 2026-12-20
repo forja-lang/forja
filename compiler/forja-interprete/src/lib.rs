@@ -841,7 +841,11 @@ fn crear_canal() -> Valor {
         Valor::Texto(format!("{PREFIJO_CANAL_REC}{id}")),
     ])
 }
-fn llamar_metodo_especial(metodo: &str, obj: &Valor, args: &[Valor]) -> Option<Result<Valor, String>> {
+fn llamar_metodo_especial(
+    metodo: &str,
+    obj: &Valor,
+    args: &[Valor],
+) -> Option<Result<Valor, String>> {
     if let Some(id) = id_canal_env(obj) {
         if metodo == "enviar" {
             let Some(v) = args.first() else {
@@ -1839,11 +1843,9 @@ fn evaluar_expresion(
         }
 
         // ── Closure ───────────────────────────────────────────
-        Expresion::Closure { parametros, cuerpo } => Ok(crear_clausura(
-            parametros.clone(),
-            cuerpo.clone(),
-            ambito,
-        )),
+        Expresion::Closure { parametros, cuerpo } => {
+            Ok(crear_clausura(parametros.clone(), cuerpo.clone(), ambito))
+        }
 
         // ── Llamada a un valor guardado (`m["k"](args)`) ──────
         Expresion::Invocar {
@@ -2366,7 +2368,10 @@ funcion calcular() -> Texto {
 "#,
             "calcular",
         );
-        assert_eq!(resultado.expect("seleccionar"), Valor::Texto("r2:dos".to_string()));
+        assert_eq!(
+            resultado.expect("seleccionar"),
+            Valor::Texto("r2:dos".to_string())
+        );
     }
 
     #[test]

@@ -47,7 +47,9 @@ pub(crate) fn compilar_llvm_a_objetivo(
             p.is_file() || dir.join(format!("{nombre}.exe")).is_file()
         })
     }
-    let override_cc = std::env::var("FORJA_CC").ok().filter(|s| !s.trim().is_empty());
+    let override_cc = std::env::var("FORJA_CC")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
     let compilador_own;
     let compilador: &str = if let Some(c) = override_cc.as_deref() {
         compilador_own = c.to_string();

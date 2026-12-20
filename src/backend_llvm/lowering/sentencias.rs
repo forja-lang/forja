@@ -441,9 +441,7 @@ impl Lowering {
                         derecha.as_ref(),
                         Expresion::LiteralNumero(n) if *n >= 1000
                     ),
-                    Expresion::Identificador { .. } => {
-                        self.tipo_estatico(condicion) == T::Bool
-                    }
+                    Expresion::Identificador { .. } => self.tipo_estatico(condicion) == T::Bool,
                     _ => false,
                 };
                 if rara {

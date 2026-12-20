@@ -315,7 +315,10 @@ pub const MODULOS: &[ModuloEmbebido] = &[
 /// Busca un módulo embebido por nombre (exactamente como se usa en `importar`).
 /// Retorna `Some(fuente)` si existe.
 pub fn obtener(nombre: &str) -> Option<&'static str> {
-    MODULOS.iter().find(|m| m.nombre == nombre).map(|m| m.fuente)
+    MODULOS
+        .iter()
+        .find(|m| m.nombre == nombre)
+        .map(|m| m.fuente)
 }
 
 /// Retorna true si el nombre corresponde a un módulo de stdlib embebido.

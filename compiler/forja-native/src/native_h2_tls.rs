@@ -9,8 +9,8 @@ use crate::native_registry::{
 };
 use forja_runtime::{Anfitrion, ErrFast, ValorFast};
 use rustls::pki_types::ServerName;
-use std::io::{Read, Write};
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::sync::Mutex;
 
 /// Conexión TLS envuelta: stream TLS sobre TCP.
@@ -268,7 +268,8 @@ fn nativo_tls_activo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
 // Adjunta un `ServerConnection` rustls al socket TCP aceptado; las funciones
 // `_socket_enviar/_socket_recibir/_socket_cerrar` consultan este mapa antes
 // del flujo plano, así `servidor_web` usa TLS sin cambiar su código de red.
-type SrtTls = std::sync::Arc<Mutex<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>>>;
+type SrtTls =
+    std::sync::Arc<Mutex<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>>>;
 static SOCKET_TLS: Mutex<Option<HashMap<u32, SrtTls>>> = Mutex::new(None);
 
 fn tls_de_socket(idx: u32) -> Option<SrtTls> {
@@ -284,11 +285,20 @@ pub fn tls_socket_leer(idx: u32, max: usize) -> Option<Result<Vec<u8>, String>> 
     let arc = tls_de_socket(idx)?;
     let mut st = arc.lock().ok()?;
     let mut buf = vec![0u8; max.min(65536)];
-    Some(st.read(&mut buf).map(|n| { buf.truncate(n); buf }).map_err(|e| e.to_string()))
+    Some(
+        st.read(&mut buf)
+            .map(|n| {
+                buf.truncate(n);
+                buf
+            })
+            .map_err(|e| e.to_string()),
+    )
 }
 pub fn tls_socket_cerrar(idx: u32) {
     if let Ok(mut g) = SOCKET_TLS.lock() {
-        if let Some(m) = g.as_mut() { m.remove(&idx); }
+        if let Some(m) = g.as_mut() {
+            m.remove(&idx);
+        }
     }
 }
 pub fn tls_socket_activo(idx: u32) -> Option<bool> {
@@ -297,7 +307,9 @@ pub fn tls_socket_activo(idx: u32) -> Option<bool> {
 
 fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.len() < 3 {
-        return Err(ErrFast::TipoInv("_tls_aceptar requiere 3 args: socket, cert, key".into()));
+        return Err(ErrFast::TipoInv(
+            "_tls_aceptar requiere 3 args: socket, cert, key".into(),
+        ));
     }
     let socket_idx = extraer_indice_socket(vm, args[0])?;
     let cert_path = obtener_texto(vm, args[1])?;
@@ -307,7 +319,9 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
         match &state.tcp_stream {
             Some(arc) => {
                 let guard = arc.lock().unwrap();
-                guard.try_clone().map_err(|e| ErrFast::TipoInv(format!("error_io: {}", e)))?
+                guard
+                    .try_clone()
+                    .map_err(|e| ErrFast::TipoInv(format!("error_io: {}", e)))?
             }
             None => return Err(ErrFast::TipoInv("error_interno: socket no es TCP".into())),
         }
@@ -326,7 +340,8 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
     let conn = rustls::ServerConnection::new(std::sync::Arc::new(config))
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
-    let stream_tls: SrtTls = std::sync::Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
+    let stream_tls: SrtTls =
+        std::sync::Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
     let mut g = SOCKET_TLS.lock().unwrap();
     let map = g.get_or_insert_with(HashMap::new);
     map.insert(socket_idx, stream_tls);

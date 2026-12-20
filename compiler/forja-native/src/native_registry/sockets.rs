@@ -130,7 +130,10 @@ pub fn nativo_socket_enviar(
     let datos = obtener_texto(vm, args[1])?;
     #[cfg(feature = "h2-tls")]
     if let Some(r) = crate::native_h2_tls::tls_socket_escribir(socket_idx, datos.as_bytes()) {
-        return match r { Ok(n) => Ok(ValorFast::entero(n as i64)), Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))) };
+        return match r {
+            Ok(n) => Ok(ValorFast::entero(n as i64)),
+            Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))),
+        };
     }
 
     if !vm.socket_obtener(socket_idx).connected {
@@ -171,7 +174,10 @@ pub fn nativo_socket_enviar_b64(
         .map_err(|_| ErrFast::TipoInv("base64_invalido: datos para _socket_enviar_b64".into()))?;
     #[cfg(feature = "h2-tls")]
     if let Some(r) = crate::native_h2_tls::tls_socket_escribir(socket_idx, &datos) {
-        return match r { Ok(n) => Ok(ValorFast::entero(n as i64)), Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))) };
+        return match r {
+            Ok(n) => Ok(ValorFast::entero(n as i64)),
+            Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))),
+        };
     }
     if !vm.socket_obtener(socket_idx).connected {
         return Err(ErrFast::TipoInv(
