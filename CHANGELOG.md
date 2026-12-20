@@ -5,6 +5,25 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (4)
+
+### Victoria en memcache, hash y vectores
+
+- **vectores 1.28× → 0.78× Rust** (26→20 ms; RSS 45.8 MiB < 47.2 Rust):
+  crecimiento agresivo del arreglo (`x6` hasta 1024, luego `x2`, evita
+  realojamientos/copias innecesarias en vectores sin reserva) y raíces del GC
+  sólo para variables `ptr` de nivel superior, permitiendo que LLVM promueva
+  las locales de bloque a SSA.
+- **hash 1.15× → 0.89× Rust** (404→243 ms; RSS 150.8→108.4 MiB): `ForjaPar`
+  de 16 B con metadata (`usado`/clave texto/tag) en un array paralelo `meta`
+  de 1 byte por casilla (17 B/casilla vs 24 B).
+- **memcache 1.28× → 0.95× Rust** (188 ms vs 197 ms;
+  RSS 134 MiB): acceso a arreglo sin rama (`icmp ult` + `select` de índice y
+  resultado, en lugar de bloque/PHI) que permite mantener longitud/datos en
+  registros; `forja_arreglo_nuevo`/`forja_mapa_nuevo` marcados `noalias`.
+- `llvm_backend` 118/118; `llvm_runtime` 11/11; baseline de competencias
+  regenerada (Forja gana/empata 9 de 10; `parseo` queda 1.06×).
+
 ## [Sin publicar] - 2026-12-20 (3)
 
 ### Rendimiento AOT: itoa, mapas compactos y arreglos de funciones

@@ -1177,28 +1177,19 @@ impl Lowering {
                     self.linea(&format!("{} = load i64, ptr {}", v, p));
                     return Ok(self.casilla_a_valor(&v, objeto));
                 }
-                // Acceso directo (sin llamada al runtime): GEP + load con
-                // chequeo de rango, para que clang pueda optimizarlo.
+                // Acceso directo sin rama: un solo `icmp ult` (cubre negativos)
+                // y `select` de índice/resultado. Fuera de rango la VM devuelve
+                // `nulo` (0); el `select` evita el bloque/PHI que impedía
+                // mantener la longitud y el puntero `datos` en registros.
                 let longitud = self.r();
                 self.linea(&format!("{} = load i64, ptr {}", longitud, a));
-                let ge0 = self.r();
-                self.linea(&format!("{} = icmp sge i64 {}, 0", ge0, i));
-                let lt = self.r();
-                self.linea(&format!("{} = icmp slt i64 {}, {}", lt, i, longitud));
                 let okc = self.r();
-                self.linea(&format!("{} = and i1 {}, {}", okc, ge0, lt));
-                // Fuera de rango la VM devuelve `nulo`, no aborta: se elige la
-                // casilla con un `phi` (0 fuera de rango).
-                let fuera = self.bloque("indice.fuera");
-                let correcto = self.bloque("indice.ok");
-                let fin = self.bloque("indice.fin");
+                self.linea(&format!("{} = icmp ult i64 {}, {}", okc, i, longitud));
+                let idx_seguro = self.r();
                 self.linea(&format!(
-                    "br i1 {}, label %{}, label %{}",
-                    okc, correcto, fuera
+                    "{} = select i1 {}, i64 {}, i64 0",
+                    idx_seguro, okc, i
                 ));
-                self.etiqueta(&fuera);
-                self.linea(&format!("br label %{}", fin));
-                self.etiqueta(&correcto);
                 let datos = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %ForjaArreglo, ptr {}, i32 0, i32 3",
@@ -1209,16 +1200,14 @@ impl Lowering {
                 let p = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds i64, ptr {}, i64 {}",
-                    p, base, i
+                    p, base, idx_seguro
                 ));
                 let v = self.r();
                 self.linea(&format!("{} = load i64, ptr {}", v, p));
-                self.linea(&format!("br label %{}", fin));
-                self.etiqueta(&fin);
                 let resultado = self.r();
                 self.linea(&format!(
-                    "{} = phi i64 [ {}, %{} ], [ 0, %{} ]",
-                    resultado, v, correcto, fuera
+                    "{} = select i1 {}, i64 {}, i64 0",
+                    resultado, okc, v
                 ));
                 Ok(self.casilla_a_valor(&resultado, objeto))
             }

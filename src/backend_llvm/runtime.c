@@ -1009,7 +1009,14 @@ static void forja_arreglo_crecer(ForjaArreglo *a, int64_t necesarios) {
     if (necesarios <= a->cap) return;
     int64_t vieja = a->cap;
     int64_t cap = vieja ? vieja : 4;
-    while (cap < necesarios) cap *= 2;
+    /* Crecimiento agresivo al principio (x6) y x2 desde 1024: reduce
+     * realojamientos/copias en vectores que crecen sin reserva (5000 elementos:
+     * 4→24→144→864→5184). shortcut: gasto de hasta 6x en arreglos chicos;
+     * Upgrade: bajar a x3 si la memoria de muchos arreglos chicos importa. */
+    while (cap < necesarios) {
+        int64_t siguiente = cap < 1024 ? cap * 6 : cap * 2;
+        cap = siguiente > cap ? siguiente : necesarios;
+    }
     int64_t *d = (int64_t *)realloc((void *)a->datos,
                                      (size_t)cap * sizeof(int64_t));
     if (!d) {
@@ -1307,21 +1314,28 @@ void forja_empujar_tag(void *pv, int64_t v, int64_t tag) {
  * siempre es String). Las claves de texto se guardan por puntero (el texto vive
  * en el heap del programa, que no se libera). */
 typedef struct {
-    /* Unión: clave entera o puntero a clave de texto (según `usado`).
-     * 24 B por casilla (antes 40 B). */
     union {
         int64_t clave;
         const char *clave_texto;
     };
     int64_t valor;
-    uint8_t usado; /* 0 = vacía, 1 = clave i64, 2 = clave texto */
-    /* Qué es `valor` (ver `FORJA_VALOR_*`). */
-    uint8_t valor_tag;
 } ForjaPar;
+
+#define PAR_META_USADO 1u
+#define PAR_META_TEXTO 2u
+static inline uint8_t par_meta(int texto, int64_t tag) {
+    return (uint8_t)(PAR_META_USADO | (texto ? PAR_META_TEXTO : 0u) |
+                     (((uint32_t)tag & 7u) << 2));
+}
+static inline int64_t par_tag(uint8_t m) { return (int64_t)((m >> 2) & 7u); }
+static inline uint8_t par_meta_tag(uint8_t m, int64_t tag) {
+    return (uint8_t)((m & 3u) | (((uint32_t)tag & 7u) << 2));
+}
 
 typedef struct {
     ForjaPar *tabla;
-    int64_t cap; /* potencia de 2 */
+    uint8_t *meta;
+    int64_t cap;
     int64_t len;
 } ForjaMapa;
 
@@ -1345,7 +1359,8 @@ void *forja_mapa_nuevo(void) {
     m->cap = 16;
     m->len = 0;
     m->tabla = (ForjaPar *)calloc((size_t)m->cap, sizeof(ForjaPar));
-    if (!m->tabla) {
+    m->meta = (uint8_t *)calloc((size_t)m->cap, 1);
+    if (!m->tabla || !m->meta) {
         fputs("forja: sin memoria\n", stderr);
         exit(1);
     }
@@ -1359,79 +1374,85 @@ int64_t forja_mapa_longitud(void *pm) {
     return m ? m->len : 0;
 }
 
-static ForjaPar *forja_mapa_slot(ForjaMapa *m, int64_t hash, int64_t clave, const char *texto) {
+static int64_t forja_mapa_slot(ForjaMapa *m, int64_t hash, int64_t clave, const char *texto) {
     int64_t i = (int64_t)((uint64_t)hash & (uint64_t)(m->cap - 1));
     for (;;) {
+        uint8_t meta = m->meta[i];
+        if (!(meta & PAR_META_USADO)) return i;
         ForjaPar *p = &m->tabla[i];
-        if (!p->usado) return p;
-        if (clave >= 0 && p->usado == 1 && p->clave == clave) return p;
-        if (texto && p->usado == 2 && strcmp(p->clave_texto, texto) == 0) return p;
+        if (clave >= 0 && !(meta & PAR_META_TEXTO) && p->clave == clave) return i;
+        if (texto && (meta & PAR_META_TEXTO) && strcmp(p->clave_texto, texto) == 0) return i;
         i = (i + 1) & (m->cap - 1);
     }
 }
 
 static void forja_mapa_crecer(ForjaMapa *m) {
     ForjaPar *vieja = m->tabla;
+    uint8_t *vieja_meta = m->meta;
     int64_t vieja_cap = m->cap;
     m->cap *= 2;
     m->tabla = (ForjaPar *)calloc((size_t)m->cap, sizeof(ForjaPar));
-    if (!m->tabla) {
+    m->meta = (uint8_t *)calloc((size_t)m->cap, 1);
+    if (!m->tabla || !m->meta) {
         fputs("forja: sin memoria\n", stderr);
         exit(1);
     }
     m->len = 0;
     for (int64_t i = 0; i < vieja_cap; i++) {
-        if (!vieja[i].usado) continue;
-        const char *kt = vieja[i].usado == 2 ? vieja[i].clave_texto : NULL;
-        ForjaPar *d = forja_mapa_slot(m, kt ? forja_hash_texto(kt)
-                                           : forja_hash_i64(vieja[i].clave),
-                                      kt ? -1 : vieja[i].clave, kt);
-        *d = vieja[i];
+        uint8_t meta = vieja_meta[i];
+        if (!(meta & PAR_META_USADO)) continue;
+        const char *kt = (meta & PAR_META_TEXTO) ? vieja[i].clave_texto : NULL;
+        int64_t d = forja_mapa_slot(m, kt ? forja_hash_texto(kt)
+                                          : forja_hash_i64(vieja[i].clave),
+                                   kt ? -1 : vieja[i].clave, kt);
+        m->tabla[d] = vieja[i];
+        m->meta[d] = meta;
         m->len++;
     }
     free(vieja);
+    free(vieja_meta);
 }
 
 void forja_mapa_fijar_i64(void *pm, int64_t clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
     if ((m->len + 1) * 4 > m->cap * 3) forja_mapa_crecer(m);
-    ForjaPar *p = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
-    if (!p->usado) {
-        p->usado = 1;
-        p->clave = clave;
+    int64_t d = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
+    if (!(m->meta[d] & PAR_META_USADO)) {
+        m->meta[d] = par_meta(0, 0);
+        m->tabla[d].clave = clave;
         m->len++;
     }
-    p->valor = valor;
-    p->valor_tag = tag;
+    m->tabla[d].valor = valor;
+    m->meta[d] = par_meta_tag(m->meta[d], tag);
 }
 
 int64_t forja_mapa_obtener_i64(void *pm, int64_t clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m || m->len == 0) return 0;
-    ForjaPar *p = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
-    return p->usado ? p->valor : 0;
+    int64_t d = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
+    return (m->meta[d] & PAR_META_USADO) ? m->tabla[d].valor : 0;
 }
 
 void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t tag) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return;
     if ((m->len + 1) * 4 > m->cap * 3) forja_mapa_crecer(m);
-    ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
-    if (!p->usado) {
-        p->usado = 2;
-        p->clave_texto = clave;
+    int64_t d = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
+    if (!(m->meta[d] & PAR_META_USADO)) {
+        m->meta[d] = par_meta(1, 0);
+        m->tabla[d].clave_texto = clave;
         m->len++;
     }
-    p->valor = valor;
-    p->valor_tag = tag;
+    m->tabla[d].valor = valor;
+    m->meta[d] = par_meta_tag(m->meta[d], tag);
 }
 
 int64_t forja_mapa_obtener_texto(void *pm, const char *clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m || m->len == 0) return 0;
-    ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
-    return p->usado ? p->valor : 0;
+    int64_t d = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
+    return (m->meta[d] & PAR_META_USADO) ? m->tabla[d].valor : 0;
 }
 
 /* ── GC conservador de la arena ──────────────────────────────────────── */
@@ -1523,8 +1544,9 @@ static void forja_gc_procesar(void) {
             ForjaMapa *m = (ForjaMapa *)p;
             if (m->tabla) {
                 for (int64_t i = 0; i < m->cap; i++) {
-                    if (!m->tabla[i].usado) continue;
-                    if (m->tabla[i].usado == 2) {
+                    uint8_t meta = m->meta[i];
+                    if (!(meta & PAR_META_USADO)) continue;
+                    if (meta & PAR_META_TEXTO) {
                         forja_gc_empujar((void *)m->tabla[i].clave_texto);
                     }
                     forja_gc_empujar((void *)(intptr_t)m->tabla[i].valor);
@@ -1735,16 +1757,18 @@ int64_t forja_mapa_obtener_dinamico(void *pm, int64_t clave) {
  * guarda un número se formatea. Es lo que imprime la VM. */
 char *forja_mapa_valor_a_texto_i64(void *pm, int64_t clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
-    ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL) : NULL;
-    if (!p || !p->usado) return forja_dup("nulo");
-    return forja_valor_a_texto(p->valor, p->valor_tag);
+    if (!m || !m->len) return forja_dup("nulo");
+    int64_t d = forja_mapa_slot(m, forja_hash_i64(clave), clave, NULL);
+    if (!(m->meta[d] & PAR_META_USADO)) return forja_dup("nulo");
+    return forja_valor_a_texto(m->tabla[d].valor, par_tag(m->meta[d]));
 }
 
 char *forja_mapa_valor_a_texto_texto(void *pm, const char *clave) {
     ForjaMapa *m = (ForjaMapa *)pm;
-    ForjaPar *p = m && m->len ? forja_mapa_slot(m, forja_hash_texto(clave), -1, clave) : NULL;
-    if (!p || !p->usado) return forja_dup("nulo");
-    return forja_valor_a_texto(p->valor, p->valor_tag);
+    if (!m || !m->len) return forja_dup("nulo");
+    int64_t d = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
+    if (!(m->meta[d] & PAR_META_USADO)) return forja_dup("nulo");
+    return forja_valor_a_texto(m->tabla[d].valor, par_tag(m->meta[d]));
 }
 
 /* `c[k]` como texto cuando el contenedor no tiene tipo estático (mapa por
@@ -3131,32 +3155,39 @@ char *forja_http_crear_solicitud_raw(const char *metodo, const char *ruta,
 /* Imprime un mapa como `{"clave":valor,…}`, el formato de la VM
  * (`mostrar_valor`): clave entre comillas y el valor por su tag. */
 /* Clave de un par como texto (las claves de la VM son `String`). */
-static const char *forja_clave_de(const ForjaPar *p, char *buf, size_t n) {
-    if (p->usado == 2) return p->clave_texto;
+typedef struct {
+    ForjaPar par;
+    uint8_t meta;
+} ForjaParOrd;
+
+static const char *forja_clave_de(const ForjaPar *p, uint8_t meta, char *buf, size_t n) {
+    if (meta & PAR_META_TEXTO) return p->clave_texto;
     snprintf(buf, n, "%lld", (long long)p->clave);
     return buf;
 }
 
 static int forja_par_cmp(const void *a, const void *b) {
-    const ForjaPar *p = *(const ForjaPar *const *)a;
-    const ForjaPar *q = *(const ForjaPar *const *)b;
+    const ForjaParOrd *p = *(const ForjaParOrd *const *)a;
+    const ForjaParOrd *q = *(const ForjaParOrd *const *)b;
     char ba[32], bb[32];
-    return strcmp(forja_clave_de(p, ba, sizeof ba), forja_clave_de(q, bb, sizeof bb));
+    return strcmp(forja_clave_de(&p->par, p->meta, ba, sizeof ba),
+                  forja_clave_de(&q->par, q->meta, bb, sizeof bb));
 }
 
-/* Entradas usadas del mapa, ordenadas por clave (texto). La VM ordena igual:
- * el orden de un `HashMap` es aleatorio por proceso, así que sin esto la misma
- * línea de salida (o el mismo JSON) cambiaba entre corridas. */
-static ForjaPar **forja_mapa_ordenado(ForjaMapa *m, int64_t *n) {
+static ForjaParOrd **forja_mapa_ordenado(ForjaMapa *m, int64_t *n) {
     *n = 0;
     if (!m) return NULL;
-    ForjaPar **v =
-        (ForjaPar **)forja_alloc((m->len > 0 ? m->len : 1) * (int64_t)sizeof(ForjaPar *));
+    ForjaParOrd **v = (ForjaParOrd **)forja_alloc(
+        (m->len > 0 ? m->len : 1) * (int64_t)sizeof(ForjaParOrd *));
     int64_t k = 0;
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->tabla[i].usado) v[k++] = &m->tabla[i];
+        if (!(m->meta[i] & PAR_META_USADO)) continue;
+        ForjaParOrd *o = (ForjaParOrd *)forja_alloc((int64_t)sizeof(ForjaParOrd));
+        o->par = m->tabla[i];
+        o->meta = m->meta[i];
+        v[k++] = o;
     }
-    if (k > 1) qsort(v, (size_t)k, sizeof(ForjaPar *), forja_par_cmp);
+    if (k > 1) qsort(v, (size_t)k, sizeof(ForjaParOrd *), forja_par_cmp);
     *n = k;
     return v;
 }
@@ -3167,38 +3198,38 @@ void forja_imprimir_mapa(void *pm) {
     int64_t impresos = 0;
     if (m) {
         int64_t n_orden = 0;
-        ForjaPar **orden = forja_mapa_ordenado(m, &n_orden);
+        ForjaParOrd **orden = forja_mapa_ordenado(m, &n_orden);
         for (int64_t i = 0; i < n_orden; i++) {
-            ForjaPar *p = orden[i];
+            ForjaParOrd *o = orden[i];
+            ForjaPar *p = &o->par;
             if (impresos++) fputc(',', stdout);
             fputc('"', stdout);
-            if (p->usado == 2) {
+            if (o->meta & PAR_META_TEXTO) {
                 fputs(p->clave_texto, stdout);
             } else {
                 printf("%lld", (long long)p->clave);
             }
             fputs("\":", stdout);
-            forja_imprimir_valor(p->valor, p->valor_tag);
+            forja_imprimir_valor(p->valor, par_tag(o->meta));
         }
     }
     fputc('}', stdout);
 }
 
-/* Repr de un mapa como Texto (para concatenar y para `a_texto`): el mismo
- * formato que `forja_imprimir_mapa`. */
 char *forja_mapa_a_texto(void *pm) {
     ForjaMapa *m = (ForjaMapa *)pm;
     if (!m) return forja_dup("nulo");
     char **valores = (char **)forja_alloc((m->len > 0 ? m->len : 1) * (int64_t)sizeof(char *));
     int64_t orden_n = 0;
-    ForjaPar **orden = forja_mapa_ordenado(m, &orden_n);
-    int64_t n = 3; /* llaves y NUL, más una coma de más */
+    ForjaParOrd **orden = forja_mapa_ordenado(m, &orden_n);
+    int64_t n = 3;
     int64_t usados = 0;
     for (int64_t i = 0; i < orden_n; i++) {
-        ForjaPar *p = orden[i];
-        valores[usados] = forja_valor_a_texto(p->valor, p->valor_tag);
-        n += (int64_t)strlen(valores[usados]) + 4; /* "clave":valor y una coma */
-        n += p->usado == 2 ? (int64_t)strlen(p->clave_texto) : 24;
+        ForjaParOrd *o = orden[i];
+        ForjaPar *p = &o->par;
+        valores[usados] = forja_valor_a_texto(p->valor, par_tag(o->meta));
+        n += (int64_t)strlen(valores[usados]) + 4;
+        n += (o->meta & PAR_META_TEXTO) ? (int64_t)strlen(p->clave_texto) : 24;
         usados++;
     }
     char *r = forja_texto_alloc(n);
@@ -3206,10 +3237,11 @@ char *forja_mapa_a_texto(void *pm) {
     *p++ = '{';
     usados = 0;
     for (int64_t i = 0; i < orden_n; i++) {
-        ForjaPar *par = orden[i];
+        ForjaParOrd *o = orden[i];
+        ForjaPar *par = &o->par;
         if (usados) *p++ = ',';
         *p++ = '"';
-        if (par->usado == 2) {
+        if (o->meta & PAR_META_TEXTO) {
             size_t l = strlen(par->clave_texto);
             memcpy(p, par->clave_texto, l);
             p += l;
@@ -4122,13 +4154,14 @@ static int64_t mapa_indices(ForjaMapa *m, int64_t **out) {
     int64_t *idx = (int64_t *)forja_alloc(m->len > 0 ? m->len * 8 : 8);
     int64_t n = 0;
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->tabla[i].usado) idx[n++] = i;
+        if (m->meta[i] & PAR_META_USADO) idx[n++] = i;
     }
     /* selección por clave: texto antes que enteras, cada grupo ordenado */
     for (int64_t i = 0; i < n; i++) {
         for (int64_t j = i + 1; j < n; j++) {
             ForjaPar *a = &m->tabla[idx[i]], *b = &m->tabla[idx[j]];
-            int texto_a = a->usado == 2, texto_b = b->usado == 2;
+            int texto_a = (m->meta[idx[i]] & PAR_META_TEXTO) != 0;
+            int texto_b = (m->meta[idx[j]] & PAR_META_TEXTO) != 0;
             int intercambiar = 0;
             if (!texto_a && texto_b) {
                 intercambiar = 1;
@@ -4156,7 +4189,7 @@ void *forja_mapa_claves(void *pm) {
     ForjaArreglo *r = (ForjaArreglo *)forja_arreglo_nuevo(n, 1);
     for (int64_t i = 0; i < n; i++) {
         ForjaPar *p = &m->tabla[idx[i]];
-        if (p->usado == 2) {
+        if (m->meta[idx[i]] & PAR_META_TEXTO) {
             r->datos[i] = (int64_t)(intptr_t)forja_dup(p->clave_texto);
         } else {
             char *t = forja_a_texto(p->clave);
@@ -4187,7 +4220,7 @@ void *forja_mapa_pares(void *pm) {
     for (int64_t i = 0; i < n; i++) {
         ForjaPar *p = &m->tabla[idx[i]];
         ForjaArreglo *fila = (ForjaArreglo *)forja_arreglo_nuevo(2, 0);
-        if (p->usado == 2) {
+        if (m->meta[idx[i]] & PAR_META_TEXTO) {
             fila->datos[0] = (int64_t)(intptr_t)forja_dup(p->clave_texto);
         } else {
             fila->datos[0] = p->clave;
@@ -6308,11 +6341,12 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
             /* Claves ordenadas, igual que el `json_stringificar` de la VM:
              * el orden del `HashMap` cambiaría el JSON entre corridas. */
             int64_t orden_n = 0;
-            ForjaPar **orden = forja_mapa_ordenado((ForjaMapa *)m, &orden_n);
+            ForjaParOrd **orden = forja_mapa_ordenado((ForjaMapa *)m, &orden_n);
             for (int64_t i = 0; i < orden_n; i++) {
-                ForjaPar *par = orden[i];
+                ForjaParOrd *o = orden[i];
+                ForjaPar *par = &o->par;
                 if (escritos++) forja_buf_agregar(b, ",", 1);
-                if (par->usado == 2) {
+                if (o->meta & PAR_META_TEXTO) {
                     forja_buf_json_texto(b, par->clave_texto);
                 } else {
                     char clave[32];
@@ -6320,7 +6354,7 @@ static void forja_json_valor(ForjaTextoBuf *b, int64_t tipo, int64_t valor) {
                     forja_buf_json_texto(b, clave);
                 }
                 forja_buf_agregar(b, ":", 1);
-                forja_json_celda(b, par->valor, par->valor_tag);
+                forja_json_celda(b, par->valor, par_tag(o->meta));
             }
             forja_buf_agregar(b, "}", 1);
             return;
@@ -7187,16 +7221,16 @@ static void forja_toml_error(int64_t linea, const char *detalle) {
 static ForjaMapa *forja_toml_tabla(ForjaMapa *raiz, char *const *partes, int64_t n) {
     ForjaMapa *actual = raiz;
     for (int64_t i = 0; i < n; i++) {
-        ForjaPar *p = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
-        if (!p->usado) {
+        int64_t d = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
+        if (!(actual->meta[d] & PAR_META_USADO)) {
             forja_mapa_fijar_texto(actual, partes[i], (int64_t)(intptr_t)forja_mapa_nuevo(), 0);
             /* `fijar` pudo hacer crecer la tabla: el slot anterior ya no vale. */
-            p = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
-        } else if (forja_tag_de((void *)(intptr_t)p->valor) != FORJA_T_MAPA) {
-            p->valor = (int64_t)(intptr_t)forja_mapa_nuevo();
-            p->valor_tag = FORJA_VALOR_ESCALAR;
+            d = forja_mapa_slot(actual, forja_hash_texto(partes[i]), -1, partes[i]);
+        } else if (forja_tag_de((void *)(intptr_t)actual->tabla[d].valor) != FORJA_T_MAPA) {
+            actual->tabla[d].valor = (int64_t)(intptr_t)forja_mapa_nuevo();
+            actual->meta[d] = par_meta_tag(actual->meta[d], FORJA_VALOR_ESCALAR);
         }
-        actual = (ForjaMapa *)(intptr_t)p->valor;
+        actual = (ForjaMapa *)(intptr_t)actual->tabla[d].valor;
     }
     return actual;
 }
@@ -7469,15 +7503,16 @@ static void forja_toml_escribir_tabla(ForjaMapa *m, const char *prefijo, ForjaTe
     if (!escalares || !tablas) forja_error("sin memoria");
     int64_t n_esc = 0, n_tab = 0;
     for (int64_t i = 0; i < m->cap; i++) {
+        uint8_t meta = m->meta[i];
+        if (!(meta & PAR_META_USADO)) continue;
         ForjaPar *p = &m->tabla[i];
-        if (!p->usado) continue;
         char clave[32];
-        const char *nombre = p->usado == 2 ? p->clave_texto : NULL;
+        const char *nombre = (meta & PAR_META_TEXTO) ? p->clave_texto : NULL;
         if (!nombre) {
             snprintf(clave, sizeof clave, "%lld", (long long)p->clave);
             nombre = clave;
         }
-        ForjaTomlPar par = {forja_dup(nombre), p->valor, p->valor_tag};
+        ForjaTomlPar par = {forja_dup(nombre), p->valor, par_tag(meta)};
         if (forja_tag_de((void *)(intptr_t)p->valor) == FORJA_T_MAPA) {
             tablas[n_tab++] = par;
         } else {
@@ -7532,8 +7567,8 @@ void *forja_toml_generar(void *pmapa) {
 
 static ForjaPar *forja_mapa_par_texto(ForjaMapa *m, const char *clave) {
     if (!m || m->len == 0) return NULL;
-    ForjaPar *p = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
-    return p->usado ? p : NULL;
+    int64_t d = forja_mapa_slot(m, forja_hash_texto(clave), -1, clave);
+    return (m->meta[d] & PAR_META_USADO) ? &m->tabla[d] : NULL;
 }
 
 typedef struct {
@@ -7768,8 +7803,8 @@ static void forja_xhb_escribir_atributos(ForjaTextoBuf *b, ForjaMapa *m, const c
     }
     /* Los pares que no están en el orden de la sección van al final. */
     for (int64_t i = 0; i < m->cap; i++) {
+        if (!(m->meta[i] & PAR_META_TEXTO)) continue;
         ForjaPar *p = &m->tabla[i];
-        if (p->usado != 2) continue;
         int64_t en_orden = 0;
         for (int64_t k = 0; orden[k]; k++)
             if (strcmp(orden[k], p->clave_texto) == 0) en_orden = 1;

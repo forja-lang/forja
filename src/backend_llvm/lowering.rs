@@ -1324,7 +1324,13 @@ impl Lowering {
         // `noalias` en el retorno de forja_alloc: el allocator nunca devuelve
         // memoria que alias otra viva, lo que habilita LICM/vectorización.
         let _ = writeln!(self.decls, "declare noalias ptr @forja_alloc(i64)");
-        for (nombre, firma) in RUNTIME.iter().filter(|(n, _)| *n != "forja_alloc") {
+        // Cada creación devuelve un objeto nuevo que no aliasa otro vivo: deja
+        // que LLVM mantenga campos/len/cap en registros dentro de los bucles.
+        let _ = writeln!(self.decls, "declare noalias ptr @forja_arreglo_nuevo(i64, i64)");
+        let _ = writeln!(self.decls, "declare noalias ptr @forja_mapa_nuevo()");
+        for (nombre, firma) in RUNTIME.iter().filter(|(n, _)| {
+            *n != "forja_alloc" && *n != "forja_arreglo_nuevo" && *n != "forja_mapa_nuevo"
+        }) {
             let (ret, params) = firma.split_once(' ').unwrap_or(("i64", "()"));
             let _ = writeln!(self.decls, "declare {} @{}{}", ret, nombre, params);
         }
@@ -1526,6 +1532,10 @@ impl Lowering {
         // `self.vars` ya tiene los globals registrados: el init los necesita.
         self.prologo.clear();
         self.termina = false;
+        // Raíces explícitas del GC: sólo las variables `ptr` de nivel superior
+        // (las locales de bloques quedan cubiertas por el escaneo conservador
+        // de pila/registros; no tomar su dirección permite promoverlas a SSA).
+        let mut raices_top: Vec<String> = Vec::new();
         // Una sola pasada en orden de fuente: inicializaciones de variables y
         // sentencias sueltas intercaladas como en el programa.
         for (idx, d) in decls.iter().enumerate() {
@@ -1553,6 +1563,21 @@ impl Lowering {
                             format!("@g_{}", nombre)
                         } else {
                             let slot = self.alloca(t, nombre);
+                            if matches!(
+                                t,
+                                T::Texto
+                                    | T::Arreglo
+                                    | T::Mapa
+                                    | T::Exacto
+                                    | T::Enum(_)
+                                    | T::Canal
+                                    | T::Closure
+                                    | T::Clase(_)
+                                    | T::Funcion
+                                    | T::Nulo
+                            ) {
+                                raices_top.push(slot.clone());
+                            }
                             self.vars.insert(
                                 nombre.clone(),
                                 Var {
@@ -1592,20 +1617,7 @@ impl Lowering {
         }
         let prologo_inicializar = std::mem::take(&mut self.prologo);
         let mut cuerpo_inicializar_fn = prologo_inicializar;
-        // Los allocas `ptr` del prólogo de @forja_init son las variables de
-        // nivel superior que viven en la pila: raíces explícitas del GC (las
-        // escalares no hacen falta: no son punteros).
-        let mut raices_init: Vec<String> = Vec::new();
-        for linea in cuerpo_inicializar_fn.lines() {
-            if linea.contains(" = alloca ptr") {
-                if let Some(slot) = linea.trim().split_whitespace().next() {
-                    if !raices_init.iter().any(|s| s == slot) {
-                        raices_init.push(slot.to_string());
-                    }
-                }
-            }
-        }
-        for slot in &raices_init {
+        for slot in &raices_top {
             let _ = writeln!(
                 cuerpo_inicializar_fn,
                 "  call void @forja_gc_global(ptr {})",
