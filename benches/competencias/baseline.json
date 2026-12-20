@@ -2,92 +2,92 @@
   "casos": {
     "concurrencia": {
       "forja_bin_kib": 115.0,
-      "forja_ms": 7.0,
+      "forja_ms": 5.0,
       "forja_rss_mib": 6.04,
-      "ratio": 0.55,
+      "ratio": 0.473,
       "rust_bin_kib": 193.0,
-      "rust_ms": 12.73,
-      "rust_rss_mib": 4.75
+      "rust_ms": 10.57,
+      "rust_rss_mib": 4.76
     },
     "dispatch": {
       "forja_bin_kib": 111.5,
-      "forja_ms": 16.0,
+      "forja_ms": 17.0,
       "forja_rss_mib": 6.0,
-      "ratio": 0.912,
+      "ratio": 0.975,
       "rust_bin_kib": 136.0,
-      "rust_ms": 17.54,
-      "rust_rss_mib": 4.64
+      "rust_ms": 17.44,
+      "rust_rss_mib": 4.63
     },
     "erroresanidados": {
       "forja_bin_kib": 111.5,
-      "forja_ms": 362.0,
+      "forja_ms": 355.0,
       "forja_rss_mib": 777.06,
-      "ratio": 0.274,
+      "ratio": 0.271,
       "rust_bin_kib": 138.0,
-      "rust_ms": 1320.0,
-      "rust_rss_mib": 582.92
+      "rust_ms": 1310.0,
+      "rust_rss_mib": 582.91
     },
     "ffi": {
       "forja_bin_kib": 111.0,
-      "forja_ms": 27.0,
-      "forja_rss_mib": 5.99,
-      "ratio": 0.934,
+      "forja_ms": 28.0,
+      "forja_rss_mib": 6.0,
+      "ratio": 0.935,
       "rust_bin_kib": 134.5,
-      "rust_ms": 28.9,
+      "rust_ms": 29.95,
       "rust_rss_mib": 4.67
     },
     "hash": {
       "forja_bin_kib": 113.0,
-      "forja_ms": 250.0,
+      "forja_ms": 244.0,
       "forja_rss_mib": 108.36,
-      "ratio": 0.908,
+      "ratio": 0.896,
       "rust_bin_kib": 139.0,
-      "rust_ms": 275.27,
-      "rust_rss_mib": 106.32
+      "rust_ms": 272.46,
+      "rust_rss_mib": 106.31
     },
     "memcache": {
       "forja_bin_kib": 111.5,
-      "forja_ms": 187.0,
-      "forja_rss_mib": 134.01,
-      "ratio": 0.951,
+      "forja_ms": 188.0,
+      "forja_rss_mib": 134.0,
+      "ratio": 0.956,
       "rust_bin_kib": 135.0,
-      "rust_ms": 196.55,
+      "rust_ms": 196.69,
       "rust_rss_mib": 132.16
     },
     "overflowpanic": {
       "forja_bin_kib": 111.0,
       "forja_ms": 14.0,
       "forja_rss_mib": 6.0,
-      "ratio": 0.38,
+      "ratio": 0.382,
       "rust_bin_kib": 135.0,
-      "rust_ms": 36.84,
+      "rust_ms": 36.62,
       "rust_rss_mib": 4.64
     },
     "parseo": {
       "forja_bin_kib": 111.5,
-      "forja_ms": 471.0,
+      "forja_ms": 465.0,
       "forja_rss_mib": 22.07,
-      "ratio": 0.902,
+      "ratio": 0.891,
       "rust_bin_kib": 138.0,
-      "rust_ms": 522.03,
+      "rust_ms": 521.76,
       "rust_rss_mib": 4.64
     },
     "stress": {
       "forja_bin_kib": 110.5,
-      "forja_ms": 93.0,
-      "forja_rss_mib": 350.75,
-      "ratio": 0.321,
+      "forja_ms": 90.0,
+      "forja_rss_mib": 350.73,
+      "ratio": 0.319,
       "rust_bin_kib": 135.0,
-      "rust_ms": 290.17,
-      "rust_rss_mib": 158.93
+      "rust_ms": 281.81,
+      "rust_rss_mib": 158.92
     },
     "vectores": {
       "forja_bin_kib": 111.5,
       "forja_ms": 23.0,
       "forja_rss_mib": 48.55,
-      "ratio": 0.884,
+      "ratio": 0.91,
       "rust_bin_kib": 135.5,
-      "rust_ms": 26.03,
+      "rust_ms": 25.28,
       "rust_rss_mib": 47.25
     }
   },

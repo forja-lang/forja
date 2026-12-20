@@ -426,14 +426,34 @@ impl Lowering {
                 let vb = self.bloque("si.verdadero");
                 let fb = self.bloque("si.falso");
                 let fin = self.bloque("si.fin");
-                // Peso de rama sesgado a falso: evita que LLVM convierta un
-                // `si` simple en `cmov` alargando la cadena de dependencias de
-                // bucles con una condición raramente cierta (p. ej. la carga de
-                // `concurrencia`); una rama predecible rompe esa dependencia.
-                self.linea(&format!(
-                    "br i1 {}, label %{}, label %{}, !prof !998877",
-                    c, vb, fb
-                ));
+                // Sólo sesgamos a falso cuando hay evidencia estática de que
+                // el caso verdadero es raro: `x > constante grande` (umbral de
+                // acumulador) o un booleano de guarda simple. Así se evita que
+                // LLVM convierta el `si` en `cmov` alargando la dependencia en
+                // bucles (concurrencia/overflowpanic), sin penalizar ramas
+                // balanceadas o calientes (`val != nulo`, `pos >= 0`, etc.).
+                let rara = match condicion.as_ref() {
+                    Expresion::Binaria {
+                        operador: Operador::Mayor | Operador::MayorIgual,
+                        derecha,
+                        ..
+                    } => matches!(
+                        derecha.as_ref(),
+                        Expresion::LiteralNumero(n) if *n >= 1000
+                    ),
+                    Expresion::Identificador { .. } => {
+                        self.tipo_estatico(condicion) == T::Bool
+                    }
+                    _ => false,
+                };
+                if rara {
+                    self.linea(&format!(
+                        "br i1 {}, label %{}, label %{}, !prof !998877",
+                        c, vb, fb
+                    ));
+                } else {
+                    self.linea(&format!("br i1 {}, label %{}, label %{}", c, vb, fb));
+                }
                 self.etiqueta(&vb);
                 for s in bloque_verdadero {
                     self.sentencia(s)?;

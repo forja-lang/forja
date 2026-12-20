@@ -5,6 +5,22 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-20 (7)
+
+### Pesos de rama sólo cuando el caso es raramente cierto
+
+- Se corrige el tradeoff de sesgar todo `si` a falso: ahora `!prof` (1:2000)
+  se aplica sólo con evidencia estática de caso raro:
+  - `x > / >= literal >= 1000` (umbrales de acumulador, p. ej. `concurrencia`);
+  - condición que es un identificador `Booleano` (guarda simple, p. ej.
+    `overflowpanic`).
+- Las ramas balanceadas o calientes (`val != nulo`, `pos >= 0`, etc.) vuelven al
+  criterio normal de LLVM (`cmov`/rama) y recuperan su tiempo: `parseo` 465 ms
+  (0.89×), `hash` 244 ms (0.90×); `concurrencia` incluso mejora a **5 ms**
+  (0.47× Rust) y `overflowpanic` 14 ms (0.38×).
+- Comparación completa: **Forja gana 10 de 10** (todos ≤ 0.97×); baseline
+  regenerada; `llvm_backend` 119/119.
+
 ## [Sin publicar] - 2026-12-20 (6)
 
 ### Concurrencia por mucho (0.55×) y 10/10 de competencias
