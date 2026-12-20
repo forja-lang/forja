@@ -12,8 +12,11 @@ cd "$DEMO" || exit 1
 
 FORJA="${FORJA:-}"
 if [ -z "$FORJA" ]; then
-    echo "▶ compilando forja-cli…"
-    (cd "$ROOT" && cargo build -q -p forja-cli --bin forja) || exit 1
+    echo "▶ compilando forja-cli y forja-rt…"
+    # El paquete embebe bytecode en el stub `forja-rt` que está al lado de
+    # `forja`: si queda viejo (p. ej. de antes de agregar primitivas nativas),
+    # el binario generado falla con «función no definida».
+    (cd "$ROOT" && cargo build -q -p forja-cli --bin forja -p forja-rt --bin forja-rt) || exit 1
     FORJA="$ROOT/target/debug/forja"
 fi
 case "$FORJA" in

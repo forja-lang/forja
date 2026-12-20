@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (28)
+
+### `probar-web-build.sh` compila también `forja-rt`
+
+- El paquete de `forja web build` embebe bytecode en el stub `forja-rt` que
+  está al lado de `forja`; si ese stub quedaba viejo, el ejecutable autónomo
+  fallaba con «función no definida» (`_compartido_mapa_nuevo`). El script
+  ahora compila `forja-cli` y `forja-rt` juntos cuando no se pasa `FORJA`.
+- `cargo test --release -p forja-cli --test cli`: **32/32**.
+- `probar-web-build.sh`: OK.
+
 ## [Sin publicar] - 2026-12-21 (27)
 
 ### `forja web build`: Dockerfile/README al día
