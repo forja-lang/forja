@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (7)
+
+### GC libera bloques de arena vacíos al SO
+
+- `forja_gc_recolectar` hace barrido en dos pasadas: cuenta vivos por bloque,
+  libera con `free` los bloques de 1 MB sin vivos (desregistrando antes
+  arreglos/mapas/cajas), resetea free lists y reconstruye índice/range visible.
+- Efecto: `parseo` RSS **28.2 → 20.3 MiB** (504 ms, 0.97× Rust); `JSON` RSS
+  producto **51.3 → 46.9 MiB** (misma latencia 139 ms); `stress` 158.0 MiB /
+  76 ms; `erroresanidados` 518.9 MiB / 323 ms. Sigue 10/10 competencias.
+- `llvm_backend` 119/119; `llvm_runtime` 11/11; baselines regeneradas.
+
 ## [Sin publicar] - 2026-12-21 (6)
 
 ### Fix `compartido.mapa_listar_claves` (paridad `714_limitador`)

@@ -142,6 +142,7 @@ typedef struct ForjaBloque {
     char *fin;
     int es_arena;
     int64_t usado;
+    int64_t vivos;
     struct ForjaBloque *sig;
 } ForjaBloque;
 static ForjaBloque *arena_bloques = NULL;
@@ -167,6 +168,7 @@ static ForjaBloque *registrar_bloque(char *inicio, int64_t bytes, int es_arena) 
     b->fin = inicio + bytes;
     b->es_arena = es_arena;
     b->usado = es_arena ? 0 : bytes;
+    b->vivos = 0;
     b->sig = arena_bloques;
     arena_bloques = b;
     if (forja_bloques_n == forja_bloques_cap) {
@@ -1671,10 +1673,11 @@ static void forja_gc_recolectar(void) {
         forja_gc_marcar_palabras(b->inicio + 16, b->usado - 16);
     }
     forja_gc_procesar();
-    /* barrido: marcar vivos, liberar muertos y limpiar marcas */
+    /* Barrido en dos pasadas: contar vivos por bloque, liberar bloques de
+     * arena completamente muertos al SO, y reconstruir free lists sólo con
+     * los bloques que quedan. */
     int64_t vivos_bytes = 0, total_arena = 0;
     for (ForjaBloque *b = arena_bloques; b; b = b->sig) {
-        if (b->es_arena) total_arena += b->usado;
         if (!b->es_arena) {
             if (b->usado >= 16) {
                 ForjaObjCab *h = (ForjaObjCab *)(b->inicio + 8);
@@ -1684,6 +1687,8 @@ static void forja_gc_recolectar(void) {
             }
             continue;
         }
+        total_arena += b->usado;
+        b->vivos = 0;
         int64_t off = 8;
         while (off + 8 <= b->usado) {
             ForjaObjCab *h = (ForjaObjCab *)(b->inicio + off);
@@ -1691,19 +1696,90 @@ static void forja_gc_recolectar(void) {
             int64_t tam = (int64_t)(h->tam & FORJA_GC_TAM_MASK);
             int64_t paso = FORJA_GC_CAB + tam;
             if (tam == 0 || off + paso > b->usado) break;
-            if (!(h->estado & FORJA_GC_LIBRE)) {
-                if (h->estado & FORJA_GC_MARCA) {
-                    h->estado &= ~FORJA_GC_MARCA;
-                    vivos_bytes += tam;
-                } else {
-                    char *payload = b->inicio + off + FORJA_GC_CAB;
-                    if (h->estado & FORJA_GC_REGISTRADO) forja_reg_quitar(payload);
-                    forja_gc_guardar_libre(h, payload);
-                }
+            if (!(h->estado & FORJA_GC_LIBRE) && (h->estado & FORJA_GC_MARCA)) {
+                b->vivos++;
+                vivos_bytes += tam;
             }
             off += paso;
         }
     }
+    memset(forja_gc_libres_chico, 0, sizeof forja_gc_libres_chico);
+    forja_gc_libres_grande = NULL;
+    ForjaBloque **pp = &arena_bloques;
+    while (*pp) {
+        ForjaBloque *b = *pp;
+        if (b->es_arena && b->vivos == 0) {
+            // Desregistrar arreglos/mapas/cajas del bloque antes de liberarlo.
+            int64_t off = 8;
+            while (off + 8 <= b->usado) {
+                ForjaObjCab *h = (ForjaObjCab *)(b->inicio + off);
+                if ((h->estado & FORJA_GC_MAGIA_BITS) != FORJA_GC_MAGIA) break;
+                int64_t tam = (int64_t)(h->tam & FORJA_GC_TAM_MASK);
+                int64_t paso = FORJA_GC_CAB + tam;
+                if (tam == 0 || off + paso > b->usado) break;
+                if (!(h->estado & FORJA_GC_LIBRE) && (h->estado & FORJA_GC_REGISTRADO)) {
+                    forja_reg_quitar(b->inicio + off + FORJA_GC_CAB);
+                }
+                off += paso;
+            }
+            if (arena_actual && arena_actual >= b->inicio && arena_actual < b->fin) {
+                arena_actual = NULL;
+                arena_restante = 0;
+                arena_bloque_actual = NULL;
+            }
+            *pp = b->sig;
+            free(b->inicio);
+            free(b);
+            continue;
+        }
+        if (b->es_arena) {
+            int64_t off = 8;
+            while (off + 8 <= b->usado) {
+                ForjaObjCab *h = (ForjaObjCab *)(b->inicio + off);
+                if ((h->estado & FORJA_GC_MAGIA_BITS) != FORJA_GC_MAGIA) break;
+                int64_t tam = (int64_t)(h->tam & FORJA_GC_TAM_MASK);
+                int64_t paso = FORJA_GC_CAB + tam;
+                if (tam == 0 || off + paso > b->usado) break;
+                if (!(h->estado & FORJA_GC_LIBRE)) {
+                    if (h->estado & FORJA_GC_MARCA) {
+                        h->estado &= ~FORJA_GC_MARCA;
+                    } else {
+                        char *payload = b->inicio + off + FORJA_GC_CAB;
+                        if (h->estado & FORJA_GC_REGISTRADO) forja_reg_quitar(payload);
+                        forja_gc_guardar_libre(h, payload);
+                    }
+                }
+                off += paso;
+            }
+        }
+        pp = &b->sig;
+    }
+    /* Reconstruir el índice ordenado y el rango visible de la arena. */
+    forja_bloques_n = 0;
+    arena_min = 0;
+    arena_max = 0;
+    arena_ultimo = NULL;
+    for (ForjaBloque *b = arena_bloques; b; b = b->sig) {
+        if (forja_bloques_n == forja_bloques_cap) {
+            size_t cap = forja_bloques_cap ? forja_bloques_cap * 2 : 64;
+            ForjaBloque **na = (ForjaBloque **)realloc(forja_bloques_orden, cap * sizeof(ForjaBloque *));
+            if (!na) {
+                fputs("forja: sin memoria\n", stderr);
+                exit(1);
+            }
+            forja_bloques_orden = na;
+            forja_bloques_cap = cap;
+        }
+        forja_bloques_orden[forja_bloques_n++] = b;
+        if (b->es_arena) {
+            uintptr_t ini = (uintptr_t)b->inicio, fin = (uintptr_t)b->fin;
+            if (!arena_min || ini < arena_min) arena_min = ini;
+            if (fin > arena_max) arena_max = fin;
+        }
+    }
+    forja_bloques_sucios = 1;
+    forja_arena_min_visible = arena_min;
+    forja_arena_max_visible = arena_max;
     /* Si casi todo lo asignado sigue vivo (listas/AST masivos), no hay nada
      * que reclamar: desactivar el GC evita reescanear cientos de MB (O(n²)).
      * Si no, el próximo umbral crece con lo vivo para que el costo amortizado
