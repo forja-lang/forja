@@ -52,6 +52,12 @@ funcion main() {
         r.cabeceras["Content-Type"] = "application/json"
         retornar r
     })
+    servidor_web.registrar_obtener(s, "/cookies", func(peticion, respuesta) {
+        variable r = servidor_web.texto_plano(respuesta, "ok")
+        servidor_web.agregar_cabecera(r, "Set-Cookie", "a=1; Path=/")
+        servidor_web.agregar_cabecera(r, "Set-Cookie", "b=2; Path=/")
+        retornar r
+    })
     servidor_web.registrar_obtener(s, "/param/:id", func(peticion, respuesta) {
         retornar servidor_web.texto_plano(respuesta, peticion.params_ruta["id"])
     })
@@ -268,6 +274,15 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
         exit 1
     fi
     echo "   405 con: $allow"
+
+    # ─── Cabeceras repetidas (varias Set-Cookie) ─────────────────
+    cab_ck="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/cookies" | tr -d '\r' | grep -i '^set-cookie:' || true)"
+    n_ck="$(echo "$cab_ck" | grep -c 'Set-Cookie:' || true)"
+    if [ "$n_ck" != "2" ] || ! echo "$cab_ck" | grep -q 'a=1; Path=/' || ! echo "$cab_ck" | grep -q 'b=2; Path=/'; then
+        echo "❌ cabeceras repetidas: se esperaban dos Set-Cookie ($n_ck): $cab_ck"
+        exit 1
+    fi
+    echo "   cabeceras repetidas: dos Set-Cookie OK"
 
     # ─── Estáticos ────────────────────────────────────────────────
     cuerpo_est="$(curl -s "http://127.0.0.1:$PUERTO/publico/")"

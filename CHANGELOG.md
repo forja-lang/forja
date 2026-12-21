@@ -5,6 +5,14 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (44)
+
+### E2E de cabeceras repetidas en `probar-http.sh`
+
+- Ruta `/cookies` agrega dos `Set-Cookie` con `servidor_web.agregar_cabecera`;
+  curl verifica dos líneas `Set-Cookie` con `a=1` y `b=2`.
+- Suite HTTP completa verde.
+
 ## [Sin publicar] - 2026-12-21 (43)
 
 ### Fix VM: `_http_crear_respuesta_raw` perdía cabeceras repetidas
