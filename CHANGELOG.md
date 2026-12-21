@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (43)
+
+### Fix VM: `_http_crear_respuesta_raw` perdía cabeceras repetidas
+
+- El nativo Rust convertía `cabeceras_texto` a `HashMap` y duplicaba/pisaba
+  claves; varias `Set-Cookie` quedaban en una sola en la VM (AOT C ya las
+  preservaba). Ahora recorre los pares `clave|valor` en orden igual que el
+  runtime C.
+- `library/std/tests/servidor_web.fa`: **112/112** (se corrige el 113/113
+  anotado en la entrada anterior); `probar-http.sh` y `probar-sesion.sh` OK.
+
 ## [Sin publicar] - 2026-12-21 (42)
 
 ### Cabeceras HTTP repetidas (varias `Set-Cookie`)

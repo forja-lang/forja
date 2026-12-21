@@ -974,9 +974,13 @@ pub fn nativo_http_crear_respuesta_raw(
 
     if args.len() >= 2 {
         let cabeceras_texto = obtener_texto(vm, args[1])?;
-        let mapa = parsear_mapa_texto(&cabeceras_texto);
-        for (clave, valor) in &mapa {
-            respuesta.push_str(&format!("{}: {}\r\n", clave, valor));
+        // Pares `clave|valor|...` en orden, SIN mapa: un HashMap pisaba las
+        // cabeceras repetidas (varios `Set-Cookie`, `Vary`, etc.).
+        let partes: Vec<&str> = cabeceras_texto.split('|').collect();
+        let mut i = 0;
+        while i + 1 < partes.len() {
+            respuesta.push_str(&format!("{}: {}\r\n", partes[i], partes[i + 1]));
+            i += 2;
         }
     }
 
