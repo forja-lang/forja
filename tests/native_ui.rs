@@ -456,7 +456,7 @@ ui.cerrar()
     assert!(salida.status.success());
     let datos = std::fs::read(&bmp).expect("bmp");
     // Cabecera BMP (54 bytes) + filas top-down BGRA de 200x100.
-    let (ancho, alto) = (200usize, 100usize);
+    let (ancho, _alto) = (200usize, 100usize);
     let px = |x: usize, y: usize| -> (u8, u8, u8) {
         let i = 54 + (y * ancho + x) * 4;
         (datos[i + 2], datos[i + 1], datos[i]) // R, G, B

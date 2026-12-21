@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (52)
+
+### Clippy del workspace sin warnings propios (tests incluidos)
+
+- Limpiados los avisos de tests raíz (`map_err` identidad, variable sin usar,
+  import sin usar, `contains`, `vec!` innecesario, `cloned` redundante,
+  `replace` no-op, índices en tests PQ, guía de doc, allow
+  `items_after_test_module`).
+- `cargo clippy --workspace --all-targets --locked`: sólo quedan avisos de
+  manifests de submódulos (`homepage` redundante / `urlencoding` en wasm).
+
 ## [Sin publicar] - 2026-12-21 (51)
 
 ### Clippy limpio en `forja` lib y `forja-cli` bin (`-D warnings`)

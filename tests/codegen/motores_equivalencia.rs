@@ -17,10 +17,10 @@
 //! ingiere sin error. La ejecución usa siempre bytecode optimizado con `ForjaFast`.
 //!
 //! Entradas públicas de alto nivel ejercitadas:
-//!   * [`forja::ejecutar`]      — ForjaFast, verifica contratos, sandbox air-gapped.
-//!   * [`forja::ejecutar_vm`]   — ForjaFast, sin contratos.
+//! * [`forja::ejecutar`] — ForjaFast, verifica contratos, sandbox air-gapped.
+//! * [`forja::ejecutar_vm`] — ForjaFast, sin contratos.
 //! * [`forja::ejecutar_jit`] — `motor: jit` (delega en ForjaFast mientras
-//!     se conecta un ejecutor sobre `jit_tiered`).
+//!   se conecta un ejecutor sobre `jit_tiered`).
 
 /// Programas deterministas soportados (variables, aritmética, condicionales,
 /// bucles, funciones, arrays). Se evitan mapas y contratos.

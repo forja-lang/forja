@@ -26,9 +26,7 @@ fn proyecto(nombre: &str, modulos: &[(&str, &str)], principal: &str) -> PathBuf 
 
 fn compilar(base: &Path) -> Result<(), String> {
     let fuente = fs::read_to_string(base.join("main.fa")).unwrap();
-    forja::resolver_imports(&fuente, base)
-        .map(|_| ())
-        .map_err(|e| e)
+    forja::resolver_imports(&fuente, base).map(|_| ())
 }
 
 #[test]

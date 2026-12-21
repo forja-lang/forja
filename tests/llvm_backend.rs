@@ -1555,16 +1555,7 @@ funcion main() {
 main()
 "#;
     if let Some(salida) = ejecutar_nativo(fuente) {
-        assert_eq!(
-            salida.replace(
-                "
-", "
-"
-            ),
-            "Año: 2026
-Hola, ñandú
-"
-        );
+        assert_eq!(salida, "Año: 2026\nHola, ñandú\n");
     }
 }
 

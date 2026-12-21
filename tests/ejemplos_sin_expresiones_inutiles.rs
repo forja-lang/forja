@@ -130,11 +130,8 @@ fn revisar_expr(expr: &Expresion, hallazgos: &mut Vec<String>, archivo: &str) {
         | Expresion::Error(expr)
         | Expresion::Algo(expr)
         | Expresion::Anterior(expr) => revisar_expr(expr, hallazgos, archivo),
-        Expresion::CanalNuevo(capacidad) => {
-            if let Some(c) = capacidad {
-                revisar_expr(c, hallazgos, archivo);
-            }
-        }
+        Expresion::CanalNuevo(Some(c)) => revisar_expr(c, hallazgos, archivo),
+        Expresion::CanalNuevo(None) => {}
         _ => {}
     }
 }

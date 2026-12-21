@@ -17,8 +17,7 @@ fn modulos_paralelos_coinciden_con_secuencial() {
 
     let secuencial: Vec<_> = modulos
         .iter()
-        .cloned()
-        .map(|(src, id)| forja::compilar_modulo(&src, id).expect("secuencial"))
+        .map(|(src, id)| forja::compilar_modulo(src, *id).expect("secuencial"))
         .collect();
     let paralelo = forja::compilar_modulos_paralelo(modulos).expect("paralelo");
 

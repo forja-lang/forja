@@ -444,13 +444,13 @@ fn sub(a: &Poly, b: &Poly) -> Poly {
 fn mul_naive(a: &Poly, b: &Poly) -> Poly {
     let mut c = vec![0i32; N];
     let q = Q as i32;
-    for i in 0..N {
-        let ai = a.coeffs[i] as i32;
+    for (i, &ac) in a.coeffs.iter().enumerate() {
+        let ai = ac as i32;
         if ai == 0 {
             continue;
         }
-        for j in 0..N {
-            let bj = b.coeffs[j] as i32;
+        for (j, &bc) in b.coeffs.iter().enumerate() {
+            let bj = bc as i32;
             if bj == 0 {
                 continue;
             }
@@ -640,8 +640,8 @@ fn test_pq_arithmetic() {
     }
     // CBD range
     let cbd = sample_cbd(&[0xABu8; 32]);
-    for i in 0..N {
-        assert!(cbd.coeffs[i] >= -1 && cbd.coeffs[i] <= 1);
+    for &coeff in &cbd.coeffs {
+        assert!((-1..=1).contains(&coeff));
     }
     println!("  ✓ PQ KEM arithmetic");
 }

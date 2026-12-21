@@ -349,9 +349,9 @@ fn lex_interpolacion_genera_fragmentos() {
 #[test]
 fn lex_interpolacion_acepta_literales() {
     let k = tipos(r#""${verdadero}${nulo}${falso}""#);
-    assert!(k.iter().any(|t| *t == TokenTipo::Verdadero));
-    assert!(k.iter().any(|t| *t == TokenTipo::Nulo));
-    assert!(k.iter().any(|t| *t == TokenTipo::Falso));
+    assert!(k.contains(&TokenTipo::Verdadero));
+    assert!(k.contains(&TokenTipo::Nulo));
+    assert!(k.contains(&TokenTipo::Falso));
 }
 
 // ============================================================================
