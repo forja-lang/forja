@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (49)
+
+### Limpieza de doc comment colgado en `forja-interprete`
+
+- Eliminado un bloque `///` huérfano que Clippy marcaba como
+  `empty_line_after_doc_comments`; `cargo clippy -p forja-interprete
+  --all-targets --locked -- -D warnings` queda limpio.
+- Binario release reconstruido con las últimas frases HTTP; `probar-http.sh`
+  y `servidor_web` 112/112 OK.
+
 ## [Sin publicar] - 2026-12-21 (48)
 
 ### Frases de estado HTTP completas y alineadas VM/AOT

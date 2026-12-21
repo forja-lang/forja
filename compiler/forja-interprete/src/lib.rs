@@ -968,9 +968,6 @@ fn valor_es_verdadero(valor: &Valor) -> bool {
     }
 }
 
-/// Busca una declaración de función por nombre.
-/// Si no encuentra por nombre exacto, intenta sin el prefijo de módulo
-/// (ej: "estadisticas_gastos_por_categoria" → busca "gastos_por_categoria").
 // ─── Clases: instancias, `este` y métodos ──────────────────────────
 
 /// Busca la clase declarada con ese nombre.
