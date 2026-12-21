@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (47)
+
+### Binarios ilegibles y paridad de `_archivo_leer_binario`
+
+- VM y AOT devuelven texto vacío si `_archivo_leer_binario` no puede leer
+  (antes la VM devolvía `-1`, lo que rompía el tipo Texto).
+- `_respuesta_estatica` responde 415 si el HEX vino vacío pero el tamaño
+  conocido era > 0 (archivo desaparecido/no legible entre stat y lectura); un
+  archivo vacío legítimo se sigue sirviendo.
+- `archivo_leer_binario_y_hex_a_b64_igual_que_la_vm` cubre también ruta
+  inexistente; `servidor_web` 112/112; `probar-http.sh` OK.
+
 ## [Sin publicar] - 2026-12-21 (46)
 
 ### Test AOT de cabeceras HTTP repetidas (`_http_crear_respuesta_raw`)

@@ -459,12 +459,12 @@ pub fn nativo_archivo_leer_binario(
             let indice = vm.reservar_texto(Arc::from(hex_texto.as_str()));
             Ok(ValorFast::texto(indice))
         }
-        // Los módulos de std/archivo esperan el centinela -1 para devolver
-        // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
-        // inexistente mataba el proceso en vez de poder manejarse.
+        // Igual que el runtime AOT (`forja_archivo_leer_binario`): "" si no se
+        // pudo leer (el llamador ya verificó la existencia cuando importa).
         Err(e) => {
             eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
-            Ok(ValorFast::entero(-1))
+            let indice = vm.reservar_texto(Arc::from(""));
+            Ok(ValorFast::texto(indice))
         }
     }
 }

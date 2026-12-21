@@ -2362,7 +2362,8 @@ fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {
     let ruta = std::env::temp_dir().join(format!("forja_bin_{}.bin", std::process::id()));
     std::fs::write(&ruta, [0u8, 1, 2, 255, 65, 128]).unwrap();
     let fuente = format!(
-        "importar \"std/servidor_web\"\nvariable h = _archivo_leer_binario(\"{}\")\nescribir(a_texto(longitud(h)))\nescribir(h)\nescribir(servidor_web._hex_a_b64(h))\n",
+        "importar \"std/servidor_web\"\nvariable h = _archivo_leer_binario(\"{}\")\nescribir(a_texto(longitud(h)))\nescribir(h)\nescribir(servidor_web._hex_a_b64(h))\nvariable falta = _archivo_leer_binario(\"{}\no-existe.bin\")\nescribir(a_texto(longitud(falta)))\n",
+        ruta.to_string_lossy().replace('\\', "/"),
         ruta.to_string_lossy().replace('\\', "/")
     );
     let nativo = salida_nativa_desde(&fuente, "binario_hex");
