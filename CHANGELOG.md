@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (42)
+
+### Cabeceras HTTP repetidas (varias `Set-Cookie`)
+
+- `servidor_web.agregar_cabecera(respuesta, nombre, valor)` acumula valores con
+  `\n`; `_cabeceras_a_texto` expande cada uno a un par `clave|valor` y
+  `_http_crear_respuesta_raw` emite líneas repetidas (varias `Set-Cookie`).
+- `std/sesion._agregar_set_cookie` permite convivir con otras cookies;
+  `fijar_cookie`/`borrar_cookie` ya no pisan un `Set-Cookie` previo.
+- `library/std/tests/servidor_web.fa` **113/113** (incluye 3 nuevos de
+  cabeceras repetidas + dos `Set-Cookie` en la respuesta cruda); `probar-http.sh`
+  y `probar-sesion.sh` OK.
+- Submódulo `library/std` actualizado y pusheado.
+
 ## [Sin publicar] - 2026-12-21 (41)
 
 ### Baseline de competencias actualizada (10/10 vs Rust)
