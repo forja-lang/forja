@@ -5,6 +5,15 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (41)
+
+### Baseline de competencias actualizada (10/10 vs Rust)
+
+- `bench-competencias.py --update`: ratios **0.22×–0.99×** (parseo 0.87×,
+  hash 0.78×, ffi 0.71×, vectores 0.87×, memcache 0.99×, dispatch 0.94×,
+  overflowpanic 0.32×, erroresanidados 0.25×, concurrencia 0.54×, stress
+  0.22×), RSS y binarios similares a la baseline previa.
+
 ## [Sin publicar] - 2026-12-21 (40)
 
 ### Workspace completo en verde (release + fmt + clippy bloqueante)
