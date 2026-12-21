@@ -112,11 +112,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
                 } else if t.starts_with("#ifdef FORJA_RT_MIN") {
                     prof_min = 1;
                     continue;
-                } else if t.starts_with("#if") {
-                    continue;
-                } else if t.starts_with("#endif") {
-                    continue;
-                } else if t.starts_with("#else") || t.starts_with("#elif") {
+                } else if t.starts_with("#if")
+                    || t.starts_with("#endif")
+                    || t.starts_with("#else")
+                    || t.starts_with("#elif")
+                {
                     continue;
                 }
                 if (prof_opt == 0 && prof_min == 0)

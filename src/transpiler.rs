@@ -202,19 +202,6 @@ impl Transpiler {
         }
     }
 
-    fn inferir_tipo_expresion(&self, expr: &Expresion) -> String {
-        match expr {
-            Expresion::LiteralNumero(_) => "i64".to_string(),
-            Expresion::LiteralDecimal(_) => "f64".to_string(),
-            Expresion::LiteralTexto(_) => "String".to_string(),
-            Expresion::LiteralBooleano(_) => "bool".to_string(),
-            Expresion::Arreglo(_) => "Vec<serde_json::Value>".to_string(),
-            Expresion::Mapa(_) => "HashMap<String, serde_json::Value>".to_string(),
-            Expresion::LiteralNulo => "serde_json::Value".to_string(),
-            _ => "String".to_string(),
-        }
-    }
-
     /// Verifica si un nombre es una variable global
     /// Exporta un programa Forja a código Rust (opcional, Forja ya ejecuta directo con VM)
     pub fn transpilar(&mut self, programa: &Programa) -> Result<String, Vec<ErrorForja>> {
@@ -547,7 +534,7 @@ impl Transpiler {
     /// `AsignacionMiembro` quedó vieja y no la produce nadie, pero se acepta por las
     /// dudas. Sin esto el constructor se generaba con `Clase { }` vacío y Rust
     /// fallaba con «missing fields in initializer».
-    fn asignacion_a_este<'a>(decl: &'a Declaracion) -> Option<(String, &'a Expresion)> {
+    fn asignacion_a_este(decl: &Declaracion) -> Option<(String, &Expresion)> {
         let es_este = |objeto: &Expresion| matches!(objeto, Expresion::Identificador { nombre, .. } if nombre == "este" || nombre == "self");
         match decl {
             Declaracion::Expresion(Expresion::AsignacionCampo {
@@ -2270,11 +2257,6 @@ impl Transpiler {
     // ============================================================
     // Generacion de AST como codigo Rust (para delegar al runtime)
     // ============================================================
-
-    /// Genera codigo Rust que reconstruye el `Programa` completo como datos estaticos.
-    fn emitir(&mut self, texto: &str) {
-        self.salida.push_str(texto);
-    }
 
     fn emitir_linea(&mut self, texto: &str) {
         let sangria = "    ".repeat(self.sangria_level);

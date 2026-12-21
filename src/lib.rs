@@ -596,6 +596,7 @@ pub fn resolver_imports(
 
     // Posiciones: los módulos se insertan donde estaban sus `importar` para
     // no cambiar el orden de inicialización del programa principal.
+    #[allow(clippy::large_enum_variant)]
     enum Item {
         Decl(ast::Declaracion),
         Modulo(usize),
@@ -1800,11 +1801,8 @@ fn podar_inalcanzable(mut programa: ast::Programa) -> ast::Programa {
                 expr(valor, fns, clases);
             }
             Expresion::Referencia { expr: e, .. } => expr(e, fns, clases),
-            Expresion::CanalNuevo(capacidad) => {
-                if let Some(c) = capacidad {
-                    expr(c, fns, clases);
-                }
-            }
+            Expresion::CanalNuevo(Some(c)) => expr(c, fns, clases),
+            Expresion::CanalNuevo(None) => {}
             // `si` como expresión y `seleccionar`: los cuerpos son sentencias.
             Expresion::Si {
                 condicion,

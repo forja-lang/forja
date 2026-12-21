@@ -69,7 +69,7 @@ fn tabla_de_targets_completa() {
         assert!(!t.sp_reg().is_empty());
         assert!(!t.float_reg().is_empty());
         assert!(t.shadow_space() >= 0);
-        assert_eq!(t.extern_directive("puts"), format!(".extern puts"));
+        assert_eq!(t.extern_directive("puts"), ".extern puts");
         assert!(t.globl_directive("main").contains("main"));
         assert!(t.asciz_directive("x").contains("\"x\""));
     }

@@ -155,7 +155,7 @@ impl StdlibIndex {
         }
 
         // Índice inverso: nombre → lista de funciones (para búsqueda rápida)
-        for (_mod_name, modulo) in self.modules.clone().iter() {
+        for modulo in self.modules.clone().values() {
             for funcion in &modulo.functions {
                 self.functions
                     .entry(funcion.name.clone())

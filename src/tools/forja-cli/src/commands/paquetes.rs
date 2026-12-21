@@ -197,9 +197,8 @@ escribir(\"Hola desde {}!\")
     }
     println!("✅ Proyecto '{}' creado", nombre_app);
     println!(
-        "   {} + {} + modulos/",
-        forja::config::NOMBRE_ARCHIVO,
-        "forja.json"
+        "   {} + forja.json + modulos/",
+        forja::config::NOMBRE_ARCHIVO
     );
     println!("   cd {} && forja run main.fa", nombre);
 }

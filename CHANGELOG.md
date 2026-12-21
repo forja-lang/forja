@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (51)
+
+### Clippy limpio en `forja` lib y `forja-cli` bin (`-D warnings`)
+
+- Eliminados métodos muertos de `Transpiler` (`inferir_tipo_expresion`,
+  `emitir`), vida explícita innecesaria, iteración por `values()`, ramas
+  duplicadas/colapsables, `format!` con literal vacío y `allow` para el enum
+  `Item` grande.
+- `cargo clippy -p forja --lib -- -D warnings` y
+  `cargo clippy -p forja-cli --bin forja -- -D warnings`: OK; `cargo check
+  --release -p forja -p forja-cli`: OK.
+
 ## [Sin publicar] - 2026-12-21 (50)
 
 ### Endurecimiento HTTP: sin CR en cabeceras
