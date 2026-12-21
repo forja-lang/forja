@@ -5,6 +5,17 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (38)
+
+### Estáticos binarios: Accept-Ranges + HEAD verificado
+
+- `_respuesta_estatica` anuncia `Accept-Ranges: bytes` también en binarios.
+- `probar-http.sh` verifica `Accept-Ranges: bytes` y `HEAD` con
+  `Content-Length` exacto del PNG (además de bytes y `Range 206`).
+- `llvm_backend` **122/122**, `corpus` **299/299** (2 ignorados) tras el
+  cambio de inferencia de retornos nativos; `servidor_web` 107/107;
+  `probar-http.sh` ✅.
+
 ## [Sin publicar] - 2026-12-21 (37)
 
 ### Base64 de binarios estáticos O(n) con nativo `_base64_codificar_hex`

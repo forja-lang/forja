@@ -315,6 +315,17 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
         echo "❌ estáticos binarios: Content-Type ($mime_png)"
         exit 1
     fi
+    acepta_png="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/publico/logo.png" | tr -d '\r' | grep -i '^accept-ranges:' | cut -d' ' -f2-)"
+    if [ "$acepta_png" != "bytes" ]; then
+        echo "❌ estáticos binarios: falta Accept-Ranges: bytes ($acepta_png)"
+        exit 1
+    fi
+    largo_png="$(wc -c < "$TMP/estaticos/logo.png" | tr -d ' ')"
+    largo_png_head="$(curl -sI "http://127.0.0.1:$PUERTO/publico/logo.png" | tr -d '\r' | grep -i '^content-length:' | cut -d' ' -f2-)"
+    if [ "$largo_png_head" != "$largo_png" ]; then
+        echo "❌ estáticos binarios: HEAD Content-Length=$largo_png_head (esperado $largo_png)"
+        exit 1
+    fi
     codigo_png_rango="$(curl -s -o "$TMP/logo_rango.out" -w '%{http_code}' -H 'Range: bytes=1-3' "http://127.0.0.1:$PUERTO/publico/logo.png")"
     if [ "$codigo_png_rango" != "206" ] || [ "$(wc -c < "$TMP/logo_rango.out" | tr -d ' ')" != "3" ]; then
         echo "❌ estáticos binarios: Range bytes=1-3 ($codigo_png_rango)"
