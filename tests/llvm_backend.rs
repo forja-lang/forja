@@ -2356,6 +2356,32 @@ escribir(a_texto(_compartido_obtener(celda)))
     assert!(ir.contains("call i64 @forja_compartido_obtener"), "{ir}");
 }
 
+/// CAS de mapa compartido devuelve el valor ANTERIOR (no el nuevo): antes
+/// copiaba `actual` después de liberarlo y devolvía el nuevo con frecuencia.
+#[test]
+fn compartido_mapa_cas_devuelve_el_anterior_igual_que_la_vm() {
+    let fuente = r#"
+importar "std/compartido"
+variable m = compartido.mapa_nuevo()
+variable malos = 0
+variable i = 0
+mientras (i < 2000) {
+    variable esperado = a_texto(i)
+    variable nuevo = a_texto(i + 1)
+    variable antes = compartido.mapa_cas(m, "k", esperado, nuevo)
+    si (antes != esperado) { malos = malos + 1 }
+    i = i + 1
+}
+variable fallo = compartido.mapa_cas(m, "k", "otro", "x")
+escribir("malos=" + a_texto(malos))
+escribir("fallo=" + fallo)
+escribir("actual=" + compartido.mapa_obtener(m, "k"))
+"#;
+    if let Some(nativo) = salida_nativa_desde(fuente, "cas_compartido") {
+        assert_eq!(nativo, salida_vm_desde(fuente), "nativo vs VM");
+    }
+}
+
 #[test]
 fn compartido_ejemplo_713_igual_que_la_vm() {
     // Cuatro hilos suman sobre la misma celda y el resultado es 4000 (el mutex

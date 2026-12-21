@@ -5,6 +5,19 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (33)
+
+### Fix grave runtime: CAS de mapa compartido devolvía el valor nuevo (UAF)
+
+- `forja_compartido_mapa_cas` liberaba el valor anterior y recién después
+  copiaba el puntero `actual`; si `forja_cadena_copia(nuevo_s)` reutilizaba ese
+  bloque, el CAS devolvía el valor NUEVO en vez del anterior. `714_limitador`
+  fallaba ~5% (intento 2 falso con restantes 0).
+- Ahora copia `actual` antes de reemplazarlo. Test
+  `compartido_mapa_cas_devuelve_el_anterior_igual_que_la_vm` (2000 CAS + fallo
+  esperado); `llvm_backend` 121/121 en ese test.
+- `714_limitador` AOT: 300/300 corridas correctas (antes ~15 fallas).
+
 ## [Sin publicar] - 2026-12-21 (32)
 
 ### Parser: expresiones binarias como sentencia y rango en patrones

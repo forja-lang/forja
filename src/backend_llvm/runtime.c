@@ -7434,7 +7434,11 @@ char *forja_compartido_mapa_cas(int64_t h, const char *clave, const char *espera
     const char *nuevo_s = nuevo ? nuevo : "";
     int64_t i = forja_mapa_comp_buscar(m, k);
     const char *actual = i >= 0 ? m->valores[i] : "";
-    if (strcmp(actual, esp) == 0) {
+    /* Copiar ANTES de reemplazar/liberar el valor: si se copiaba después,
+     * `actual` era un puntero liberado que podía reutilizar `nuevo_s`, y CAS
+     * devolvía el valor nuevo en vez del anterior (714_limitador fallaba ~5%). */
+    char *copia = forja_cadena_copia(actual);
+    if (strcmp(copia, esp) == 0) {
         if (i >= 0) { free(m->valores[i]); m->valores[i] = forja_cadena_copia(nuevo_s); }
         else {
             if (m->n == m->cap) {
@@ -7449,7 +7453,6 @@ char *forja_compartido_mapa_cas(int64_t h, const char *clave, const char *espera
             m->n++;
         }
     }
-    char *copia = forja_cadena_copia(actual);
     forja_mutex_unlock(&compartidos_mutex);
     char *r = forja_dup(copia);
     free(copia);
