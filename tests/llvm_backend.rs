@@ -2374,6 +2374,21 @@ fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {
     }
 }
 
+/// Frases de estado HTTP (incluidas 415/416/409/431) iguales en VM y AOT.
+#[test]
+fn http_frases_de_estado_igual_que_la_vm() {
+    let fuente = r#"
+para (variable c = 0; c < 1; c = c + 1) { }
+escribir(subcadena(_http_crear_respuesta_raw(206, "", ""), 0, 26))
+escribir(subcadena(_http_crear_respuesta_raw(409, "", ""), 0, 24))
+escribir(subcadena(_http_crear_respuesta_raw(415, "", ""), 0, 38))
+escribir(subcadena(_http_crear_respuesta_raw(416, "", ""), 0, 37))
+escribir(subcadena(_http_crear_respuesta_raw(422, "", ""), 0, 33))
+escribir(subcadena(_http_crear_respuesta_raw(431, "", ""), 0, 46))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
 /// `_http_crear_respuesta_raw` con pares repetidos (varias `Set-Cookie`):
 /// la VM y el runtime C de AOT deben emitir una línea por cada uno.
 #[test]

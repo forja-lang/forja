@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (48)
+
+### Frases de estado HTTP completas y alineadas VM/AOT
+
+- `runtime.c` y `forja-native` (`_http_crear_respuesta_raw`) ahora comparten
+  tabla de reason phrases: 202, 206, 303, 307, 308, 409, 410, 411, 412, 414,
+  415, 416, 422, 426, 431, 504, 505 (antes la VM devolvía «Unknown» para
+  415/416/409/431 y difería del AOT).
+- Test `http_frases_de_estado_igual_que_la_vm`; `llvm_backend` 125 tests.
+
 ## [Sin publicar] - 2026-12-21 (47)
 
 ### Binarios ilegibles y paridad de `_archivo_leer_binario`
