@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (50)
+
+### Endurecimiento HTTP: sin CR en cabeceras
+
+- `_cabeceras_a_texto` elimina `\r` de nombres y valores y `\n` de nombres,
+  evitando inyectar saltos de línea crudos en la respuesta (los `\n` en
+  valores siguen siendo el separador de cabeceras repetidas).
+- Test de CR en `library/std/tests/servidor_web.fa` (**113/113**);
+  `probar-http.sh` verde.
+
 ## [Sin publicar] - 2026-12-21 (49)
 
 ### Limpieza de doc comment colgado en `forja-interprete`
