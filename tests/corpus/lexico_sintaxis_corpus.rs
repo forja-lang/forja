@@ -1108,10 +1108,10 @@ caso!(
     "variable x = 2\nvariable y = coincidir (x) { caso 1 -> 10 caso _ -> 20 }\nescribir(y)",
     ["20"]
 );
-caso!(
+falla!(
     match_rango_de_patron,
     "variable x = 2\ncoincidir (x) { caso 1..3 { escribir(\"rango\") } }",
-    ["rango"]
+    "no está implementado"
 );
 falla!(
     match_guarda_no_soportada,
@@ -1553,7 +1553,7 @@ falla!(
 falla!(
     importar_con_punto_no_soportado,
     "importar std.matematicas\nescribir(1)",
-    "no está declarada"
+    "Expresión inesperada"
 );
 falla!(
     importar_ruta_absoluta_sin_comillas,

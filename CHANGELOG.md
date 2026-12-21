@@ -5,6 +5,24 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (32)
+
+### Parser: expresiones binarias como sentencia y rango en patrones
+
+- `parsear_expresion_sentencia`: si tras un identificador sigue un operador
+  binario/ternario (`x + 1` en el cuerpo de un `closure`) se parsea la
+  expresión completa; antes se devolvía sólo `x` y el `+ 1` se perdía (o
+  fallaba con la recuperación estricta). Test
+  `expresion_binaria_como_sentencia_en_closure`; `forja-syntax` 54/54.
+- `caso 1..3`: se rechaza con «El operador de rango `..` no está implementado
+  en patrones» (antes el error de recuperación hacía que el test pasara por
+  casualidad ejecutando el cuerpo fuera del match).
+- Contrato del corpus actualizado: `match_rango_de_patron` espera el error
+  explícito; `importar std.matematicas` espera el error de sintaxis `Expresión
+  inesperada` (el parser ahora no se traga el `.`). `corpus`: **299/299**
+  (2 ignorados).
+- Submódulo `compiler/forja-syntax` actualizado y pusheado.
+
 ## [Sin publicar] - 2026-12-21 (31)
 
 ### `playground_ejemplos`: sin conteo fijo de `docs/` ignorado
