@@ -5,6 +5,15 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (45)
+
+### Test AOT de estáticos binarios de punta a punta (sin red)
+
+- `respuesta_estatica_binaria_igual_que_la_vm`: crea un PNG temporal, registra
+  `/publico` y llama `_respuesta_estatica` (GET completo y Range 1-3); compara
+  código, MIME, Base64, Content-Length y Content-Range entre VM y AOT.
+- `llvm_backend` ahora **123** tests (123/123 en el filtro).
+
 ## [Sin publicar] - 2026-12-21 (44)
 
 ### E2E de cabeceras repetidas en `probar-http.sh`

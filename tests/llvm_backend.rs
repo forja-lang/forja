@@ -2373,6 +2373,34 @@ fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {
     }
 }
 
+/// Estático binario servido por `std/servidor_web` en AOT: Base64 + MIME +
+/// Content-Length + Range coinciden con la VM.
+#[test]
+fn respuesta_estatica_binaria_igual_que_la_vm() {
+    let dir = std::env::temp_dir().join(format!("forja_static_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("logo.png"), [0x89, b'P', b'N', b'G', 0, 255, 65]).unwrap();
+    let ruta = dir.to_string_lossy().replace('\\', "/");
+    let fuente = format!(
+        r#"importar "std/servidor_web"
+variable s = nuevo ServidorWeb(0)
+servidor_web.servir_estaticos(s, "/publico", "{ruta}")
+variable r = servidor_web._respuesta_estatica(s, "/publico/logo.png", {{}}, "GET")
+escribir(a_texto(r.codigo) + "|" + r.tipo_contenido + "|" + r.cuerpo_b64 + "|" + r.cabeceras["Content-Length"])
+variable cab = {{"range": "bytes=1-3"}}
+variable r2 = servidor_web._respuesta_estatica(s, "/publico/logo.png", cab, "GET")
+escribir(a_texto(r2.codigo) + "|" + r2.cuerpo_b64 + "|" + r2.cabeceras["Content-Length"] + "|" + r2.cabeceras["Content-Range"])
+"#
+    );
+    let nativo = salida_nativa_desde(&fuente, "static_bin");
+    let vm = salida_vm_desde(&fuente);
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Some(nativo) = nativo {
+        assert_eq!(nativo, vm, "nativo vs VM");
+    }
+}
+
 /// CAS de mapa compartido devuelve el valor ANTERIOR (no el nuevo): antes
 /// copiaba `actual` después de liberarlo y devolvía el nuevo con frecuencia.
 #[test]
