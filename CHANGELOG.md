@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (40)
+
+### Workspace completo en verde (release + fmt + clippy bloqueante)
+
+- `cargo test --workspace --locked --release --no-fail-fast`: **exit 0**
+  (todos los targets de tests y doc-tests, tras los fixes de parser, runtime
+  CAS, binarios HTTP e intérprete).
+- `cargo fmt --all -- --check`: OK.
+- `cargo clippy -p ... --all-targets --locked -- -D warnings` (13 crates del
+  job bloqueante de CI): OK.
+- Paridad serial (`TIMEOUT=3`): 235 coinciden, 0 difieren, 0 crashes,
+  0 exclusiones sin uso; `probar-http.sh`, `probar-web-dev.sh`,
+  `probar-web-build.sh` y `probar-stdlib.sh` verdes.
+
 ## [Sin publicar] - 2026-12-21 (39)
 
 ### Fix parser: sentencias que arrancan con literal + operador
