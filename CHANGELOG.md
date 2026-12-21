@@ -5,6 +5,19 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (39)
+
+### Fix parser: sentencias que arrancan con literal + operador
+
+- `parsear_expresion_sentencia` parseaba el fallback con
+  `parsear_expresion_primaria`, así que `"A" + x` como sentencia dejaba el `+`
+  fuera; el property test `parsear_formato_parsear_estable` encontró `'A'+<Mn>`
+  → formateado `"A" + ె` → error de parseo al reformatear.
+- Ahora usa `parsear_expresion` completa. Test
+  `expresion_binaria_con_texto_como_sentencia`; `forja-syntax` 55/55;
+  `property_tests` **5/5**; `corpus` **299/299** (2 ignorados).
+- Submódulo `compiler/forja-syntax` actualizado y pusheado.
+
 ## [Sin publicar] - 2026-12-21 (38)
 
 ### Estáticos binarios: Accept-Ranges + HEAD verificado
