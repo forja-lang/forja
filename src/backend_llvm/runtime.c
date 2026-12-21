@@ -4598,6 +4598,41 @@ char *forja_archivo_leer_binario(const char *ruta) {
     return out;
 }
 
+/* `_base64_codificar_hex(hex)`: decodifica bytes en HEX y los codifica a
+ * Base64 directo al buffer de salida (sin materializar el binario). */
+static unsigned forja_hex_nibble(unsigned char c) {
+    if (c >= '0' && c <= '9') return (unsigned)(c - '0');
+    if (c >= 'a' && c <= 'f') return (unsigned)(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return (unsigned)(c - 'A' + 10);
+    return 0;
+}
+char *forja_base64_codificar_hex(const char *hex) {
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t lh = hex ? strlen(hex) : 0;
+    size_t n = lh / 2;
+    size_t outn = ((n + 2) / 3) * 4;
+    char *out = forja_texto_alloc((int64_t)outn + 1);
+    size_t o = 0, i = 0;
+    while (i < n) {
+        unsigned b0 = (forja_hex_nibble((unsigned char)hex[i * 2]) << 4)
+                    | forja_hex_nibble((unsigned char)hex[i * 2 + 1]);
+        unsigned b1 = 0, b2 = 0;
+        if (i + 1 < n)
+            b1 = (forja_hex_nibble((unsigned char)hex[(i + 1) * 2]) << 4)
+               | forja_hex_nibble((unsigned char)hex[(i + 1) * 2 + 1]);
+        if (i + 2 < n)
+            b2 = (forja_hex_nibble((unsigned char)hex[(i + 2) * 2]) << 4)
+               | forja_hex_nibble((unsigned char)hex[(i + 2) * 2 + 1]);
+        out[o++] = b64[b0 >> 2];
+        out[o++] = b64[((b0 & 3) << 4) | (b1 >> 4)];
+        out[o++] = (i + 1 < n) ? b64[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+        out[o++] = (i + 2 < n) ? b64[b2 & 63] : '=';
+        i += 3;
+    }
+    out[o] = '\0';
+    return out;
+}
+
 /* `_archivo_escribir(ruta, contenido)` → 0, o -1. */
 int64_t forja_archivo_escribir(const char *ruta, const char *contenido) {
     if (!ruta || !*ruta) return -1;

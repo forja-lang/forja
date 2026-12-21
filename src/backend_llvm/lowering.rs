@@ -479,6 +479,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_archivo_leer", "i64 (ptr)"),
     ("forja_archivo_leer_binario", "ptr (ptr)"),
     ("forja_base64_codificar", "ptr (ptr)"),
+    ("forja_base64_codificar_hex", "ptr (ptr)"),
     ("forja_guardar_args", "void (i32, ptr)"),
     ("forja_argumentos", "ptr ()"),
     ("forja_hex_decodificar", "ptr (ptr)"),

@@ -5,6 +5,20 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (37)
+
+### Base64 de binarios estáticos O(n) con nativo `_base64_codificar_hex`
+
+- El `_hex_a_b64` en Forja crecía la salida concatenando por cada grupo de 3
+  bytes (O(n²) en archivos grandes). Ahora es un nativo en VM
+  (`forja-native/src/native_registry/codificacion.rs`) y AOT
+  (`forja_base64_codificar_hex` en `runtime.c`, mapeado en lowering): decodifica
+  HEX y emite Base64 directo en un buffer del tamaño exacto.
+- `library/std/tests/servidor_web.fa` **107/107** (mismos vectores Base64);
+  `archivo_leer_binario_y_hex_a_b64_igual_que_la_vm` OK; `probar-http.sh` OK
+  (PNG bytes exactos, MIME y Range 206).
+- Submódulo `library/std` y parent actualizados/pusheados.
+
 ## [Sin publicar] - 2026-12-21 (36)
 
 ### Estáticos binarios HTTP (PNG/imágenes/wasm) en vez de 415

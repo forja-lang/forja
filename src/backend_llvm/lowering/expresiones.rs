@@ -39,6 +39,12 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Texto,
     ),
     (
+        "_base64_codificar_hex",
+        "forja_base64_codificar_hex",
+        &[T::Texto],
+        T::Texto,
+    ),
+    (
         "_hex_decodificar_nativo",
         "forja_hex_decodificar",
         &[T::Texto],
