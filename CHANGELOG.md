@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (31)
+
+### `playground_ejemplos`: sin conteo fijo de `docs/` ignorado
+
+- `docs/src/components/Playground.astro` está fuera de git y hoy trae 17
+  ejemplos (antes 18); el test exigía exactamente 18 y fallaba en local aunque
+  en CI sin `docs/` se saltea. Ahora exige un corpus real (>=15) y que todos
+  parseen/ejecuten; `playground_ejemplos` 3/3. El resto del workspace ya había
+  quedado verde (última corrida completa: sólo los 3 fallos ya corregidos).
+- Reintento de corrida completa con `docs/` movido falló por un error
+  transitorio del linker MSVC (`link.exe` 0xc0000142); `docs/` restaurado.
+
 ## [Sin publicar] - 2026-12-21 (30)
 
 ### Workspace tests: parser sin stack overflow y frontera stdlib
