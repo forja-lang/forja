@@ -5,6 +5,19 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (34)
+
+### Paridad F4: timeouts/errores esperados no cuentan como exclusión sin uso
+
+- `scripts/paridad-native-vm.sh` marca la exclusión como vista cuando el
+  ejemplo no se puede comparar (timeout/error esperado); antes `paralelo.fa`
+  (timeout normal con `TIMEOUT=3`) y `184_ffi_simple.fa` (error esperado de la
+  VM) se reportaban como «sin uso». Sólo se acusa una exclusión cuando el
+  ejemplo corre y ahora coincide o desapareció.
+- Corrida serial con `TIMEOUT=3`: **235 coinciden, 0 difieren, 0 crashes,
+  0 exclusiones sin uso** (`✅ paridad`). El 714_limitador ya no difiere tras
+  el fix de CAS; queda cubierto por el test de runtime.
+
 ## [Sin publicar] - 2026-12-21 (33)
 
 ### Fix grave runtime: CAS de mapa compartido devolvía el valor nuevo (UAF)

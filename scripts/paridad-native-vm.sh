@@ -80,6 +80,15 @@ excluido() {
     grep -qE "^$1(\s|$)" "$EXCLUSIONES"
 }
 
+# Una exclusión cuyo ejemplo no se pudo comparar (timeout/error esperado) sigue
+# vigente: no debe contarse como «sin uso» (el chequeo de F4 sólo marca las que
+# corrieron y ahora coinciden, o las que ya no están en el corpus).
+marcar_exclusion_vista() {
+    if excluido "$1"; then
+        printf '%s\n' "$1" >> "$OUT/exclusiones-usadas"
+    fi
+}
+
 coinciden=0
 saltados=0
 tiempos=0
@@ -112,6 +121,7 @@ for f in $(find ejemplos -name '*.fa' | sort); do
     if [ "$rc" -ne 0 ]; then
         if [ "$rc" -eq 124 ]; then
             tiempos=$((tiempos + 1))
+            marcar_exclusion_vista "$f"
             [ "$VERBOSE" = 1 ] && echo "no termina (nativo) $f"
         elif [ "$rc" -ge 128 ]; then
             # Crash (segfault & cía): eso nunca es aceptable, ni siquiera con
@@ -121,6 +131,7 @@ for f in $(find ejemplos -name '*.fa' | sort); do
             echo "CRASH     $f (señal $((rc - 128)))"
         else
             errores=$((errores + 1))
+            marcar_exclusion_vista "$f"
             [ "$VERBOSE" = 1 ] && echo "error explícito     $f"
         fi
         continue
@@ -130,9 +141,11 @@ for f in $(find ejemplos -name '*.fa' | sort); do
     if [ "$rc" -ne 0 ]; then
         if [ "$rc" -eq 124 ]; then
             tiempos=$((tiempos + 1))
+            marcar_exclusion_vista "$f"
             [ "$VERBOSE" = 1 ] && echo "no termina (VM)     $f"
         else
             errores=$((errores + 1))
+            marcar_exclusion_vista "$f"
             [ "$VERBOSE" = 1 ] && echo "error (VM)          $f"
         fi
         continue
