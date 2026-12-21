@@ -4567,6 +4567,37 @@ int64_t forja_archivo_leer(const char *ruta) {
     return (int64_t)(intptr_t)buf;
 }
 
+/* `_archivo_leer_binario(ruta)`: bytes del archivo como texto HEX (2 chars
+ * por byte), igual que `forja-native`; "" si no se pudo leer. */
+char *forja_archivo_leer_binario(const char *ruta) {
+    if (!ruta || !*ruta) return forja_dup("");
+    FILE *f = fopen(ruta, "rb");
+    if (!f) return forja_dup("");
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return forja_dup(""); }
+    long n = ftell(f);
+    if (n < 0) { fclose(f); return forja_dup(""); }
+    rewind(f);
+    char *out = forja_texto_alloc((int64_t)n * 2 + 1);
+    static const char hexd[] = "0123456789abcdef";
+    unsigned char buf[4096];
+    size_t total = 0, o = 0;
+    while (total < (size_t)n) {
+        size_t quiero = (size_t)n - total;
+        if (quiero > sizeof buf) quiero = sizeof buf;
+        size_t leido = fread(buf, 1, quiero, f);
+        if (leido == 0) break;
+        for (size_t i = 0; i < leido; i++) {
+            out[o++] = hexd[(buf[i] >> 4) & 15];
+            out[o++] = hexd[buf[i] & 15];
+        }
+        total += leido;
+        if (leido < quiero) break;
+    }
+    fclose(f);
+    out[o] = '\0';
+    return out;
+}
+
 /* `_archivo_escribir(ruta, contenido)` → 0, o -1. */
 int64_t forja_archivo_escribir(const char *ruta, const char *contenido) {
     if (!ruta || !*ruta) return -1;

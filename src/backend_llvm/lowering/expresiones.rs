@@ -23,7 +23,7 @@ fn lit_double(d: f64) -> String {
 /// Primitivas de la stdlib que implementa `runtime.c` con el mismo contrato que
 /// `forja-native` (`_archivo_*` devuelven -1 al fallar, `_env_obtener` devuelve
 /// `nulo`). nombre nativo → (función C, tipos de los argumentos, tipo del valor).
-const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
+pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     // Base64: misma implementacion RFC 4648 que la VM (`forja-native/src/base64.rs`);
     // `_base64_decodificar` devuelve "" si el texto no es base64 valido.
     (
@@ -88,6 +88,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Int],
         T::Texto,
     ),
+    (
+        "caracter_en",
+        "forja_texto_indice",
+        &[T::Texto, T::Int],
+        T::Texto,
+    ),
     ("_sha256", "forja_sha256", &[T::Texto], T::Texto),
     ("_sha224", "forja_sha224", &[T::Texto], T::Texto),
     (
@@ -106,6 +112,12 @@ const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     ("_sistema_argumentos", "forja_argumentos", &[], T::Arreglo),
     ("_archivo_leer", "forja_archivo_leer", &[T::Texto], T::Int),
+    (
+        "_archivo_leer_binario",
+        "forja_archivo_leer_binario",
+        &[T::Texto],
+        T::Texto,
+    ),
     (
         "_archivo_escribir",
         "forja_archivo_escribir",

@@ -5,6 +5,25 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (36)
+
+### Estáticos binarios HTTP (PNG/imágenes/wasm) en vez de 415
+
+- `std/servidor_web`: `_respuesta_estatica` sirve extensiones binarias leyendo
+  HEX con `_archivo_leer_binario`, codificando a Base64 con `_hex_a_b64`
+  (implementado en Forja) y enviando por `cuerpo_b64`; soporta `Range`,
+  `Content-Length` exacto, MIME (`png/jpg/gif/webp/ico/woff/woff2/ttf/otf/
+  wasm/zip/pdf/mp4/mp3`) y `HEAD`.
+- AOT: `forja_archivo_leer_binario` en `runtime.c`, mapeo en lowering y
+  `caracter_en` → `forja_texto_indice`; `tipo_estatico` usa los tipos de
+  retorno de `NATIVAS_STDLIB` (antes una variable con retorno Texto se infería
+  Entero y pasaba por `forja_a_entero`).
+- Tests: `archivo_leer_binario_y_hex_a_b64_igual_que_la_vm`;
+  `library/std/tests/servidor_web.fa` **107/107**; `probar-http.sh` verifica
+  PNG bytes exactos, `image/png` y `Range: bytes=1-3` → 206 (3 bytes) y pasa
+  completo.
+- Submódulo `library/std` actualizado y pusheado.
+
 ## [Sin publicar] - 2026-12-21 (35)
 
 ### `forja-interprete`: limpieza de código muerto y avisos

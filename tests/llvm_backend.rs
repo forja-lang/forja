@@ -2356,6 +2356,23 @@ escribir(a_texto(_compartido_obtener(celda)))
     assert!(ir.contains("call i64 @forja_compartido_obtener"), "{ir}");
 }
 
+/// `_archivo_leer_binario` + `_hex_a_b64` en AOT (bytes no UTF-8 incluidos).
+#[test]
+fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {
+    let ruta = std::env::temp_dir().join(format!("forja_bin_{}.bin", std::process::id()));
+    std::fs::write(&ruta, [0u8, 1, 2, 255, 65, 128]).unwrap();
+    let fuente = format!(
+        "importar \"std/servidor_web\"\nvariable h = _archivo_leer_binario(\"{}\")\nescribir(a_texto(longitud(h)))\nescribir(h)\nescribir(servidor_web._hex_a_b64(h))\n",
+        ruta.to_string_lossy().replace('\\', "/")
+    );
+    let nativo = salida_nativa_desde(&fuente, "binario_hex");
+    let vm = salida_vm_desde(&fuente);
+    let _ = std::fs::remove_file(&ruta);
+    if let Some(nativo) = nativo {
+        assert_eq!(nativo, vm, "nativo vs VM");
+    }
+}
+
 /// CAS de mapa compartido devuelve el valor ANTERIOR (no el nuevo): antes
 /// copiaba `actual` después de liberarlo y devolvía el nuevo con frecuencia.
 #[test]

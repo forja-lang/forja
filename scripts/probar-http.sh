@@ -303,6 +303,25 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
     fi
     echo "   estáticos: 200/ETag/304/403/HEAD OK"
 
+    # ─── Estáticos binarios (PNG): bytes exactos, MIME y Range ────
+    printf '\211PNG\r\n\032\n\000\001\002\377' > "$TMP/estaticos/logo.png"
+    codigo_png="$(curl -s -o "$TMP/logo.out" -w '%{http_code}' "http://127.0.0.1:$PUERTO/publico/logo.png")"
+    if [ "$codigo_png" != "200" ] || ! cmp -s "$TMP/estaticos/logo.png" "$TMP/logo.out"; then
+        echo "❌ estáticos binarios: PNG 200/bytes ($codigo_png)"
+        exit 1
+    fi
+    mime_png="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/publico/logo.png" | tr -d '\r' | grep -i '^content-type:' | head -n 1)"
+    if ! echo "$mime_png" | grep -qi 'image/png'; then
+        echo "❌ estáticos binarios: Content-Type ($mime_png)"
+        exit 1
+    fi
+    codigo_png_rango="$(curl -s -o "$TMP/logo_rango.out" -w '%{http_code}' -H 'Range: bytes=1-3' "http://127.0.0.1:$PUERTO/publico/logo.png")"
+    if [ "$codigo_png_rango" != "206" ] || [ "$(wc -c < "$TMP/logo_rango.out" | tr -d ' ')" != "3" ]; then
+        echo "❌ estáticos binarios: Range bytes=1-3 ($codigo_png_rango)"
+        exit 1
+    fi
+    echo "   estáticos binarios: PNG bytes exactos, MIME image/png, Range 206 OK"
+
     # ─── Range (206 / 416) ────────────────────────────────────────
     printf '0123456789' > "$TMP/estaticos/rango.txt"
     acepta_rangos="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/publico/rango.txt" | tr -d '\r' | grep -i '^accept-ranges:' | cut -d' ' -f2-)"

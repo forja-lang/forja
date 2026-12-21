@@ -477,6 +477,7 @@ const RUNTIME: &[(&str, &str)] = &[
     // Primitivas de la stdlib (`_archivo_*`, `_env_*`, `_sistema_*`): mismo
     // contrato que `forja-native` (centinela -1 / `nulo` en vez de abortar).
     ("forja_archivo_leer", "i64 (ptr)"),
+    ("forja_archivo_leer_binario", "ptr (ptr)"),
     ("forja_base64_codificar", "ptr (ptr)"),
     ("forja_guardar_args", "void (i32, ptr)"),
     ("forja_argumentos", "ptr ()"),
@@ -2439,6 +2440,16 @@ impl Lowering {
                 .get(nombre)
                 .map(|(_, r)| r.clone())
                 .or_else(|| self.externas.get(nombre).map(|(_, r)| r.clone()))
+                .or_else(|| {
+                    // El tipo de retorno declarado en la tabla de nativas de la
+                    // stdlib (`_archivo_leer_binario` → Texto, etc.): sin esto
+                    // la variable se infería Entero y convertía el puntero con
+                    // `forja_a_entero`.
+                    self::expresiones::NATIVAS_STDLIB
+                        .iter()
+                        .find(|(n, ..)| *n == nombre)
+                        .map(|(_, _, _, ret)| ret.clone())
+                })
                 .unwrap_or_else(|| tipo_builtin(nombre).unwrap_or(T::Int)),
             _ => T::Int,
         }
