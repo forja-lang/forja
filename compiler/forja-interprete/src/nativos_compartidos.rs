@@ -10,7 +10,6 @@
 use crate::valor::Valor;
 use forja_native::native_registry::NativoRegistro;
 use forja_runtime::tipos::ValorFast;
-use forja_runtime::Anfitrion;
 use forja_vm::vm_fast::ForjaFast;
 use std::cell::RefCell;
 use std::sync::Arc;

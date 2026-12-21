@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (35)
+
+### `forja-interprete`: limpieza de código muerto y avisos
+
+- Eliminado el bloque muerto de SQLite con `#[cfg(feature = "sqlite")]`
+  (feature inexistente; generaba dos warnings `unexpected_cfgs`), el import
+  `Arc`, el import sin usar `Anfitrion` y brazos de match inalcanzables
+  (`nativa_dividir`, `Valor::from(serde_json)` y el segundo
+  `Expresion::AsignacionCampo` nunca alcanzado).
+- `forja-interprete` sin warnings propios; tests **8/8** con y sin features
+  por defecto (`--no-default-features` check OK); `cargo fmt --check` OK.
+
 ## [Sin publicar] - 2026-12-21 (34)
 
 ### Paridad F4: timeouts/errores esperados no cuentan como exclusión sin uso

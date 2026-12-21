@@ -42,7 +42,7 @@ use forja_syntax::ast::*;
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Add, Div, Mul, Sub};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // ─── Operadores aritméticos para Valor ────────────────────────
@@ -433,8 +433,6 @@ fn nativa_dividir(args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Valor
         Valor::Decimal(f) => f.to_string(),
         Valor::Booleano(b) => b.to_string(),
         Valor::Arreglo(_) | Valor::Mapa(_) | Valor::Nulo => String::new(),
-        Valor::Mapa(m) => format!("{:?}", m),
-        Valor::Nulo => String::new(),
     };
     let separador = match &args[1] {
         Valor::Texto(s) => s.clone(),
@@ -619,30 +617,6 @@ fn nativa_empujar(args: &[Valor], _almacen: &dyn AlmacenValores) -> Result<Valor
     Ok(Valor::Texto(resultado))
 }
 
-// ═════════════════════════════════════════════════════════════════════════
-// POOL DE CONEXIONES SQLITE
-// ═════════════════════════════════════════════════════════════════════════
-
-/// Heap global de conexiones SQLite (envueltas en Arc<Mutex<>>).
-/// Cada conexión se almacena como `Option` para permitir cerrado lógico.
-
-/// Obtiene una conexión del heap por índice (retorna Arc clonado).
-#[cfg(feature = "sqlite")]
-fn sqlite_obtener_conn(idx: usize) -> Result<Arc<Mutex<Connection>>, String> {
-    let monticulo = MONTICULO_SQLITE
-        .lock()
-        .map_err(|e| format!("sqlite_error_interno: {}", e))?;
-    if idx >= monticulo.len() {
-        return Err("sqlite_error: índice de conexión inválido".to_string());
-    }
-    match &monticulo[idx] {
-        Some(conn) => Ok(Arc::clone(conn)),
-        None => Err("sqlite_error: conexión cerrada o inexistente".to_string()),
-    }
-}
-
-/// Convierte un Value de SQLite a serde_json::Value para serialización.
-#[cfg(feature = "sqlite")]
 // ═════════════════════════════════════════════════════════════════════════
 // FUNCIONES SQLITE NATIVAS
 // ═════════════════════════════════════════════════════════════════════════
@@ -1961,19 +1935,6 @@ fn evaluar_expresion(
                 _ => return Err("Asignación compuesta por índice no soportada en GUI".to_string()),
             }
             Ok(nuevo)
-        }
-
-        // ── Asignación a campo como expresión ────────────────
-        Expresion::AsignacionCampo {
-            objeto,
-            campo,
-            valor,
-        } => {
-            let obj = evaluar_expresion(objeto, ambito, almacen, declaraciones)?;
-            let val = evaluar_expresion(valor, ambito, almacen, declaraciones)?;
-            let clave = format!("{}_{}", obj.to_display(), campo);
-            almacen.fijar(&clave, val.to_json_valor());
-            Ok(val)
         }
 
         // ── ArraySet (arr[i] = valor como expresión) ─────────

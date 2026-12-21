@@ -105,14 +105,6 @@ impl From<serde_json::Value> for Valor {
                 }
                 Valor::Mapa(mapa)
             }
-            serde_json::Value::Array(arr) => {
-                // Convertir array a JSON string para mantener compatibilidad
-                if let Some(first) = arr.first() {
-                    Valor::from(first.clone())
-                } else {
-                    Valor::Nulo
-                }
-            }
             serde_json::Value::Null => Valor::Nulo,
         }
     }
