@@ -2373,6 +2373,19 @@ fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {
     }
 }
 
+/// `_http_crear_respuesta_raw` con pares repetidos (varias `Set-Cookie`):
+/// la VM y el runtime C de AOT deben emitir una línea por cada uno.
+#[test]
+fn http_crear_respuesta_raw_cabeceras_repetidas_igual_que_la_vm() {
+    let fuente = r#"
+variable raw = _http_crear_respuesta_raw(200, "Set-Cookie|a=1|Set-Cookie|b=2|X-Test|ok", "")
+escribir(a_texto(contiene(raw, "Set-Cookie: a=1")))
+escribir(a_texto(contiene(raw, "Set-Cookie: b=2")))
+escribir(a_texto(contiene(raw, "X-Test: ok")))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
 /// Estático binario servido por `std/servidor_web` en AOT: Base64 + MIME +
 /// Content-Length + Range coinciden con la VM.
 #[test]

@@ -5,6 +5,14 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (46)
+
+### Test AOT de cabeceras HTTP repetidas (`_http_crear_respuesta_raw`)
+
+- `http_crear_respuesta_raw_cabeceras_repetidas_igual_que_la_vm`: compara VM
+  y AOT emitiendo dos `Set-Cookie` + `X-Test` desde pares repetidos.
+- `llvm_backend` suma un test (124 en total).
+
 ## [Sin publicar] - 2026-12-21 (45)
 
 ### Test AOT de estáticos binarios de punta a punta (sin red)
