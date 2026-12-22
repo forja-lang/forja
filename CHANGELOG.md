@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (62)
+
+### Verificación con Redis real (WSL)
+
+- Binario release reconstruido con los últimos cambios de std.
+- `scripts/probar-redis.sh` contra `redis-server` real en `127.0.0.1:6379`
+  (WSL Ubuntu): **22 pruebas, 0 fallas, ✅ std/redis OK**.
+- Pendiente de entorno: X11 local (sin Xvfb/xdotool), macOS Secure Transport
+  runtime y cobertura ASM con LLVM correcto.
+
 ## [Sin publicar] - 2026-12-21 (61)
 
 ### Nombres en inglés: 0 pendientes y chequeo en CI
