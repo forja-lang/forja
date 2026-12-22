@@ -1735,7 +1735,8 @@ static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
 static int forja_gc_cmp_bloque(const void *a, const void *b) {
     const ForjaBloque *ba = *(const ForjaBloque *const *)a;
     const ForjaBloque *bb = *(const ForjaBloque *const *)b;
-    return ba->inicio < bb->inicio ? -1 : (ba->inicio > bb->inicio ? 1 : 0);
+    uintptr_t ia = (uintptr_t)ba->inicio, ib = (uintptr_t)bb->inicio;
+    return ia < ib ? -1 : (ia > ib ? 1 : 0);
 }
 
 static void forja_gc_recolectar(void) {
@@ -1747,14 +1748,28 @@ static void forja_gc_recolectar(void) {
     }
     forja_gc_pila_n = 0;
     /* registros de la CPU que setjmp guarda en el frame actual */
+#ifdef _WIN32
+    CONTEXT regs;
+    RtlCaptureContext(&regs);
+#else
     jmp_buf regs;
     setjmp(regs);
+#endif
     forja_gc_escanear_pila((const char *)&regs, (const char *)&regs + sizeof regs);
     /* pila activa: desde este frame hasta el fondo de @forja_init */
     char marca;
+    /* En Windows se escanea hasta el tope real de la pila (TEB.StackBase):
+     * el alloca de `@main` puede quedar por debajo de otros locales vivos. */
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+    {
+        uintptr_t base = (uintptr_t)__readgsqword(8);
+        if (base > (uintptr_t)&marca) forja_gc_escanear_pila(&marca, (const char *)base);
+    }
+#else
     if (forja_gc_fondo_pila) {
         forja_gc_escanear_pila(&marca, (const char *)forja_gc_fondo_pila);
     }
+#endif
     for (int i = 0; i < 256; i++) forja_gc_empujar((void *)forja_texto_cache[i]);
     /* globales del programa (punteros a variables de nivel superior) */
     for (size_t i = 0; i < forja_gc_raices_n; i++) {

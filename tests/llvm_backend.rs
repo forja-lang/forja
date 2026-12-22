@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Librerías extra del runtime: winsock (`runtime.c`) no está en la libc de
 /// Windows y hay que pedirla al linkear.
@@ -39,6 +40,17 @@ fn ir(fuente: &str) -> String {
     forja::compilar_a_llvm(fuente).expect("LLVM IR")
 }
 
+
+fn sufijo_unico() -> String {
+    static CONTADOR: AtomicU64 = AtomicU64::new(0);
+    let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{n}_{nanos}")
+}
+
 fn hay_clang() -> bool {
     Command::new("clang")
         .arg("--version")
@@ -64,10 +76,7 @@ fn ejecutar_nativo_con_codigo(fuente: &str) -> Option<(i32, String)> {
     let directorio: PathBuf = std::env::temp_dir().join(format!(
         "forja_llvm_test_{}_{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
+        sufijo_unico()
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
@@ -1339,10 +1348,7 @@ main()
     let directorio: PathBuf = std::env::temp_dir().join(format!(
         "forja_llvm_dbg_{}_{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
+        sufijo_unico()
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
@@ -1836,13 +1842,10 @@ fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
     if !hay_clang() {
         return None;
     }
-    let marca = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
     let directorio = std::env::temp_dir().join(format!(
-        "forja_llvm_{nombre}_{}_{marca}",
-        std::process::id()
+        "forja_llvm_{nombre}_{}_{}",
+        std::process::id(),
+        sufijo_unico()
     ));
     std::fs::create_dir_all(&directorio).expect("dir temporal");
     let ll = directorio.join("main.ll");
