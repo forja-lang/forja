@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (55)
+
+### TLS cliente: error explícito (fin del módulo a medias)
+
+- `std/tls.conectar`, `conectar_con_pin`, `enviar` y `recibir` devuelven
+  `ErrorTLS("TLS cliente no implementado ...")` en vez de llamar nativos
+  ausentes o con firma equivocada; `aceptar` (TLS servidor) sigue operativo.
+- `std/cliente_http` y `std/cliente_h2` ya no envían texto plano contra
+  `https://`: devuelven error explícito («TLS cliente no implementado»).
+- Tests nuevos `.fa`: `tls` (4), `cliente_http` (2), `cliente_h2` (1);
+  `probar-stdlib.sh` **38 archivos OK**; `probar-http.sh` verde.
+
 ## [Sin publicar] - 2026-12-21 (54)
 
 ### Workspace Clippy sin ningún warning
