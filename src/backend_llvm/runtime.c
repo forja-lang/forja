@@ -1997,7 +1997,9 @@ int64_t forja_comparar_dinamico(int64_t a, int64_t b) {
     int texto_a = forja_tag_de((void *)(intptr_t)a) == FORJA_T_TEXTO;
     int texto_b = forja_tag_de((void *)(intptr_t)b) == FORJA_T_TEXTO;
     if (texto_a && texto_b) {
-        return forja_texto_orden((const char *)(intptr_t)a, (const char *)(intptr_t)b);
+        /* -1/0/1: el valor 2 es el centinela de "no comparable" que espera el IR. */
+        int64_t r = forja_texto_orden((const char *)(intptr_t)a, (const char *)(intptr_t)b);
+        return r < 0 ? -1 : (r > 0 ? 1 : 0);
     }
     if (!texto_a && !texto_b) return a < b ? -1 : (a > b ? 1 : 0);
     return 2;
@@ -7182,10 +7184,10 @@ void *forja_proceso_ejecutar(const char *cmd, const char *entrada, const char *d
     char *salida_out = NULL, *salida_err = NULL;
     size_t n_out = 0, n_err = 0;
     if (ok) {
-        /* La VM (y `forja-native`) no escriben la entrada: crean el pipe y
-         * llaman a `output()`, así que el hijo ve EOF de inmediato. Se copia
-         * ese comportamiento (con `cat` el resultado es vacío en las dos). */
-        (void)stdin_txt;
+        if (stdin_txt[0]) {
+            DWORD escritos = 0;
+            WriteFile(in_w, stdin_txt, (DWORD)strlen(stdin_txt), &escritos, NULL);
+        }
         CloseHandle(in_w);
         forja_leer_pipe(out_r, &salida_out, &n_out);
         forja_leer_pipe(err_r, &salida_err, &n_err);

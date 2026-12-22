@@ -29,9 +29,12 @@ fn main() {
     println!("Iniciando prueba de allocations masivas en Rust...");
     let inicio = Instant::now();
 
-    let _lista = crear_lista(5_000_000); // 5 millones de nodos
+    let lista = crear_lista(5_000_000); // 5 millones de nodos
 
     let duracion = inicio.elapsed();
     println!("Memoria asignada y procesada correctamente.");
+    // La lista encadenada se libera recursivamente y desborda la pila con
+    // 5M nodos (SIGABRT en Linux); se mide la asignación, no el drop.
+    std::mem::forget(lista);
     println!("Tiempo de ejecución: {:.2?}", duracion);
 }

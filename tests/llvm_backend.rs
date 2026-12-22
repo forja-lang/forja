@@ -91,7 +91,12 @@ fn ejecutar_nativo_con_codigo(fuente: &str) -> Option<(i32, String)> {
     );
     let corrida = Command::new(&exe).output().expect("ejecutar");
     let _ = std::fs::remove_dir_all(&directorio);
-    let mut salida = String::from_utf8_lossy(&corrida.stdout).replace("\r\n", "\n");
+    let mut salida = String::from_utf8_lossy(&corrida.stdout).to_string();
+    // En Windows la CRT traduce \n a \r\n al escribir a stdout; en Unix no.
+    #[cfg(windows)]
+    {
+        salida = salida.replace("\r\n", "\n");
+    }
     salida.push_str(&String::from_utf8_lossy(&corrida.stderr));
     Some((corrida.status.code().unwrap_or(-1), salida))
 }

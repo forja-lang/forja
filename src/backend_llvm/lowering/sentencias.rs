@@ -95,7 +95,7 @@ impl Lowering {
         self.ret_actual = ret_previo;
 
         let mut f = String::new();
-        let _ = writeln!(f, "define {} @{}({}) {{", ret_ir, nombre_ir, ps.join(", "));
+        let _ = writeln!(f, "define internal {} @{}({}) {{", ret_ir, nombre_ir, ps.join(", "));
         let _ = writeln!(f, "entry:");
         f.push_str(&prologo_txt);
         f.push_str(&cuerpo_txt);
@@ -217,7 +217,7 @@ impl Lowering {
         let mut f = String::new();
         let _ = writeln!(
             f,
-            "define {} @{}_{}({}) {{",
+            "define internal {} @{}_{}({}) {{",
             ret_ir,
             clase,
             m.nombre,

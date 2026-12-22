@@ -72,7 +72,6 @@ pub use helpers::{
 
 // Re-exports internos: funciones compartidas entre submódulos (accesibles vía
 // `use super::*;` en cada submódulo).
-pub(crate) use aleatorio::codigo_error_archivo;
 pub(crate) use bencode::nativo_url_codificar_binario;
 #[cfg(feature = "net")]
 pub(crate) use bittorrent::{

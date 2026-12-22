@@ -250,6 +250,15 @@ def main():
     for caso, fsrc, rsrc in CASOS:
         fsrc = DIR / fsrc
         rsrc = DIR / rsrc
+        if caso == "ffi" and not WIN:
+            # `ffi.fa` declara la libc de Windows; en Unix se usa la del sistema.
+            lib = "libSystem.B.dylib" if sys.platform == "darwin" else "libc.so.6"
+            fuente = OUT / "ffi.fa"
+            fuente.write_text(
+                fsrc.read_text(encoding="utf-8").replace("msvcrt.dll", lib),
+                encoding="utf-8",
+            )
+            fsrc = fuente
         fout = OUT / f"{caso}{EXE}"
         rout = OUT / f"{caso}.rust{EXE}"
         log_f = OUT / f"{caso}.build.log"

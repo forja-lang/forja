@@ -3686,7 +3686,7 @@ impl Lowering {
         }
         let _ = writeln!(
             f,
-            "define {} @{}({}) {{",
+            "define internal {} @{}({}) {{",
             ret.llvm().to_llvm_ir(),
             nombre_fn,
             ps.join(", ")
@@ -3814,7 +3814,7 @@ impl Lowering {
 
         let mut f = String::new();
         use std::fmt::Write as _;
-        let _ = writeln!(f, "define i64 @{}(ptr %entorno) {{", nombre_fn);
+        let _ = writeln!(f, "define internal i64 @{}(ptr %entorno) {{", nombre_fn);
         let _ = writeln!(f, "entry:");
         f.push_str(&prologo_txt);
         f.push_str(&cuerpo_txt);

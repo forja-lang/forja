@@ -103,11 +103,23 @@ pub fn nativo_proceso_ejecutar(
         command.current_dir(&directorio);
     }
 
+    command.stdout(std::process::Stdio::piped());
+    command.stderr(std::process::Stdio::piped());
     if !stdin_entrada.is_empty() {
         command.stdin(std::process::Stdio::piped());
     }
 
-    let salida = match command.output() {
+    let mut hijo = match command.spawn() {
+        Ok(h) => h,
+        Err(e) => return Err(ErrFast::TipoInv(format!("_proceso_ejecutar: {}", e))),
+    };
+    if !stdin_entrada.is_empty() {
+        if let Some(mut entrada_hijo) = hijo.stdin.take() {
+            use std::io::Write;
+            let _ = entrada_hijo.write_all(stdin_entrada.as_bytes());
+        }
+    }
+    let salida = match hijo.wait_with_output() {
         Ok(o) => o,
         Err(e) => return Err(ErrFast::TipoInv(format!("_proceso_ejecutar: {}", e))),
     };

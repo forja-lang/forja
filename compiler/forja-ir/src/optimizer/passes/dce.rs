@@ -89,6 +89,7 @@ impl DeadCodeEliminator {
                 }
                 Declaracion::LlamadaFuncion { nombre, argumentos } => {
                     self.funciones_llamadas.insert(nombre.clone());
+                    self.anotar_clase_nativa(nombre);
                     if let Some(dot_pos) = nombre.find('.') {
                         let var_name = &nombre[..dot_pos];
                         self.variables_usadas.insert(var_name.to_string());
@@ -253,6 +254,7 @@ impl DeadCodeEliminator {
             }
             Expresion::LlamadaFuncion { nombre, argumentos } => {
                 self.funciones_llamadas.insert(nombre.clone());
+                self.anotar_clase_nativa(nombre);
                 if let Some(dot_pos) = nombre.find('.') {
                     let var_name = &nombre[..dot_pos];
                     self.variables_usadas.insert(var_name.to_string());
@@ -372,6 +374,23 @@ impl DeadCodeEliminator {
             }
             Expresion::Ok(expr) | Expresion::Error(expr) | Expresion::Algo(expr) => {
                 self.recolectar_en_expresion(expr);
+            }
+            _ => {}
+        }
+    }
+
+    /// Clases que devuelve un nativo aunque no haya anotación de tipo en el
+    /// código que las use (mismo criterio que NATIVAS_OBJETO en el lowering).
+    fn anotar_clase_nativa(&mut self, nombre: &str) {
+        match nombre {
+            "_proceso_ejecutar" => {
+                self.clases_usadas.insert("SalidaProceso".to_string());
+            }
+            "_temporizador_nuevo" => {
+                self.clases_usadas.insert("Timer".to_string());
+            }
+            "_perfilado_detener" | "_perfilado_reportes" => {
+                self.clases_usadas.insert("ReportePerfilado".to_string());
             }
             _ => {}
         }

@@ -1731,10 +1731,28 @@ fn podar_inalcanzable(mut programa: ast::Programa) -> ast::Programa {
     use ast::{Declaracion, Expresion};
     use std::collections::HashSet;
 
+    /// Clases que devuelve un nativo aunque el tipo no aparezca en el código
+    /// (p. ej. `std/proceso.stdout` llama a `_proceso_ejecutar` y usa sus campos).
+    fn marcar_clase_nativa(nombre: &str, clases: &mut HashSet<String>) {
+        match nombre {
+            "_proceso_ejecutar" => {
+                clases.insert("SalidaProceso".to_string());
+            }
+            "_temporizador_nuevo" => {
+                clases.insert("Timer".to_string());
+            }
+            "_perfilado_detener" | "_perfilado_reportes" => {
+                clases.insert("ReportePerfilado".to_string());
+            }
+            _ => {}
+        }
+    }
+
     fn expr(e: &Expresion, fns: &mut HashSet<String>, clases: &mut HashSet<String>) {
         match e {
             Expresion::LlamadaFuncion { nombre, argumentos } => {
                 fns.insert(nombre.clone());
+                marcar_clase_nativa(nombre, clases);
                 for a in argumentos {
                     expr(a, fns, clases);
                 }
@@ -1883,6 +1901,7 @@ fn podar_inalcanzable(mut programa: ast::Programa) -> ast::Programa {
                 Declaracion::Retornar { valor: None } => {}
                 Declaracion::LlamadaFuncion { nombre, argumentos } => {
                     fns.insert(nombre.clone());
+                    marcar_clase_nativa(nombre, clases);
                     for a in argumentos {
                         expr(a, fns, clases);
                     }

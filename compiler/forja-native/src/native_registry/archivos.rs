@@ -49,8 +49,7 @@ pub fn nativo_archivo_leer(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -120,8 +119,7 @@ pub fn nativo_archivo_escribir(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -166,8 +164,7 @@ pub fn nativo_archivo_eliminar(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -200,8 +197,7 @@ pub fn nativo_archivo_copiar(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -234,8 +230,7 @@ pub fn nativo_archivo_mover(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -267,8 +262,7 @@ pub fn nativo_archivo_tamano(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -297,8 +291,7 @@ pub fn nativo_directorio_crear(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -327,8 +320,7 @@ pub fn nativo_directorio_eliminar(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -367,8 +359,7 @@ pub fn nativo_directorio_listar(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -420,8 +411,7 @@ pub fn nativo_archivo_informacion(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }
@@ -461,8 +451,7 @@ pub fn nativo_archivo_leer_binario(
         }
         // Igual que el runtime AOT (`forja_archivo_leer_binario`): "" si no se
         // pudo leer (el llamador ya verificó la existencia cuando importa).
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             let indice = vm.reservar_texto(Arc::from(""));
             Ok(ValorFast::texto(indice))
         }
@@ -500,8 +489,7 @@ pub fn nativo_archivo_escribir_binario(
         // Los módulos de std/archivo esperan el centinela -1 para devolver
         // un `Error(...)`. Un `Err` acá aborta el programa, así que un archivo
         // inexistente mataba el proceso en vez de poder manejarse.
-        Err(e) => {
-            eprintln!("[archivo] {}: {}", codigo_error_archivo(&e), e);
+        Err(_) => {
             Ok(ValorFast::entero(-1))
         }
     }

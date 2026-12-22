@@ -52,16 +52,3 @@ pub fn nativo_aleatorio_entero(
     let valor = if estado < 0 { -estado } else { estado };
     Ok(ValorFast::entero((valor % max as i32) as i64))
 }
-
-/// Helper para mapear std::io::Error a códigos de error estandarizados
-pub fn codigo_error_archivo(error: &std::io::Error) -> &'static str {
-    use std::io::ErrorKind;
-    match error.kind() {
-        ErrorKind::NotFound => "archivo_no_encontrado",
-        ErrorKind::PermissionDenied => "permiso_denegado",
-        ErrorKind::InvalidInput => "ruta_invalida",
-        ErrorKind::IsADirectory => "es_directorio",
-        ErrorKind::DirectoryNotEmpty => "directorio_no_vacio",
-        _ => "error_interno",
-    }
-}
