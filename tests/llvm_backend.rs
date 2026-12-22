@@ -40,7 +40,6 @@ fn ir(fuente: &str) -> String {
     forja::compilar_a_llvm(fuente).expect("LLVM IR")
 }
 
-
 fn sufijo_unico() -> String {
     static CONTADOR: AtomicU64 = AtomicU64::new(0);
     let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
