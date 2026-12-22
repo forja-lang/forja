@@ -439,7 +439,7 @@ fn ejecutar_programa(state: &mut DAPState) {
         // Ejecutar un paso
         match state.debugger.ejecutar_hasta_evento() {
             Ok(evento) => match evento {
-                forja::debugger::DepuracionEvento::Breakpoint { line } => {
+                forja::debugger::DepuracionEvento::Breakpoint { linea } => {
                     let evt = RPCEvento {
                         seq: state.next_seq(),
                         r#type: "event".into(),
@@ -452,7 +452,7 @@ fn ejecutar_programa(state: &mut DAPState) {
                     };
                     send_json(&evt); // Esperar otro comando del usuario
                 }
-                forja::debugger::DepuracionEvento::StepCompletado { line } => {
+                forja::debugger::DepuracionEvento::StepCompletado { linea } => {
                     let evt = RPCEvento {
                         seq: state.next_seq(),
                         r#type: "event".into(),
@@ -465,7 +465,7 @@ fn ejecutar_programa(state: &mut DAPState) {
                     };
                     send_json(&evt);
                 }
-                forja::debugger::DepuracionEvento::Pausado { line } => {
+                forja::debugger::DepuracionEvento::Pausado { linea } => {
                     let evt = RPCEvento {
                         seq: state.next_seq(),
                         r#type: "event".into(),

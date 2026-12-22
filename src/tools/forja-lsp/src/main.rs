@@ -273,7 +273,7 @@ impl LanguageServer for Backend {
     // Document Synchronization
     // ----------------------------------------------------------------
 
-    async fn did_abrir(&self, parametros: DidOpenTextDocumentParams) {
+    async fn did_open(&self, parametros: DidOpenTextDocumentParams) {
         let uri = parametros.text_document.uri;
         let texto = parametros.text_document.text;
         self._actualizar_documento(uri, texto).await;
@@ -290,7 +290,7 @@ impl LanguageServer for Backend {
         self._actualizar_documento(uri, texto).await;
     }
 
-    async fn did_guardar(&self, parametros: DidSaveTextDocumentParams) {
+    async fn did_save(&self, parametros: DidSaveTextDocumentParams) {
         let uri = parametros.text_document.uri;
         let documentos = self.documentos.lock().await;
         if let Some(texto) = documentos.get(&uri) {
@@ -532,7 +532,7 @@ impl LanguageServer for Backend {
         // 1. Code Action: Formatear documento
         actions.push(CodeActionOrCommand::CodeAction(CodeAction {
             title: "Formatear documento".to_string(),
-            tipo: Some(CodeActionKind::SOURCE_FIX_ALL),
+            kind: Some(CodeActionKind::SOURCE_FIX_ALL),
             diagnostics: None,
             edit: None,
             command: Some(Command {
@@ -562,7 +562,7 @@ impl LanguageServer for Backend {
                     let edit = insertar_importacion(&uri, &texto, &modulo);
                     actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                         title: format!("🔧 Importar `{}` desde std/{}", nombre, modulo),
-                        tipo: Some(CodeActionKind::QUICKFIX),
+                        kind: Some(CodeActionKind::QUICKFIX),
                         diagnostics: Some(vec![diag.clone()]),
                         edit: Some(edit),
                         command: None,
@@ -578,7 +578,7 @@ impl LanguageServer for Backend {
                     if let Some(edit) = insertar_mut(&uri, &texto, &nombre) {
                         actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                             title: format!("🔧 Añadir `mut` a `{}`", nombre),
-                            tipo: Some(CodeActionKind::QUICKFIX),
+                            kind: Some(CodeActionKind::QUICKFIX),
                             diagnostics: Some(vec![diag.clone()]),
                             edit: Some(edit),
                             command: None,
@@ -595,7 +595,7 @@ impl LanguageServer for Backend {
                 if let Some(edit) = reemplazar_tipo_en_linea(&uri, &texto, err.linea, &tipo) {
                     actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                         title: format!("🔧 Cambiar tipo a `{}`", tipo),
-                        tipo: Some(CodeActionKind::QUICKFIX),
+                        kind: Some(CodeActionKind::QUICKFIX),
                         diagnostics: Some(vec![diag.clone()]),
                         edit: Some(edit),
                         command: None,
@@ -609,7 +609,7 @@ impl LanguageServer for Backend {
             if !err.sugerencia.is_empty() {
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                     title: format!("💡 {}: {}", err.sugerencia, err.mensaje),
-                    tipo: Some(CodeActionKind::QUICKFIX),
+                    kind: Some(CodeActionKind::QUICKFIX),
                     diagnostics: Some(vec![diag]),
                     edit: None,
                     command: None,
@@ -717,8 +717,8 @@ impl LanguageServer for Backend {
     // Completion
     // ----------------------------------------------------------------
 
-    async fn completion_resolve(&self, elemento: CompletionElemento) -> Result<CompletionElemento> {
-        let etiqueta = elemento.etiqueta.clone();
+    async fn completion_resolve(&self, elemento: CompletionItem) -> Result<CompletionItem> {
+        let etiqueta = elemento.label.clone();
         let stdlib = cached_stdlib();
 
         // Buscar documentación detallada en stdlib
@@ -741,7 +741,7 @@ impl LanguageServer for Backend {
                         doc += &format!("\n\nRetorna: `{}`", f.tipo_retorno);
                     }
                 }
-                return Ok(CompletionElemento {
+                return Ok(CompletionItem {
                     documentation: Some(Documentation::String(doc)),
                     ..elemento
                 });
@@ -751,7 +751,7 @@ impl LanguageServer for Backend {
         // Doc de keyword
         let keyword_doc = keyword_description(&etiqueta);
         if let Some(doc) = keyword_doc {
-            return Ok(CompletionElemento {
+            return Ok(CompletionItem {
                 documentation: Some(Documentation::String(doc)),
                 ..elemento
             });
@@ -772,7 +772,7 @@ impl LanguageServer for Backend {
 
         let forja_items = self.completion_resolver.resolver(&tokens, cursor, &locales);
 
-        let lsp_items: Vec<CompletionElemento> = forja_items
+        let lsp_items: Vec<CompletionItem> = forja_items
             .iter()
             .map(|fi| {
                 let tipo = match fi.tipo {
@@ -792,19 +792,19 @@ impl LanguageServer for Backend {
                     2 => Some(InsertTextFormat::SNIPPET),
                     _ => Some(InsertTextFormat::PLAIN_TEXT),
                 };
-                CompletionElemento {
-                    etiqueta: fi.etiqueta.clone(),
-                    tipo: tipo,
+                CompletionItem {
+                    label: fi.etiqueta.clone(),
+                    kind: tipo,
                     detail: Some(fi.detail.clone()),
                     documentation: if fi.documentation.is_empty() {
                         None
                     } else {
                         Some(Documentation::String(fi.documentation.clone()))
                     },
-                    insertar_texto: Some(fi.insertar_texto.clone()),
-                    insertar_texto_formato: fmt,
-                    sort_texto: Some(fi.sort_texto.clone()),
-                    filter_texto: Some(fi.filter_texto.clone()),
+                    insert_text: Some(fi.insertar_texto.clone()),
+                    insert_text_format: fmt,
+                    sort_text: Some(fi.sort_texto.clone()),
+                    filter_text: Some(fi.filter_texto.clone()),
                     preselect: if fi.preselect { Some(true) } else { None },
                     ..Default::default()
                 }
@@ -828,17 +828,17 @@ impl LanguageServer for Backend {
         let mut symbols: Vec<DocumentSymbol> = Vec::new();
         for s in &analisis.simbolos {
             let tipo = match s.tipo_simbolo {
-                SimboloTipo::Variable => SymbolTipo::VARIABLE,
-                SimboloTipo::Funcion => SymbolTipo::FUNCTION,
-                SimboloTipo::Clase => SymbolTipo::CLASS,
-                SimboloTipo::Parametro => SymbolTipo::VARIABLE,
-                SimboloTipo::Enum => SymbolTipo::ENUM,
-                SimboloTipo::Rasgo => SymbolTipo::INTERFACE,
+                SimboloTipo::Variable => SymbolKind::VARIABLE,
+                SimboloTipo::Funcion => SymbolKind::FUNCTION,
+                SimboloTipo::Clase => SymbolKind::CLASS,
+                SimboloTipo::Parametro => SymbolKind::VARIABLE,
+                SimboloTipo::Enum => SymbolKind::ENUM,
+                SimboloTipo::Rasgo => SymbolKind::INTERFACE,
             };
             symbols.push(DocumentSymbol {
                 name: s.nombre.clone(),
                 detail: Some(format!("{:?}", s.tipo_simbolo)),
-                tipo: tipo,
+                kind: tipo,
                 range: Range {
                     start: Position {
                         line: s.linea,
@@ -901,8 +901,8 @@ impl LanguageServer for Backend {
                     line: s.linea,
                     character: s.col_fin,
                 },
-                etiqueta: InlayHintLabel::String(format!(": {}", tipo)),
-                tipo: Some(InlayHintKind::TYPE),
+                label: InlayHintLabel::String(format!(": {}", tipo)),
+                kind: Some(InlayHintKind::TYPE),
                 text_edits: None,
                 tooltip: Some(InlayHintTooltip::String(format!(
                     "Tipo inferido para `{}`",
@@ -936,17 +936,17 @@ impl LanguageServer for Backend {
                     continue;
                 }
                 let tipo = match s.tipo_simbolo {
-                    SimboloTipo::Variable => SymbolTipo::VARIABLE,
-                    SimboloTipo::Funcion => SymbolTipo::FUNCTION,
-                    SimboloTipo::Clase => SymbolTipo::CLASS,
-                    SimboloTipo::Parametro => SymbolTipo::VARIABLE,
-                    SimboloTipo::Enum => SymbolTipo::ENUM,
-                    SimboloTipo::Rasgo => SymbolTipo::INTERFACE,
+                    SimboloTipo::Variable => SymbolKind::VARIABLE,
+                    SimboloTipo::Funcion => SymbolKind::FUNCTION,
+                    SimboloTipo::Clase => SymbolKind::CLASS,
+                    SimboloTipo::Parametro => SymbolKind::VARIABLE,
+                    SimboloTipo::Enum => SymbolKind::ENUM,
+                    SimboloTipo::Rasgo => SymbolKind::INTERFACE,
                 };
                 #[allow(deprecated)]
                 resultados.push(SymbolInformation {
                     name: s.nombre.clone(),
-                    tipo: tipo,
+                    kind: tipo,
                     tags: None,
                     deprecated: None,
                     location: Location {
@@ -974,7 +974,7 @@ impl LanguageServer for Backend {
     // Signature Help
     // ----------------------------------------------------------------
 
-    async fn signature_ayuda(
+    async fn signature_help(
         &self,
         parametros: SignatureHelpParams,
     ) -> Result<Option<SignatureHelp>> {
@@ -992,7 +992,7 @@ impl LanguageServer for Backend {
                 .params
                 .iter()
                 .map(|p| ParameterInformation {
-                    etiqueta: ParameterLabel::Simple(p.etiqueta.clone()),
+                    label: ParameterLabel::Simple(p.etiqueta.clone()),
                     documentation: if p.documentation.is_empty() {
                         None
                     } else {
@@ -1002,7 +1002,7 @@ impl LanguageServer for Backend {
                 .collect();
             Ok(Some(SignatureHelp {
                 signatures: vec![SignatureInformation {
-                    etiqueta: informacion.etiqueta,
+                    label: informacion.etiqueta,
                     documentation: if informacion.documentation.is_empty() {
                         None
                     } else {
@@ -1417,7 +1417,7 @@ fn generar_tokens_semanticos(fuente: &str) -> Vec<SemanticToken> {
 
         semanticos.push(SemanticToken {
             delta_line,
-            delta_start,
+            delta_start: delta_inicio,
             length: longitud,
             token_type: tipo_idx,
             token_modifiers_bitset: modifier_bitset,
@@ -1543,7 +1543,7 @@ fn generar_folding_ranges(fuente: &str) -> Vec<FoldingRange> {
                         start_character: Some(0),
                         end_line: i as u32,
                         end_character: Some(0),
-                        tipo: Some(FoldingRangeKind::Region),
+                        kind: Some(FoldingRangeKind::Region),
                         collapsed_text: None,
                     });
                 }
@@ -1598,7 +1598,7 @@ async fn main() {
 
     let stdlib = cached_stdlib().clone();
     let (service, socket) = LspService::new(|cliente| Backend {
-        client,
+        cliente,
         documentos: Arc::new(Mutex::new(HashMap::new())),
         analisis_cache: Arc::new(Mutex::new(HashMap::new())),
         completion_resolver: CompletionResolver::nuevo(stdlib.clone()),
