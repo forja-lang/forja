@@ -1202,11 +1202,19 @@ pub fn compilar_a_llvm_texto(declaraciones: &[crate::ast::Declaracion]) -> Resul
 /// Núcleo base del runtime (sin h2 ni subsistemas opcionales): con
 /// `-DFORJA_RT_MIN` se excluyen FFI, red/TLS/HTTP, Exacto, JSON/CSV, WebSocket,
 /// procesos, compartido, TOHM/XHB y atómicos/perfilado.
-pub const RUNTIME_BASE_C: &str = include_str!("backend_llvm/runtime.c");
+pub const RUNTIME_BASE_C: &str = concat!(
+    "#define FORJA_VERSION \"",
+    env!("CARGO_PKG_VERSION"),
+    "\"\n",
+    include_str!("backend_llvm/runtime.c")
+);
 
 /// Runtime C mínimo (sin UI ni stb_image/stb_truetype): la mayoría de los
 /// programas de consola no necesitan la UI y así se compila ~2× más rápido.
 pub const RUNTIME_CORE_C: &str = concat!(
+    "#define FORJA_VERSION \"",
+    env!("CARGO_PKG_VERSION"),
+    "\"\n",
     include_str!("backend_llvm/runtime.c"),
     "\n",
     include_str!("backend_llvm/h2.c")
@@ -1224,6 +1232,9 @@ pub const RUNTIME_UI_C: &str = concat!(
 
 /// Código C completo del runtime (incluye UI) para tests/enlaces directos.
 pub const RUNTIME_C: &str = concat!(
+    "#define FORJA_VERSION \"",
+    env!("CARGO_PKG_VERSION"),
+    "\"\n",
     include_str!("backend_llvm/runtime.c"),
     "\n",
     include_str!("backend_llvm/h2.c"),

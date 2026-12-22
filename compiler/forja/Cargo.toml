@@ -215,8 +215,8 @@ name = "modo_estricto"
 path = "../../tests/modo_estricto.rs"
 
 [[test]]
-name = "diferencial_aleatorio"
-path = "../../tests/diferencial_aleatorio.rs"
+name = "cache_modulos"
+path = "../../tests/cache_modulos.rs"
 
 [[test]]
 name = "module_tests"

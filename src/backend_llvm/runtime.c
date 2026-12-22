@@ -4816,7 +4816,7 @@ char *forja_sistema_usuario(void) {
 }
 
 #ifndef FORJA_VERSION
-#define FORJA_VERSION "0.12.0"
+#define FORJA_VERSION "desconocida"
 #endif
 char *forja_version_forja(void) { return forja_dup(FORJA_VERSION); }
 

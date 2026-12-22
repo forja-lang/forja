@@ -81,6 +81,10 @@ fn main() {
         } else {
             cmd.args(["-flto", "-Wno-override-module"]);
         }
+        cmd.arg(format!(
+            "-DFORJA_VERSION=\"{}\"",
+            std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
+        ));
         cmd.arg("-c").arg(&fuente).arg("-o").arg(salida);
         cmd.status().map(|s| s.success()).unwrap_or(false)
     };
