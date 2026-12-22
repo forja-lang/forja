@@ -171,7 +171,7 @@ escribir("r = " + b)
 "#;
     let ir_local = ir(fuente);
     assert!(
-        ir_local.contains("define void @forja_init"),
+        ir_local.contains("define internal void @forja_init"),
         "falta forja_init:
 {ir_local}"
     );
