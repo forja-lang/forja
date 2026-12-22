@@ -358,7 +358,6 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_clase_tag_poner", "void (ptr, i64)"),
     ("forja_clase_tag", "i64 (ptr)"),
     ("forja_gc_global", "void (ptr)"),
-    ("forja_memoria_sin_gc", "void ()"),
     ("forja_imprimir_dinamico", "void (ptr)"),
     ("forja_a_texto_dinamico", "ptr (ptr)"),
     ("forja_arreglo_longitud", "i64 (ptr)"),
@@ -1706,13 +1705,6 @@ impl Lowering {
         // @forja_init): el GC escanea desde su frame actual hasta acá.
         let _ = writeln!(salida, "  %forja_gc_fondo = alloca i8, align 8");
         let _ = writeln!(salida, "  call void @forja_gc_fondo(ptr %forja_gc_fondo)");
-        if crate::config::actual()
-            .memoria
-            .trim()
-            .eq_ignore_ascii_case("sin_gc")
-        {
-            let _ = writeln!(salida, "  call void @forja_memoria_sin_gc()");
-        }
         let _ = writeln!(salida, "  call void @forja_init()");
         // `main()` sólo corre si el programa lo llama: así se comporta la VM
         // (antes el nativo lo invocaba solo y un ejemplo imprimía de más).
