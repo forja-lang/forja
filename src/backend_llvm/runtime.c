@@ -2588,6 +2588,58 @@ int64_t forja_socket_aceptar(int64_t handle) {
     return libre;
 }
 
+/* `_socket_aceptar_timeout(servidor, ms)`: espera hasta `ms` con select y
+ * acepta; devuelve -1 si no hubo conexión (el servidor revisa apagado). */
+int64_t forja_socket_aceptar_timeout(int64_t handle, int64_t ms) {
+    ForjaSocket *s = forja_socket_de(handle);
+    if (!s || !s->conectado) return -1;
+    if (ms > 0) {
+        fd_set lectura;
+        FD_ZERO(&lectura);
+        FD_SET(s->fd, &lectura);
+        struct timeval espera;
+        espera.tv_sec = (time_t)(ms / 1000);
+        espera.tv_usec = (long)((ms % 1000) * 1000);
+#ifdef _WIN32
+        int listos = select(0, &lectura, NULL, NULL, &espera);
+#else
+        int listos = select(s->fd + 1, &lectura, NULL, NULL, &espera);
+#endif
+        if (listos <= 0) return -1;
+    }
+    return forja_socket_aceptar(handle);
+}
+
+/* Apagado ordenado: Ctrl+C/SIGINT/SIGTERM marcan la bandera; el servidor
+ * sale de `_socket_aceptar_timeout` en <=200 ms y cierra el listener. */
+static volatile int forja_apagado_solicitado = 0;
+#ifdef _WIN32
+static BOOL WINAPI forja_manejador_apagado_consola(DWORD tipo) {
+    if (tipo == CTRL_C_EVENT || tipo == CTRL_BREAK_EVENT ||
+        tipo == CTRL_CLOSE_EVENT || tipo == CTRL_LOGOFF_EVENT ||
+        tipo == CTRL_SHUTDOWN_EVENT) {
+        forja_apagado_solicitado = 1;
+        return TRUE;
+    }
+    return FALSE;
+}
+#else
+static void forja_manejador_apagado(int senal) {
+    (void)senal;
+    forja_apagado_solicitado = 1;
+}
+#endif
+void forja_senal_instalar_apagado(void) {
+    forja_apagado_solicitado = 0;
+#ifdef _WIN32
+    SetConsoleCtrlHandler(forja_manejador_apagado_consola, TRUE);
+#else
+    signal(SIGINT, forja_manejador_apagado);
+    signal(SIGTERM, forja_manejador_apagado);
+#endif
+}
+int64_t forja_senal_apagado(void) { return forja_apagado_solicitado ? 1 : 0; }
+
 /* ── TLS servidor mínimo (AOT): OpenSSL cargado en runtime (dlopen/LoadLibrary).
  * En macOS se usa Secure Transport del sistema (sin OpenSSL): la identidad
  * (certificado + clave PEM) se importa a un keychain temporal por proceso. */

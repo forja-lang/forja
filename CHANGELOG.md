@@ -5,6 +5,24 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (57)
+
+### Graceful shutdown de servidor web (VM/AOT)
+
+- Señales reales: `_senal_instalar_apagado`/`_senal_apagado` en VM
+  (`forja-native/src/native_registry/senales.rs`) y AOT (`runtime.c`):
+  SIGINT/SIGTERM en Unix, `SetConsoleCtrlHandler` (Ctrl+C/Ctrl+Break/Ctrl+Close)
+  en Windows; marcan una bandera atómica.
+- `_socket_aceptar_timeout(servidor, ms)` nuevo en VM/AOT: el servidor usa
+  espera de 200 ms y el bucle revisa `_senal_apagado`; al recibir señal deja de
+  aceptar, cierra el listener y termina el request en curso (keep-alive corta
+  al siguiente ciclo).
+- `iniciar`/`iniciar_concurrente` instalan el apagado ordenado;
+  `std/señales.manejar_sigint`/`manejar_sigterm` ahora instalan el real;
+  `instalar_apagado`/`apagado_solicitado` disponibles.
+- `servidor_web` 116/116; test AOT `senal_apagado_ordenado_igual_que_la_vm`;
+  `probar-http.sh` OK. Verificado Ctrl+Break real: VM y AOT salen con código 0.
+
 ## [Sin publicar] - 2026-12-21 (56)
 
 ### `/version` en servidor web y primitiva `_version_forja` VM/AOT

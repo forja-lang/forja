@@ -801,6 +801,19 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     ("_socket_aceptar", "forja_socket_aceptar", &[T::Int], T::Int),
     (
+        "_socket_aceptar_timeout",
+        "forja_socket_aceptar_timeout",
+        &[T::Int, T::Int],
+        T::Int,
+    ),
+    (
+        "_senal_instalar_apagado",
+        "forja_senal_instalar_apagado",
+        &[],
+        T::Nulo,
+    ),
+    ("_senal_apagado", "forja_senal_apagado", &[], T::Int),
+    (
         "_tls_aceptar",
         "forja_tls_aceptar",
         &[T::Int, T::Texto, T::Texto],

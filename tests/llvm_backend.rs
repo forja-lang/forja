@@ -2347,6 +2347,16 @@ escribir(a_texto(_compartido_obtener(celda)))
     assert!(ir.contains("call i64 @forja_compartido_obtener"), "{ir}");
 }
 
+/// Señal de apagado ordenado: arranca en 0 y las primitivas están en VM/AOT.
+#[test]
+fn senal_apagado_ordenado_igual_que_la_vm() {
+    let fuente = r#"
+_senal_instalar_apagado()
+escribir(a_texto(_senal_apagado()))
+"#;
+    assert_igual_que_la_vm(fuente);
+}
+
 /// `_version_forja` coincide entre VM (env Cargo) y AOT (runtime C).
 #[test]
 fn version_forja_igual_que_la_vm() {

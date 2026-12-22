@@ -17,6 +17,7 @@ impl NativoRegistro {
         // ─── TCP Servidor ─────────────────────────────────────────────────
         self.registrar("_socket_tcp_escuchar", nativo_socket_tcp_escuchar);
         self.registrar("_socket_aceptar", nativo_socket_aceptar);
+        self.registrar("_socket_aceptar_timeout", nativo_socket_aceptar_timeout);
 
         // ─── UDP ─────────────────────────────────────────────────────────
         self.registrar("_socket_udp_escuchar", nativo_socket_udp_escuchar);
@@ -530,6 +531,58 @@ pub fn nativo_socket_aceptar(
         }
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(ValorFast::entero(-1i64)),
         Err(e) => Err(ErrFast::TipoInv(format!("error_interno: {}", e))),
+    }
+}
+
+/// Acepta con espera máxima `ms`; devuelve -1 si venció sin conexión.
+/// Permite que el bucle del servidor revise apagado/señales sin bloquearse.
+pub fn nativo_socket_aceptar_timeout(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_socket_aceptar_timeout requiere 2 argumentos: socket, ms".into(),
+        ));
+    }
+    let socket_idx = extraer_indice_socket(vm, args[0])?;
+    let ms = obtener_entero(args[1])?.max(0) as u64;
+    let listener_arc = match &vm.socket_obtener(socket_idx).tcp_listener {
+        Some(arc) => Arc::clone(arc),
+        None => {
+            return Err(ErrFast::TipoInv(
+                "error_interno: el socket no es un TcpListener".into(),
+            ))
+        }
+    };
+    let listener = listener_arc.lock().unwrap();
+    let _ = listener.set_nonblocking(true);
+    let limite = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    loop {
+        match listener.accept() {
+            Ok((stream, _peer_addr)) => {
+                let _ = listener.set_nonblocking(false);
+                // En Windows el stream aceptado hereda el modo no bloqueante
+                // del listener; sin esto el keep-alive leía WouldBlock y cerraba.
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
+                let nuevo_idx = vm.socket_reservar(SocketState::nuevo_tcp_stream(stream));
+                let val = crear_valor_socket(vm, nuevo_idx);
+                return Ok(val);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() >= limite {
+                    let _ = listener.set_nonblocking(false);
+                    return Ok(ValorFast::entero(-1i64));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => {
+                let _ = listener.set_nonblocking(false);
+                return Err(ErrFast::TipoInv(format!("error_interno: {}", e)));
+            }
+        }
     }
 }
 
