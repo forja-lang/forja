@@ -100,6 +100,8 @@ static ForjaObjCab *forja_gc_libres_grande = NULL;
 static int64_t forja_gc_pendiente = 0;
 static int forja_gc_activo = 0;
 static int forja_gc_bloqueado = 0;
+/* `memoria: sin_gc` en forja.yaml: nunca se llama al recolector. */
+static int forja_gc_apagado = 0;
 static int forja_gc_listo = 0;
 static uintptr_t forja_gc_fondo_pila = 0;
 static void **forja_gc_raices = NULL;
@@ -157,6 +159,8 @@ static uintptr_t arena_max = 0;
 static volatile uintptr_t forja_arena_min_visible = 0;
 static volatile uintptr_t forja_arena_max_visible = 0;
 static const ForjaBloque *arena_ultimo = NULL;
+/* Cache de textos de un caracter: raices permanentes del GC. */
+static char *forja_texto_cache[256];
 
 static ForjaBloque *registrar_bloque(char *inicio, int64_t bytes, int es_arena) {
     ForjaBloque *b = (ForjaBloque *)malloc(sizeof(ForjaBloque));
@@ -709,14 +713,13 @@ void *forja_texto_indice(const char *s, int64_t i) {
     /* Los textos ASCII de un carácter se cachean por byte: un recorrido
      * `texto[i]` en un bucle alocaba uno por vuelta (el matcher de 194 tardaba
      * 37 s). Nadie muta un texto, así que compartirlos es seguro. */
-    static char *cache[256];
     if (largo == 1) {
-        char *r = cache[c];
+        char *r = forja_texto_cache[c];
         if (!r) {
             r = forja_texto_alloc(2);
             r[0] = (char)c;
             r[1] = '\0';
-            cache[c] = r;
+            forja_texto_cache[c] = r;
         }
         return r;
     }
@@ -1698,6 +1701,10 @@ static void forja_gc_procesar(void) {
 
 /* Libera memoria externa a la arena que posee un arreglo/mapa muerto. */
 static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
+#ifdef FORJA_RT_MIN
+    (void)payload;
+    (void)tag;
+#else
     if (tag == FORJA_T_MAPA) {
         ForjaMapa *m = (ForjaMapa *)payload;
         if (m->cap == 16 && m->tabla && m->meta && forja_mapa_cache_usados < FORJA_MAPA_CACHE_N) {
@@ -1722,6 +1729,7 @@ static void forja_gc_liberar_recursos(void *payload, int64_t tag) {
         a->datos = NULL;
         a->tags = NULL;
     }
+#endif
 }
 
 static int forja_gc_cmp_bloque(const void *a, const void *b) {
@@ -1747,6 +1755,7 @@ static void forja_gc_recolectar(void) {
     if (forja_gc_fondo_pila) {
         forja_gc_escanear_pila(&marca, (const char *)forja_gc_fondo_pila);
     }
+    for (int i = 0; i < 256; i++) forja_gc_empujar((void *)forja_texto_cache[i]);
     /* globales del programa (punteros a variables de nivel superior) */
     for (size_t i = 0; i < forja_gc_raices_n; i++) {
         uintptr_t w = 0;
@@ -1890,8 +1899,11 @@ static void forja_gc_recolectar(void) {
     forja_gc_activo = 0;
 }
 
+/* Lo llama el `main` generado cuando `memoria: sin_gc`. */
+void forja_memoria_sin_gc(void) { forja_gc_apagado = 1; }
+
 static void forja_gc_paso(void) {
-    if (!forja_gc_listo || forja_gc_activo || forja_gc_bloqueado) return;
+    if (forja_gc_apagado || !forja_gc_listo || forja_gc_activo || forja_gc_bloqueado) return;
     forja_gc_pendiente = 0;
     forja_gc_recolectar();
 }
