@@ -13,6 +13,7 @@ mod unix {
         fn tcgetattr(fd: RawFd, termios: *mut Termios) -> i32;
         fn tcsetattr(fd: RawFd, action: i32, termios: *const Termios) -> i32;
         fn ioctl(fd: RawFd, request: u64, ...) -> i32;
+        #[link_name = "read"]
         fn leer(fd: RawFd, buf: *mut std::ffi::c_void, cantidad: usize) -> isize;
     }
 

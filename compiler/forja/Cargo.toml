@@ -55,7 +55,7 @@ libc = "0.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 forja-vm = { path = "../../compiler/forja-vm", features = ["sqlite", "h2-tls", "net", "process"] }
 # Configuración `forja.yaml` (no aplica en wasm, que no tiene archivos).
-rusqlite = { version = "0.31", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Menú de configuración del REPL con flechas y Enter.
 crossterm = "0.27"
 rustyline = "14"
@@ -213,6 +213,10 @@ path = "../../tests/llvm_runtime.rs"
 [[test]]
 name = "modo_estricto"
 path = "../../tests/modo_estricto.rs"
+
+[[test]]
+name = "diferencial_aleatorio"
+path = "../../tests/diferencial_aleatorio.rs"
 
 [[test]]
 name = "module_tests"

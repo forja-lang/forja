@@ -107,7 +107,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: benches/baseline-ci.json
-          key: perf-baseline-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: perf-baseline-v2-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
   producto:
     name: Perfil de producto (AOT/JSON/UI/HTTP)

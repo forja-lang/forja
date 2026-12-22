@@ -1679,7 +1679,6 @@ pub fn programa_para_backend_nativo(
 /// cadenas y los comentarios quedan intactos: ahí viven los emojis y los
 /// acentos de los mensajes). Dos nombres que sólo difieran en el acento
 /// colisionan; es preferible a no compilar.
-#[cfg(not(target_arch = "wasm32"))]
 fn sanear_identificadores(codigo: &str) -> String {
     let mut salida = String::with_capacity(codigo.len());
     let mut chars = codigo.chars().peekable();

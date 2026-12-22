@@ -76,8 +76,14 @@ pub fn nativo_senal_instalar_apagado(
     if !APAGADO_INSTALADO.swap(true, Ordering::SeqCst) {
         #[cfg(unix)]
         unsafe {
-            libc::signal(libc::SIGINT, manejador_apagado as libc::sighandler_t);
-            libc::signal(libc::SIGTERM, manejador_apagado as libc::sighandler_t);
+            libc::signal(
+                libc::SIGINT,
+                manejador_apagado as *const () as libc::sighandler_t,
+            );
+            libc::signal(
+                libc::SIGTERM,
+                manejador_apagado as *const () as libc::sighandler_t,
+            );
         }
         #[cfg(windows)]
         unsafe {
