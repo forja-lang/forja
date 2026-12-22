@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (59)
+
+### `std/datos`: mapeo fila→clase documentado y probado
+
+- `library/std/datos.fa` documenta que las filas son mapas y el patrón de
+  mapeo con constructor (`nuevo Tarea(fila)` + `colecciones.mapear`).
+- Test nuevo en `library/std/tests/datos.fa` crea clase `Tarea` desde una fila
+  (`id` y `titulo`); **19/19 pruebas** verdes.
+- Cierra el ítem 3.3/4 del plan sin introducir un ORM (decisión: mapas).
+
 ## [Sin publicar] - 2026-12-21 (58)
 
 ### `std/trabajos`: backoff configurable y BRPOP bloqueante
