@@ -5,6 +5,16 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (53)
+
+### Clippy en submódulos wasm/rt
+
+- `library/wasm`: alias `EntradaCache`/`MapaCache` elimina `clippy::type_complexity`;
+  `library/rt` y `library/wasm` sin `homepage` redundante en Cargo.toml.
+- `cargo check -p forja-wasm --all-targets`: OK; `cargo fmt --check`: OK.
+- Queda sólo el aviso de dependencia `urlencoding` sin usar en wasm (su lock
+  propio está versionado; no se tocó para no desincronizarlo).
+
 ## [Sin publicar] - 2026-12-21 (52)
 
 ### Clippy del workspace sin warnings propios (tests incluidos)
