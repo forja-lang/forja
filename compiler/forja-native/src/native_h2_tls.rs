@@ -353,8 +353,7 @@ mod tests {
     use super::*;
 
     /// Conexión TLS sin handshake: alcanza para probar el libro de slots.
-    fn conexion_de_prueba() -> ConexionTls {
-        let escucha = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fn conexion_de_prueba(escucha: &std::net::TcpListener) -> ConexionTls {
         let tcp = std::net::TcpStream::connect(escucha.local_addr().unwrap()).unwrap();
         let mut raiz = rustls::RootCertStore::empty();
         raiz.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -384,11 +383,14 @@ mod tests {
     #[test]
     fn handle_viejo_no_cierra_la_conexion_que_reuso_el_indice() {
         let mut monticulo = monticulo_vacio();
+        // El listener debe seguir vivo: si se cierra, Linux invalida el peer
+        // del TcpStream y `activo` lo considera caído.
+        let escucha = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
 
-        let handle_a = monticulo.asignar(conexion_de_prueba());
+        let handle_a = monticulo.asignar(conexion_de_prueba(&escucha));
         monticulo.cerrar(handle_a);
         // El índice de `a` se reusa: ABA clásico.
-        let handle_b = monticulo.asignar(conexion_de_prueba());
+        let handle_b = monticulo.asignar(conexion_de_prueba(&escucha));
 
         let (idx_a, gen_a) = descomponer_handle(handle_a).unwrap();
         let (idx_b, gen_b) = descomponer_handle(handle_b).unwrap();
