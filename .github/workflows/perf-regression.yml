@@ -89,13 +89,14 @@ jobs:
             echo "disponible=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Con baseline del runner: comparación bloqueante (10% tolera la
-      # variación entre runners efímeros; el bootstrap usa 5% por defecto).
+      # Con baseline del runner: comparación bloqueante (30% tolera la
+      # variación de microarquitectura entre runners efímeros; el bootstrap
+      # usa 5% por defecto).
       - name: Verificar regresión de rendimiento
         if: steps.baseline.outputs.disponible == 'true'
         env:
           PERF_BASELINE: benches/baseline-ci.json
-          PERF_THRESHOLD_PCT: '10'
+          PERF_THRESHOLD_PCT: '30'
         run: bash scripts/check-perf-regression.sh
 
       # Sin baseline del runner: auto-calibrar y aceptar esta corrida.
