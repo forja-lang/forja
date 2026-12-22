@@ -2347,6 +2347,12 @@ escribir(a_texto(_compartido_obtener(celda)))
     assert!(ir.contains("call i64 @forja_compartido_obtener"), "{ir}");
 }
 
+/// `_version_forja` coincide entre VM (env Cargo) y AOT (runtime C).
+#[test]
+fn version_forja_igual_que_la_vm() {
+    assert_igual_que_la_vm("escribir(_version_forja())\n");
+}
+
 /// `_archivo_leer_binario` + `_hex_a_b64` en AOT (bytes no UTF-8 incluidos).
 #[test]
 fn archivo_leer_binario_y_hex_a_b64_igual_que_la_vm() {

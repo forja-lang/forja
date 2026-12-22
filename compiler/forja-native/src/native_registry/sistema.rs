@@ -33,6 +33,7 @@ impl NativoRegistro {
         self.registrar("_sistema_hostname", nativo_sistema_hostname);
         self.registrar("_sistema_usuario", nativo_sistema_usuario);
         self.registrar("_sistema_cpus", nativo_sistema_cpus);
+        self.registrar("_version_forja", nativo_version_forja);
         self.registrar(
             "_sistema_directorio_temporal",
             nativo_sistema_directorio_temporal,
@@ -329,5 +330,14 @@ pub fn nativo_numero_a_texto_base(
     };
 
     let indice = vm.reservar_texto(Arc::from(resultado.as_str()));
+    Ok(ValorFast::texto(indice))
+}
+
+/// Versión del compilador/runtime (`_version_forja()`), la de Cargo.
+pub fn nativo_version_forja(
+    vm: &mut dyn Anfitrion,
+    _args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    let indice = vm.reservar_texto(Arc::from(env!("CARGO_PKG_VERSION")));
     Ok(ValorFast::texto(indice))
 }

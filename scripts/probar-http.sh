@@ -406,6 +406,11 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
         echo "❌ /metricas no cuenta los 200 ($metricas)"
         exit 1
     fi
+    version="$(curl -s "http://127.0.0.1:$PUERTO/version")"
+    if ! echo "$version" | grep -q '"version":"' || ! echo "$version" | grep -q 'Forja-Web/1.0'; then
+        echo "❌ /version no devolvió versión/servidor ($version)"
+        exit 1
+    fi
     if ! grep -q ' ms, #' "$TMP/servidor.log"; then
         echo "❌ el log por request no incluye latencia en ms"
         tail -n 5 "$TMP/servidor.log" | sed 's/^/   /'
@@ -413,6 +418,7 @@ if comando_curl="$(command -v curl)" && [ -n "$comando_curl" ]; then
     fi
     echo "   salud: $salud"
     echo "   métricas: $metricas"
+    echo "   versión: $version"
 
     # ─── Cabeceras de seguridad ─────────────────────────────────
     seguridad="$(curl -s -D - -o /dev/null "http://127.0.0.1:$PUERTO/texto" | tr -d '\r')"

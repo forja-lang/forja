@@ -509,6 +509,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_sistema_hostname", "ptr ()"),
     ("forja_sistema_usuario", "ptr ()"),
     ("forja_sistema_cpus", "i64 ()"),
+    ("forja_version_forja", "ptr ()"),
     ("forja_sistema_salir", "void (i64)"),
     // Primitivas de la stdlib agregadas después (`std/ruta`, `std/log`,
     // `std/env`, `std/url`, `std/fecha`, `std/archivo`, `std/aleatorio`,

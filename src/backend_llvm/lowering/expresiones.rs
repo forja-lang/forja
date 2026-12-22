@@ -117,6 +117,7 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Texto,
     ),
     ("_sistema_argumentos", "forja_argumentos", &[], T::Arreglo),
+    ("_version_forja", "forja_version_forja", &[], T::Texto),
     ("_archivo_leer", "forja_archivo_leer", &[T::Texto], T::Int),
     (
         "_archivo_leer_binario",

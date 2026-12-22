@@ -5,6 +5,21 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (56)
+
+### `/version` en servidor web y primitiva `_version_forja` VM/AOT
+
+- Nativo `_version_forja()` en VM (`CARGO_PKG_VERSION`) y AOT
+  (`forja_version_forja` en `runtime.c`, fallback `0.12.0`), mapeado en
+  lowering.
+- `servidor_web.habilitar_salud` registra `/version` →
+  `{"version":"0.12.0","servidor":"Forja-Web/1.0"}`.
+- Tests: `servidor_web` 116/116; `version_forja_igual_que_la_vm` AOT=VM;
+  `probar-http.sh` verifica `/version` (imprime
+  `versión: {"version":"0.12.0","servidor":"Forja-Web/1.0"}`).
+- Sigue pendiente de ese paso: graceful shutdown real (señales + corte de
+  `_socket_aceptar`).
+
 ## [Sin publicar] - 2026-12-21 (55)
 
 ### TLS cliente: error explícito (fin del módulo a medias)

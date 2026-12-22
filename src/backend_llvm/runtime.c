@@ -4763,6 +4763,11 @@ char *forja_sistema_usuario(void) {
     return forja_dup(u ? u : "");
 }
 
+#ifndef FORJA_VERSION
+#define FORJA_VERSION "0.12.0"
+#endif
+char *forja_version_forja(void) { return forja_dup(FORJA_VERSION); }
+
 int64_t forja_sistema_cpus(void) {
 #ifdef _WIN32
     SYSTEM_INFO si;
