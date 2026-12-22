@@ -72,7 +72,7 @@ EXENTAS_GLOBALES = set(
     Output Target close munmap msync main tests selftest Ok Err Some None AtomicU8 AtomicBool Value forja_errors
     WriteProcessMemory ReadProcessMemory VirtualAlloc VirtualFree CreateProcessW
     GetProcAddress CreateToolhelp32Snapshot GetLastError GetStdHandle GetConsoleMode
-    GetConsoleWindow GetConsoleScreenBufferInfo GetAsyncKeyState SetConsoleMode
+    GetConsoleWindow GetConsoleScreenBufferInfo GetExitCodeProcess GetAsyncKeyState SetConsoleMode
     SetConsoleCtrlHandler ShowWindow OpenProcess Process32FirstW Process32NextW
     Module32FirstW Module32NextW ReadConsoleW CreateFileMappingW MapViewOfFile
     UnmapViewOfFile FlushViewOfFile CloseHandle LoadLibraryW FreeLibrary CreateFileW

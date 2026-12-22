@@ -117,13 +117,13 @@ pub(crate) fn cmd_bench(args: &[String]) {
     // fallaba con "función no definida").
     let directorio_raiz = {
         let p = std::path::Path::new(ruta);
-        let dir = if p.is_file() {
+        let directorio = if p.is_file() {
             p.parent().unwrap_or(std::path::Path::new("."))
         } else {
             p
         };
-        let mut raiz = dir.to_path_buf();
-        for ancestro in dir.ancestors() {
+        let mut raiz = directorio.to_path_buf();
+        for ancestro in directorio.ancestors() {
             if ancestro.join("library").exists() || ancestro.join("stdlib").exists() {
                 raiz = ancestro.to_path_buf();
                 break;

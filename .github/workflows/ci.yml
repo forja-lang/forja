@@ -118,6 +118,8 @@ jobs:
       # `cargo fmt --check` ya es BLOQUEANTE (el árbol Rust está formateado).
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
+      - name: Nombres en español (CONVENCIONES.md)
+        run: python scripts/nombres.py --max 0
       # NOTA: clippy sigue reportándose pero NO bloquea todavía
       # (`continue-on-error: true`) por deuda de lints preexistente.
       - name: cargo clippy

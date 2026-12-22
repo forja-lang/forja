@@ -268,7 +268,7 @@ pub(crate) fn cmd_quitar() {
 }
 
 /// Carga `forja.lock` (JSON `{version:1, paquetes:{nombre:{version,sha256}}}`).
-fn cargar_lock() -> std::collections::BTreeMap<String, (String, String)> {
+fn cargar_bloqueo() -> std::collections::BTreeMap<String, (String, String)> {
     let mut res = std::collections::BTreeMap::new();
     let Ok(txt) = std::fs::read_to_string("forja.lock") else {
         return res;
@@ -296,7 +296,7 @@ fn cargar_lock() -> std::collections::BTreeMap<String, (String, String)> {
     res
 }
 
-fn guardar_lock(
+fn guardar_bloqueo(
     entradas: &std::collections::BTreeMap<String, (String, String)>,
 ) -> Result<(), String> {
     let mut out = String::from("{\n  \"version\": 1,\n  \"paquetes\": {");
@@ -320,7 +320,7 @@ fn guardar_lock(
     std::fs::write("forja.lock", out).map_err(|e| format!("Error escribiendo forja.lock: {e}"))
 }
 
-fn req_acepta_lock(req: &str, locked: &str) -> bool {
+fn peticion_acepta_bloqueo(req: &str, locked: &str) -> bool {
     req.is_empty() || req == "latest" || req == "*" || req == locked
 }
 
@@ -354,7 +354,7 @@ pub(crate) fn cmd_install() {
         std::env::var("FORJA_ACTUALIZAR").as_deref(),
         Ok("1") | Ok("true") | Ok("si") | Ok("sí")
     );
-    let anteriores = cargar_lock();
+    let anteriores = cargar_bloqueo();
     let mut nuevas: std::collections::BTreeMap<String, (String, String)> =
         std::collections::BTreeMap::new();
 
@@ -382,7 +382,7 @@ pub(crate) fn cmd_install() {
         let mut objetivo = req.clone();
         let previo = anteriores.get(nombre).cloned();
         if let Some((lv, _)) = &previo {
-            if req_acepta_lock(req, lv) && !actualizar {
+            if peticion_acepta_bloqueo(req, lv) && !actualizar {
                 objetivo = lv.clone();
             } else if bloqueado {
                 eprintln!(
@@ -423,7 +423,7 @@ pub(crate) fn cmd_install() {
         eprintln!("❌ Instalación incompleta; no se actualizó forja.lock");
         process::exit(1);
     }
-    if let Err(e) = guardar_lock(&nuevas) {
+    if let Err(e) = guardar_bloqueo(&nuevas) {
         eprintln!("❌ {}", e);
         process::exit(1);
     }

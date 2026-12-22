@@ -56,9 +56,9 @@ pub fn verificar_sandbox_red(
 /// Para resolver DNS, ping y DoH: no abren un puerto de la lista en la
 /// conexión, así que aplicar la restricción de puertos ahí bloqueaba hosts
 /// permitidos.
-pub fn verificar_sandbox_host(vm: &mut dyn Anfitrion, anfitrion: &str) -> Result<(), ErrFast> {
+pub fn verificar_sandbox_anfitrion(vm: &mut dyn Anfitrion, anfitrion: &str) -> Result<(), ErrFast> {
     vm.sandbox()
-        .verificar_host(anfitrion)
+        .verificar_anfitrion(anfitrion)
         .map_err(|mensaje| ErrFast::TipoInv(format!("sandbox_red: {}", mensaje)))
 }
 

@@ -119,4 +119,4 @@ escribir(h.unir())
 }
 
 #[allow(dead_code)]
-fn _path_marker(_: &Path) {}
+fn _marca_ruta(_: &Path) {}

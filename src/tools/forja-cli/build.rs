@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let directorio_salida = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     for ruta in [
         "src/backend_llvm/runtime.c",
         "src/backend_llvm/h2.c",
@@ -20,8 +20,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=FORJA_PRECOMPILAR_RUNTIME");
     println!("cargo:rerun-if-env-changed=FORJA_CC");
 
-    let core_out = out_dir.join("runtime_core.o");
-    let full_out = out_dir.join("runtime_full.o");
+    let core_out = directorio_salida.join("runtime_core.o");
+    let full_out = directorio_salida.join("runtime_full.o");
     let perfil = std::env::var("PROFILE").unwrap_or_default();
     let forzar = std::env::var("FORJA_PRECOMPILAR_RUNTIME").ok().as_deref() == Some("1");
     let quiero = forzar || perfil == "release" || perfil == "dist";
@@ -70,7 +70,7 @@ fn main() {
     );
 
     let compilar = |src: &str, nombre: &str, ext: &str, salida: &Path| -> bool {
-        let fuente = out_dir.join(format!("{nombre}{ext}"));
+        let fuente = directorio_salida.join(format!("{nombre}{ext}"));
         if std::fs::write(&fuente, src).is_err() {
             return false;
         }

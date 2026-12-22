@@ -121,7 +121,7 @@ impl PaqueteResolver {
                 }
             }
             // La versión fijada en forja.lock (si existe) va primero.
-            if let Some(bloqueada) = version_en_lock(&self.directorio_proyecto, nombre) {
+            if let Some(bloqueada) = version_bloqueada(&self.directorio_proyecto, nombre) {
                 if let Some(pos) = versiones.iter().position(|v| v == &bloqueada) {
                     let v = versiones.remove(pos);
                     versiones.insert(0, v);
@@ -139,16 +139,16 @@ impl PaqueteResolver {
                 }
             });
             for ver in versiones {
-                let dir = pkg.join(&ver);
-                let entry = dir.join(format!("{}.fa", ruta_paquete.display()));
-                if entry.is_file() {
-                    return Some(entry);
+                let directorio = pkg.join(&ver);
+                let entrada = directorio.join(format!("{}.fa", ruta_paquete.display()));
+                if entrada.is_file() {
+                    return Some(entrada);
                 }
-                let directa = dir.join(ruta_paquete).with_extension("fa");
+                let directa = directorio.join(ruta_paquete).with_extension("fa");
                 if directa.is_file() {
                     return Some(directa);
                 }
-                if let Ok(rd) = fs::read_dir(&dir) {
+                if let Ok(rd) = fs::read_dir(&directorio) {
                     let mut fa: Vec<PathBuf> = rd
                         .flatten()
                         .map(|e| e.path())
@@ -201,9 +201,9 @@ impl PaqueteResolver {
         let mut directorio_base = self.directorio_proyecto.clone();
         let mut builtin_src = None;
         loop {
-            let candidate = ["library", "stdlib"].iter().find_map(|dir| {
+            let candidate = ["library", "stdlib"].iter().find_map(|directorio| {
                 let p = directorio_base
-                    .join(dir)
+                    .join(directorio)
                     .join(nombre)
                     .join(format!("{}.fa", nombre));
                 p.is_file().then_some(p)
@@ -226,9 +226,9 @@ impl PaqueteResolver {
                 if let Some(exe_dir) = exe_path.parent() {
                     let mut directorio_base = exe_dir.to_path_buf();
                     loop {
-                        let candidate = ["library", "stdlib"].iter().find_map(|dir| {
+                        let candidate = ["library", "stdlib"].iter().find_map(|directorio| {
                             let p = directorio_base
-                                .join(dir)
+                                .join(directorio)
                                 .join(nombre)
                                 .join(format!("{}.fa", nombre));
                             p.is_file().then_some(p)
@@ -327,7 +327,7 @@ fn sha_de_registro(nombre: &str, version: &str) -> String {
         .unwrap_or_default()
 }
 
-fn version_en_lock(proyecto: &Path, nombre: &str) -> Option<String> {
+fn version_bloqueada(proyecto: &Path, nombre: &str) -> Option<String> {
     let txt = fs::read_to_string(proyecto.join("forja.lock")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     let nombre = nombre.split('/').next()?;
@@ -339,8 +339,8 @@ fn version_en_lock(proyecto: &Path, nombre: &str) -> Option<String> {
 }
 
 fn buscar_en_stdlib(base: &Path, ruta_paquete: &Path) -> Option<PathBuf> {
-    for dir in ["library", "stdlib"] {
-        let stdlib = base.join(dir).join(ruta_paquete);
+    for directorio in ["library", "stdlib"] {
+        let stdlib = base.join(directorio).join(ruta_paquete);
         if stdlib.with_extension("fa").is_file() {
             return Some(stdlib.with_extension("fa"));
         }

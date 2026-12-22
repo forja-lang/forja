@@ -1880,12 +1880,12 @@ fn evaluar_expresion(
                     let Some(id) = id_canal_rec(&canal_val) else {
                         return Err("seleccionar: la expresión no es un canal receptor".to_string());
                     };
-                    let msg = registro_canales()
+                    let mensaje = registro_canales()
                         .lock()
                         .map_err(|_| "registro de canales bloqueado".to_string())?
                         .get_mut(&id)
                         .and_then(|c| c.pop_front());
-                    if let Some(v) = msg {
+                    if let Some(v) = mensaje {
                         if nombre != "_" {
                             ambito.asignar(nombre.clone(), v.clone());
                             almacen.fijar(nombre, v.to_json_valor());

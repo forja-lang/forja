@@ -247,8 +247,8 @@ pub fn instalar_desde_remoto(nombre: &str, req: &str, destino: &Path) -> Result<
 ///
 /// `FORJA_KEYS_DIR` permite aislarlo en tests sin tocar la carpeta del usuario.
 fn directorio_claves_confiables() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("FORJA_KEYS_DIR") {
-        return std::path::PathBuf::from(dir);
+    if let Ok(directorio) = std::env::var("FORJA_KEYS_DIR") {
+        return std::path::PathBuf::from(directorio);
     }
     crate::registro::directorio_registro()
         .parent()
@@ -387,7 +387,7 @@ mod tests {
     static CANDADO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn con_directorio() -> (std::sync::MutexGuard<'static, ()>, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
+        let directorio = std::env::temp_dir().join(format!(
             "forja-keys-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -396,13 +396,13 @@ mod tests {
                 .as_nanos()
         ));
         let guarda = CANDADO.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("FORJA_KEYS_DIR", &dir);
-        (guarda, dir)
+        std::env::set_var("FORJA_KEYS_DIR", &directorio);
+        (guarda, directorio)
     }
 
     #[test]
     fn tofu_acepta_la_misma_clave_y_rechaza_otra() {
-        let (_guarda, dir) = con_directorio();
+        let (_guarda, directorio) = con_directorio();
         let clave_a = "aa".repeat(32);
         let clave_b = "bb".repeat(32);
 
@@ -413,16 +413,16 @@ mod tests {
         // Otra clave: falla y no pisa la guardada.
         let err = fijar_clave_confiable("demo", &clave_b).expect_err("clave cambiada");
         assert!(err.contains("cambió"), "mensaje: {err}");
-        let guardada = std::fs::read_to_string(dir.join("demo.pub")).unwrap();
+        let guardada = std::fs::read_to_string(directorio.join("demo.pub")).unwrap();
         assert_eq!(guardada.trim(), clave_a);
 
         std::env::remove_var("FORJA_KEYS_DIR");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&directorio);
     }
 
     #[test]
     fn tofu_no_permite_nombres_con_ruta() {
-        let (_guarda, dir) = con_directorio();
+        let (_guarda, directorio) = con_directorio();
         for malo in ["../fuera", "a/b", "..", ""] {
             assert!(
                 fijar_clave_confiable(malo, "aa").is_err(),
@@ -431,6 +431,6 @@ mod tests {
             );
         }
         std::env::remove_var("FORJA_KEYS_DIR");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&directorio);
     }
 }

@@ -58,7 +58,7 @@ impl SandboxRed {
     /// # Errores
     /// - Si el sandbox está en modo air-gapped (`hosts_permitidos = None`).
     /// - Si el host no está en la lista de hosts permitidos.
-    pub fn verificar_host(&self, anfitrion: &str) -> Result<(), String> {
+    pub fn verificar_anfitrion(&self, anfitrion: &str) -> Result<(), String> {
         if let Some(hosts) = &self.hosts_permitidos {
             // Si la lista contiene "*", todos los hosts están permitidos
             if hosts.iter().any(|h| h == "*") {
@@ -84,7 +84,7 @@ impl SandboxRed {
     /// - Si el host no está en la lista de hosts permitidos.
     /// - Si el puerto no está en la lista de puertos permitidos.
     pub fn verificar_conexion(&self, anfitrion: &str, puerto: u16) -> Result<(), String> {
-        self.verificar_host(anfitrion)?;
+        self.verificar_anfitrion(anfitrion)?;
 
         // Verificar puertos
         if let Some(puertos) = &self.puertos_permitidos {
@@ -210,15 +210,15 @@ mod tests {
     }
 
     #[test]
-    fn verificar_host_ignora_los_puertos_permitidos() {
+    fn verificar_anfitrion_ignora_los_puertos_permitidos() {
         // Resolver DNS / ping no abren un puerto de la lista: mirar puertos ahí
         // rompía el caso legítimo (host permitido, puertos restringidos).
         let s = SandboxRed {
             hosts_permitidos: Some(vec!["example.com".into()]),
             puertos_permitidos: Some(vec![80, 443]),
         };
-        assert!(s.verificar_host("example.com").is_ok());
-        assert!(s.verificar_host("otro.invalid").is_err());
+        assert!(s.verificar_anfitrion("example.com").is_ok());
+        assert!(s.verificar_anfitrion("otro.invalid").is_err());
         assert!(s.verificar_conexion("example.com", 53).is_err());
     }
 }

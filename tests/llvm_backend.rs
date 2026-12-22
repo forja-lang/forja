@@ -27,8 +27,8 @@ const LINK_RUNTIME: &[&str] = if cfg!(windows) {
 };
 
 /// En macOS el runtime incluye la ventana Cocoa en Objective-C (`.m`).
-fn ruta_runtime(dir: &std::path::Path) -> PathBuf {
-    dir.join(if cfg!(target_os = "macos") {
+fn ruta_runtime(directorio: &std::path::Path) -> PathBuf {
+    directorio.join(if cfg!(target_os = "macos") {
         "forja_rt.m"
     } else {
         "forja_rt.c"
@@ -1309,7 +1309,7 @@ main()
 }
 
 #[test]
-fn debug_tags_no_aborta_en_un_programa_normal() {
+fn etiquetas_depuracion_no_aborta_en_un_programa_normal() {
     // `FORJA_DEBUG_TAGS=1` (handoff5 §1.5) aborta si al registro de objetos
     // entra algo que no sea texto o arreglo. Un programa con textos, arreglos y
     // escalares mezclados tiene que correr igual: los escalares no se registran.
@@ -2413,11 +2413,15 @@ escribir(a_texto(contiene(raw, "X-Test: ok")))
 /// Content-Length + Range coinciden con la VM.
 #[test]
 fn respuesta_estatica_binaria_igual_que_la_vm() {
-    let dir = std::env::temp_dir().join(format!("forja_static_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("logo.png"), [0x89, b'P', b'N', b'G', 0, 255, 65]).unwrap();
-    let ruta = dir.to_string_lossy().replace('\\', "/");
+    let directorio = std::env::temp_dir().join(format!("forja_static_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directorio);
+    std::fs::create_dir_all(&directorio).unwrap();
+    std::fs::write(
+        directorio.join("logo.png"),
+        [0x89, b'P', b'N', b'G', 0, 255, 65],
+    )
+    .unwrap();
+    let ruta = directorio.to_string_lossy().replace('\\', "/");
     let fuente = format!(
         r#"importar "std/servidor_web"
 variable s = nuevo ServidorWeb(0)
@@ -2431,7 +2435,7 @@ escribir(a_texto(r2.codigo) + "|" + r2.cuerpo_b64 + "|" + r2.cabeceras["Content-
     );
     let nativo = salida_nativa_desde(&fuente, "static_bin");
     let vm = salida_vm_desde(&fuente);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&directorio);
     if let Some(nativo) = nativo {
         assert_eq!(nativo, vm, "nativo vs VM");
     }

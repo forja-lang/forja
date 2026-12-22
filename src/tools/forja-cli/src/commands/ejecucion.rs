@@ -38,13 +38,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
     };
     // Elegir compilador sin lanzar `clang --version` en cada compilación
     // (~60 ms de proceso): buscar en PATH, con override FORJA_CC.
-    fn en_path(nombre: &str) -> bool {
+    fn ruta_en(nombre: &str) -> bool {
         let Some(paths) = std::env::var_os("PATH") else {
             return false;
         };
-        std::env::split_paths(&paths).any(|dir| {
-            let p = dir.join(nombre);
-            p.is_file() || dir.join(format!("{nombre}.exe")).is_file()
+        std::env::split_paths(&paths).any(|directorio| {
+            let p = directorio.join(nombre);
+            p.is_file() || directorio.join(format!("{nombre}.exe")).is_file()
         })
     }
     let override_cc = std::env::var("FORJA_CC")
@@ -54,11 +54,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
     let compilador: &str = if let Some(c) = override_cc.as_deref() {
         compilador_own = c.to_string();
         &compilador_own
-    } else if en_path("clang") {
+    } else if ruta_en("clang") {
         "clang"
-    } else if en_path("cc") {
+    } else if ruta_en("cc") {
         "cc"
-    } else if en_path("gcc") {
+    } else if ruta_en("gcc") {
         "gcc"
     } else {
         return Err("no se encontró clang, cc ni gcc en PATH".into());
@@ -184,10 +184,10 @@ pub(crate) fn compilar_llvm_a_objetivo(
     std::env::consts::OS.hash(&mut h);
     std::env::consts::ARCH.hash(&mut h);
     usa_min.hash(&mut h);
-    let rt_cache_dir = std::env::var_os("FORJA_RUNTIME_CACHE")
+    let directorio_cache_runtime = std::env::var_os("FORJA_RUNTIME_CACHE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("forja-runtime-cache"));
-    std::fs::create_dir_all(&rt_cache_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&directorio_cache_runtime).map_err(|e| e.to_string())?;
     let hash_rt = format!("{:016x}", h.finish());
     // Caché del ejecutable completo para `forja aot`: mismo IR+target+flags+
     // runtime+librerías externas → copiar el binario sin invocar clang.
@@ -213,10 +213,10 @@ pub(crate) fn compilar_llvm_a_objetivo(
                 }
             }
         }
-        let exe_cache_dir = std::env::var_os("FORJA_EXE_CACHE")
+        let directorio_cache_ejecutable = std::env::var_os("FORJA_EXE_CACHE")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("forja-exe-cache"));
-        let exe_cache = exe_cache_dir.join(format!(
+        let exe_cache = directorio_cache_ejecutable.join(format!(
             "aot-{:016x}{}",
             eh.finish(),
             if es_windows { ".exe" } else { ".bin" }
@@ -244,8 +244,8 @@ pub(crate) fn compilar_llvm_a_objetivo(
     } else {
         &[]
     };
-    let embed_obj = rt_cache_dir.join(format!("runtime-embed-{hash_rt}.o"));
-    let src_obj = rt_cache_dir.join(format!("runtime-src-{hash_rt}.o"));
+    let embed_obj = directorio_cache_runtime.join(format!("runtime-embed-{hash_rt}.o"));
+    let src_obj = directorio_cache_runtime.join(format!("runtime-src-{hash_rt}.o"));
     let uso_embed = !embebido.is_empty();
     let rt_obj = if uso_embed {
         embed_obj.clone()
@@ -259,7 +259,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         }
         let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
         std::fs::write(&rt, runtime_src).map_err(|e| e.to_string())?;
-        let tmp_obj = directorio.join(format!("runtime-{}.o", std::process::id()));
+        let objeto_temporal = directorio.join(format!("runtime-{}.o", std::process::id()));
         let mut compilar_rt = std::process::Command::new(compilador);
         if let Some(t) = objetivo {
             compilar_rt.arg(format!("--target={t}"));
@@ -268,7 +268,11 @@ pub(crate) fn compilar_llvm_a_objetivo(
         if usa_min {
             compilar_rt.arg("-DFORJA_RT_MIN");
         }
-        compilar_rt.arg("-c").arg(&rt).arg("-o").arg(&tmp_obj);
+        compilar_rt
+            .arg("-c")
+            .arg(&rt)
+            .arg("-o")
+            .arg(&objeto_temporal);
         let out_rt = compilar_rt
             .output()
             .map_err(|e| format!("{compilador} no disponible: {e}"))?;
@@ -276,25 +280,25 @@ pub(crate) fn compilar_llvm_a_objetivo(
             return Err(String::from_utf8_lossy(&out_rt.stderr).into_owned());
         }
         // Otro proceso pudo escribir la misma caché en paralelo.
-        let _ = std::fs::rename(&tmp_obj, &src_obj);
+        let _ = std::fs::rename(&objeto_temporal, &src_obj);
         if !src_obj.exists() {
-            if let Ok(bytes) = std::fs::read(&tmp_obj) {
+            if let Ok(bytes) = std::fs::read(&objeto_temporal) {
                 let _ = std::fs::write(&src_obj, bytes);
             }
         }
-        let _ = std::fs::remove_file(&tmp_obj);
+        let _ = std::fs::remove_file(&objeto_temporal);
         Ok(())
     };
 
     if uso_embed {
         if !rt_obj.exists() {
-            let tmp = directorio.join(format!("embed-{}.o", std::process::id()));
-            std::fs::write(&tmp, embebido).map_err(|e| e.to_string())?;
-            let _ = std::fs::rename(&tmp, &rt_obj);
+            let temporal = directorio.join(format!("embed-{}.o", std::process::id()));
+            std::fs::write(&temporal, embebido).map_err(|e| e.to_string())?;
+            let _ = std::fs::rename(&temporal, &rt_obj);
             if !rt_obj.exists() {
                 std::fs::write(&rt_obj, embebido).map_err(|e| e.to_string())?;
             }
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&temporal);
         }
     } else {
         compilar_runtime_fuente()?;
@@ -308,8 +312,8 @@ pub(crate) fn compilar_llvm_a_objetivo(
     // Strip de símbolos: binarios AOT ~5× más chicos (98→20 KiB consola) sin
     // afectar el runtime (no usa backtraces C). En macOS no se pasa -s al ld.
     // `FORJA_AOT_DEBUG=1` conserva símbolos y añade -g para depurar con gdb/lldb.
-    let aot_debug = std::env::var_os("FORJA_AOT_DEBUG").is_some();
-    if aot_debug {
+    let depuracion_aot = std::env::var_os("FORJA_AOT_DEBUG").is_some();
+    if depuracion_aot {
         orden.arg("-g");
     } else if es_windows || es_linux {
         orden.arg("-s");
@@ -339,13 +343,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
     for ruta in &bibliotecas_externas {
         let p = std::path::Path::new(ruta);
         if es_windows {
-            let import_lib = std::path::PathBuf::from(format!("{ruta}.lib"));
-            let import_a = std::path::PathBuf::from(format!("{ruta}.a"));
+            let biblioteca_importada = std::path::PathBuf::from(format!("{ruta}.lib"));
+            let biblioteca_a = std::path::PathBuf::from(format!("{ruta}.a"));
             if p.exists() {
-                if import_lib.exists() {
-                    orden.arg(import_lib);
-                } else if import_a.exists() {
-                    orden.arg(import_a);
+                if biblioteca_importada.exists() {
+                    orden.arg(biblioteca_importada);
+                } else if biblioteca_a.exists() {
+                    orden.arg(biblioteca_a);
                 } else {
                     orden.arg(p);
                 }
@@ -358,9 +362,9 @@ pub(crate) fn compilar_llvm_a_objetivo(
             || ruta.ends_with(".dylib")
         {
             orden.arg(ruta);
-            if let Some(dir) = p.parent() {
-                if !dir.as_os_str().is_empty() {
-                    orden.arg(format!("-Wl,-rpath,{}", dir.display()));
+            if let Some(directorio) = p.parent() {
+                if !directorio.as_os_str().is_empty() {
+                    orden.arg(format!("-Wl,-rpath,{}", directorio.display()));
                 }
             }
         }
@@ -370,13 +374,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
         .map_err(|e| format!("{compilador} no disponible: {e}"))?;
     if out.status.success() {
         if let Some(dest) = &exe_cache_dest {
-            if let Some(dir) = dest.parent() {
-                let _ = std::fs::create_dir_all(dir);
+            if let Some(directorio) = dest.parent() {
+                let _ = std::fs::create_dir_all(directorio);
             }
-            let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
-            if std::fs::copy(salida, &tmp).is_ok() {
-                let _ = std::fs::rename(&tmp, dest);
-                let _ = std::fs::remove_file(&tmp);
+            let temporal = dest.with_extension(format!("tmp{}", std::process::id()));
+            if std::fs::copy(salida, &temporal).is_ok() {
+                let _ = std::fs::rename(&temporal, dest);
+                let _ = std::fs::remove_file(&temporal);
             }
         }
         return Ok(());
@@ -391,7 +395,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
             orden2.arg(format!("--target={t}"));
         }
         orden2.args(banderas.iter().copied());
-        if aot_debug {
+        if depuracion_aot {
             orden2.arg("-g");
         } else if es_windows || es_linux {
             orden2.arg("-s");
@@ -402,13 +406,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
             .map_err(|e| format!("{compilador} no disponible: {e}"))?;
         if out2.status.success() {
             if let Some(dest) = &exe_cache_dest {
-                if let Some(dir) = dest.parent() {
-                    let _ = std::fs::create_dir_all(dir);
+                if let Some(directorio) = dest.parent() {
+                    let _ = std::fs::create_dir_all(directorio);
                 }
-                let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
-                if std::fs::copy(salida, &tmp).is_ok() {
-                    let _ = std::fs::rename(&tmp, dest);
-                    let _ = std::fs::remove_file(&tmp);
+                let temporal = dest.with_extension(format!("tmp{}", std::process::id()));
+                if std::fs::copy(salida, &temporal).is_ok() {
+                    let _ = std::fs::rename(&temporal, dest);
+                    let _ = std::fs::remove_file(&temporal);
                 }
             }
             return Ok(());
@@ -442,12 +446,12 @@ pub(crate) fn compilar_llvm_nativo_cache(
     fuente.hash(&mut h);
     forja::backend_llvm::RUNTIME_C.hash(&mut h);
     variante.hash(&mut h);
-    let dir = cache_nativa().join(format!("{:016x}", h.finish()));
-    let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
+    let directorio = cache_nativa().join(format!("{:016x}", h.finish()));
+    let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     if exe.exists() {
         return Ok(exe);
     }
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
     compilar_llvm_a(fuente, &exe)?;
     Ok(exe)
 }

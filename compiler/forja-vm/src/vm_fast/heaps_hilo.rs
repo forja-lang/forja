@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn los_valores_simples_no_ocupan_heap() {
+    fn los_valores_simples_no_ocupan_monticulo() {
         let vm = vm_con_heaps();
         let raices = [
             ValorFast::entero(42),

@@ -489,13 +489,13 @@ impl Lowering {
                 // puede vectorizarse).
                 let rango = patron_rango(condicion);
                 if let Some((var, arr)) = &rango {
-                    self.sin_check.push((var.clone(), arr.clone()));
+                    self.sin_chequeo.push((var.clone(), arr.clone()));
                 }
                 for s in bloque {
                     self.sentencia(s)?;
                 }
                 if rango.is_some() {
-                    self.sin_check.pop();
+                    self.sin_chequeo.pop();
                 }
                 self.etiquetas.pop();
                 if !self.termina {
@@ -879,10 +879,13 @@ impl Lowering {
     ) -> Result<(), String> {
         for contrato in contratos {
             let valor = self.expr(&contrato.condicion)?;
-            let ok = self.cond(&valor);
+            let correcto = self.cond(&valor);
             let falla = self.bloque("contrato.falla");
             let sigue = self.bloque("contrato.ok");
-            self.linea(&format!("br i1 {}, label %{}, label %{}", ok, sigue, falla));
+            self.linea(&format!(
+                "br i1 {}, label %{}, label %{}",
+                correcto, sigue, falla
+            ));
             self.etiqueta(&falla);
             let mensaje = contrato.mensaje.clone().unwrap_or_default();
             let texto =

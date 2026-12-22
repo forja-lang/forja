@@ -305,7 +305,7 @@ pub struct Lowering {
     sin_rangos: bool,
     /// Pares (variable de bucle, arreglo) demostrados en rango por
     /// `mientras (i < longitud(arr))`: no hace falta chequear `arr[i]`.
-    sin_check: Vec<(String, String)>,
+    sin_chequeo: Vec<(String, String)>,
 }
 
 const RUNTIME: &[(&str, &str)] = &[
@@ -708,7 +708,7 @@ impl Lowering {
                     )
                 })
                 .unwrap_or_else(|_| !crate::config::actual().verificar_rangos),
-            sin_check: Vec::new(),
+            sin_chequeo: Vec::new(),
         }
     }
 
@@ -1154,9 +1154,9 @@ impl Lowering {
                             .unwrap_or(T::Int)
                     };
                     if let Some(Tipo::Resultado(ok, err)) = tipo_retorno {
-                        let t_ok = self.tipo_declarado(&Some(ok.as_ref().clone()));
+                        let t_correcto = self.tipo_declarado(&Some(ok.as_ref().clone()));
                         let t_err = self.tipo_declarado(&Some(err.as_ref().clone()));
-                        if let (Some(a), Some(b)) = (t_ok, t_err) {
+                        if let (Some(a), Some(b)) = (t_correcto, t_err) {
                             self.resultado_fn.insert(nombre.clone(), (a, b));
                         }
                     }

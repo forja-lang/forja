@@ -44,15 +44,15 @@ fn compilar(fuente: &str, nombre: &str) -> Option<PathBuf> {
     if !hay_clang() {
         return None;
     }
-    let dir = std::env::temp_dir().join(format!("forja_ui_{nombre}_{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let ll = dir.join("main.ll");
-    let rt = dir.join(if cfg!(target_os = "macos") {
+    let directorio = std::env::temp_dir().join(format!("forja_ui_{nombre}_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&directorio);
+    let ll = directorio.join("main.ll");
+    let rt = directorio.join(if cfg!(target_os = "macos") {
         "forja_rt.m"
     } else {
         "forja_rt.c"
     });
-    let exe = dir.join(if cfg!(windows) { "ui.exe" } else { "ui" });
+    let exe = directorio.join(if cfg!(windows) { "ui.exe" } else { "ui" });
     let ir = forja::compilar_a_llvm_desde(fuente, &raiz())
         .unwrap_or_else(|e| panic!("LLVM ({nombre}): {e:?}"));
     std::fs::write(&ll, ir).unwrap();
@@ -592,9 +592,9 @@ fn ui_imagen_decodifica_escala_y_falla_limpio() {
     if !hay_clang() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("forja_ui_img_{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let ruta = dir.join("rojo.bmp");
+    let directorio = std::env::temp_dir().join(format!("forja_ui_img_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&directorio);
+    let ruta = directorio.join("rojo.bmp");
     escribir_bmp32(&ruta, 2, 2, 200, 40, 20);
     let ruta_f = ruta.to_string_lossy().replace('\\', "/");
     let fuente = format!(
@@ -638,7 +638,7 @@ ui.cerrar()
     // Fuera del rect (la segunda imagen falló y no avanzó) queda el fondo.
     assert_eq!(px(70, 20), (14, 15, 19));
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&directorio);
 }
 
 /// Dos `tarjeta` dentro de `fila_celdas(2)` ocupan celdas distintas con el

@@ -21,7 +21,7 @@ pub fn nativo_net_dns_resolver(
     // El sandbox de red también cubre resolver nombres: sin esto, restringir
     // hosts no impedía filtrar datos por consultas DNS. Solo se mira el host:
     // resolver no usa un puerto de la lista.
-    verificar_sandbox_host(vm, &anfitrion)?;
+    verificar_sandbox_anfitrion(vm, &anfitrion)?;
     let mut ips = Vec::new();
 
     if let Ok(addrs) = format!("{}:80", anfitrion).to_socket_addrs() {
@@ -92,7 +92,7 @@ pub fn nativo_net_ping(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Val
         ));
     }
     let anfitrion = obtener_texto(vm, args[0])?;
-    verificar_sandbox_host(vm, &anfitrion)?;
+    verificar_sandbox_anfitrion(vm, &anfitrion)?;
     let inicio = std::time::Instant::now();
 
     let exito = std::net::TcpStream::connect_timeout(
@@ -133,7 +133,7 @@ pub fn nativo_net_doh_query(
         ));
     }
     let anfitrion = obtener_texto(vm, args[1])?;
-    verificar_sandbox_host(vm, &anfitrion)?;
+    verificar_sandbox_anfitrion(vm, &anfitrion)?;
     Err(ErrFast::TipoInv(
         "_net_doh_query no implementado: usá red.resolver (DNS del sistema)".into(),
     ))

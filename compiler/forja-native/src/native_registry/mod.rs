@@ -86,7 +86,7 @@ pub(crate) use mmap_terminal::{
 };
 pub(crate) use pq::{nativo_pq_decaps, nativo_pq_encaps, nativo_pq_keygen};
 #[cfg(feature = "net")]
-pub(crate) use sockets::verificar_sandbox_host;
+pub(crate) use sockets::verificar_sandbox_anfitrion;
 
 // ═════════════════════════════════════════════════════════════════════════
 // Tipos

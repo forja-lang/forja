@@ -5,6 +5,18 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (61)
+
+### Nombres en inglés: 0 pendientes y chequeo en CI
+
+- Renombrados los 75 identificadores que marcaba `scripts/nombres.py`
+  (locales/test/CLI/registro/runtime/VM/native) a español; exención para el
+  símbolo FFI `GetExitCodeProcess` en `EXENTAS_GLOBALES`.
+- `python scripts/nombres.py --max 0`: **0 nombres**; nuevo paso bloqueante en
+  `.github/workflows/ci.yml` junto a `cargo fmt`.
+- `cargo fmt --all -- --check`, Clippy de los 13 crates bloqueantes, y tests
+  `llvm_runtime` 11/11, `redis_cliente` 2/2, `trabajos_cola` 2/2 OK.
+
 ## [Sin publicar] - 2026-12-21 (60)
 
 ### `std/cache`: caché de texto sobre Redis

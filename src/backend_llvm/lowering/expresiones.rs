@@ -1264,9 +1264,10 @@ impl Lowering {
                         nombre: variable, ..
                     } = objeto.as_ref()
                     {
-                        if let Some((t_ok, t_err)) = self.resultado_var.get(variable).cloned() {
+                        if let Some((t_correcto, t_err)) = self.resultado_var.get(variable).cloned()
+                        {
                             let (t, caso) = if miembro == "valor" {
-                                (t_ok, "Ok")
+                                (t_correcto, "Ok")
                             } else {
                                 (t_err, "Error")
                             };
@@ -1430,7 +1431,7 @@ impl Lowering {
                     (
                         Expresion::Identificador { nombre: arr, .. },
                         Expresion::Identificador { nombre: var, .. },
-                    ) => self.sin_check.contains(&(var.clone(), arr.clone())),
+                    ) => self.sin_chequeo.contains(&(var.clone(), arr.clone())),
                     _ => false,
                 };
                 if self.sin_rangos || demostrado {
@@ -1655,7 +1656,7 @@ impl Lowering {
                 // trata como el caso de error y se propaga (la VM hace lo mismo
                 // con `coincidir`, que es lo que desazucara `?`).
                 let err_bb = self.bloque("try.error");
-                let ok_bb = self.bloque("try.ok");
+                let bloque_correcto = self.bloque("try.ok");
                 let con_tag = self.bloque("try.tag");
                 let es_nulo = self.r();
                 self.linea(&format!("{} = icmp eq ptr {}, null", es_nulo, obj));
@@ -1676,7 +1677,7 @@ impl Lowering {
                 self.linea(&format!("{} = icmp ne i64 {}, 0", es_error, tag));
                 self.linea(&format!(
                     "br i1 {}, label %{}, label %{}",
-                    es_error, err_bb, ok_bb
+                    es_error, err_bb, bloque_correcto
                 ));
                 self.etiqueta(&err_bb);
                 if matches!(self.ret_actual, T::Nulo) {
@@ -1688,7 +1689,7 @@ impl Lowering {
                         obj
                     ));
                 }
-                self.etiqueta(&ok_bb);
+                self.etiqueta(&bloque_correcto);
                 let pp = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %Enum.{}, ptr {}, i32 0, i32 1",
@@ -3405,13 +3406,13 @@ impl Lowering {
                 // Camino rápido inlineado (len < cap → store) y llamada al
                 // runtime sólo cuando hay que crecer. Evita una llamada por
                 // elemento en los bucles que llenan arreglos.
-                let ptr_len = self.r();
+                let largo_ptr = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %ForjaArreglo, ptr {}, i32 0, i32 0",
-                    ptr_len, arr
+                    largo_ptr, arr
                 ));
-                let len = self.r();
-                self.linea(&format!("{} = load i64, ptr {}", len, ptr_len));
+                let largo = self.r();
+                self.linea(&format!("{} = load i64, ptr {}", largo, largo_ptr));
                 let ptr_cap = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds %ForjaArreglo, ptr {}, i32 0, i32 1",
@@ -3420,7 +3421,7 @@ impl Lowering {
                 let cap = self.r();
                 self.linea(&format!("{} = load i64, ptr {}", cap, ptr_cap));
                 let hay = self.r();
-                self.linea(&format!("{} = icmp slt i64 {}, {}", hay, len, cap));
+                self.linea(&format!("{} = icmp slt i64 {}, {}", hay, largo, cap));
                 let llenar = self.bloque("empujar.lleno");
                 let crecer = self.bloque("empujar.crecer");
                 let fin = self.bloque("empujar.fin");
@@ -3445,7 +3446,7 @@ impl Lowering {
                 let slot = self.r();
                 self.linea(&format!(
                     "{} = getelementptr inbounds i64, ptr {}, i64 {}",
-                    slot, datos, len
+                    slot, datos, largo
                 ));
                 self.linea(&format!("store i64 {}, ptr {}", v, slot));
                 // Si el tag es 0 (escalar) no hay nada que guardar: los tags
@@ -3453,12 +3454,12 @@ impl Lowering {
                 if tag != "0" {
                     self.linea(&format!(
                         "call void @forja_arreglo_tag_poner(ptr {}, i64 {}, i64 {})",
-                        arr, len, tag
+                        arr, largo, tag
                     ));
                 }
                 let nuevo = self.r();
-                self.linea(&format!("{} = add i64 {}, 1", nuevo, len));
-                self.linea(&format!("store i64 {}, ptr {}", nuevo, ptr_len));
+                self.linea(&format!("{} = add i64 {}, 1", nuevo, largo));
+                self.linea(&format!("store i64 {}, ptr {}", nuevo, largo_ptr));
                 self.linea(&format!("br label %{}", fin));
                 self.etiqueta(&fin);
                 V::Nulo
@@ -4035,9 +4036,9 @@ impl Lowering {
                 .unwrap_or_default();
             // El preludio asume `Ok`/`Algo` = Entero y `Error` = Texto; si la
             // firma del productor dice otra cosa, manda la firma.
-            if let Some((t_ok, t_err)) = &payload_anotado {
+            if let Some((t_correcto, t_err)) = &payload_anotado {
                 let t = match variante.as_str() {
-                    "Ok" | "Algo" => Some(t_ok.clone()),
+                    "Ok" | "Algo" => Some(t_correcto.clone()),
                     "Error" => Some(t_err.clone()),
                     _ => None,
                 };

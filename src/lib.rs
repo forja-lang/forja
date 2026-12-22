@@ -597,12 +597,12 @@ pub fn resolver_imports(
     // Posiciones: los módulos se insertan donde estaban sus `importar` para
     // no cambiar el orden de inicialización del programa principal.
     #[allow(clippy::large_enum_variant)]
-    enum Item {
+    enum Elemento {
         Decl(ast::Declaracion),
         Modulo(usize),
     }
 
-    let mut items: Vec<Item> = Vec::new();
+    let mut items: Vec<Elemento> = Vec::new();
     for decl in programa.declaraciones {
         if let ast::Declaracion::Importar(ref ruta) = decl {
             let sub_prog = modulo_resolver
@@ -630,14 +630,14 @@ pub fn resolver_imports(
                 }
             }
             modulos_inlinados.push((alias, sub_prog));
-            items.push(Item::Modulo(modulos_inlinados.len() - 1));
+            items.push(Elemento::Modulo(modulos_inlinados.len() - 1));
         } else if let ast::Declaracion::ImportarExterna(ref ruta) = decl {
             // Cargar la librería externa en el registro FFI
             crate::ffi::cargar_libreria(ruta)
                 .map_err(|e| format!("Error cargando librería externa '{}': {}", ruta, e))?;
-            items.push(Item::Decl(decl));
+            items.push(Elemento::Decl(decl));
         } else {
-            items.push(Item::Decl(decl));
+            items.push(Elemento::Decl(decl));
         }
     }
 
@@ -661,8 +661,8 @@ pub fn resolver_imports(
     let mut final_decls: Vec<ast::Declaracion> = Vec::new();
     for item in items {
         match item {
-            Item::Decl(decl) => final_decls.push(decl),
-            Item::Modulo(indice) => {
+            Elemento::Decl(decl) => final_decls.push(decl),
+            Elemento::Modulo(indice) => {
                 for decl in &modulos_inlinados[indice].1.declaraciones {
                     final_decls.push(decl.clone());
                 }
@@ -743,7 +743,7 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
     /// Los módulos no se copian a `salida` en bloque: se registra la
     /// posición `(módulo, declaración)` para poder usar la versión ya
     /// renombrada por el manglado de nombres ambiguos.
-    enum Item {
+    enum Elemento {
         Decl(ast::Declaracion),
         ModuloDecl(usize, usize),
     }
@@ -752,7 +752,7 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
         ruta: &str,
         alias: &mut HashMap<String, HashSet<String>>,
         visitados: &mut HashSet<String>,
-        items: &mut Vec<Item>,
+        items: &mut Vec<Elemento>,
         modulos: &mut Vec<(String, ast::Programa)>,
     ) -> Result<(), String> {
         if !visitados.insert(ruta.to_string()) {
@@ -769,7 +769,7 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
             if let ast::Declaracion::Importar(sub) = decl {
                 inlinear(sub, alias, visitados, items, modulos)?;
             } else {
-                items.push(Item::ModuloDecl(indice, posicion));
+                items.push(Elemento::ModuloDecl(indice, posicion));
             }
         }
         Ok(())
@@ -787,7 +787,7 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
     let mut alias: HashMap<String, HashSet<String>> = HashMap::new();
     let mut visitados: HashSet<String> = HashSet::new();
     let mut modulos_inlinados: Vec<(String, ast::Programa)> = Vec::new();
-    let mut items: Vec<Item> = Vec::new();
+    let mut items: Vec<Elemento> = Vec::new();
     for decl in programa.declaraciones {
         if let ast::Declaracion::Importar(ruta) = &decl {
             inlinear(
@@ -798,7 +798,7 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
                 &mut modulos_inlinados,
             )?;
         } else {
-            items.push(Item::Decl(decl));
+            items.push(Elemento::Decl(decl));
         }
     }
     let (mapa_modulos, alias_clones) =
@@ -818,8 +818,8 @@ pub fn resolver_imports_embebida(codigo_fuente: &str) -> Result<ast::Programa, S
     let mut final_decls: Vec<ast::Declaracion> = Vec::new();
     for item in items {
         match item {
-            Item::Decl(decl) => final_decls.push(decl),
-            Item::ModuloDecl(indice, posicion) => {
+            Elemento::Decl(decl) => final_decls.push(decl),
+            Elemento::ModuloDecl(indice, posicion) => {
                 final_decls.push(modulos_inlinados[indice].1.declaraciones[posicion].clone());
             }
         }

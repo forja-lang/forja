@@ -34,7 +34,7 @@ pub struct REPL {
     salida_mostrado: usize,
     /// Directorio contra el que se resuelven los `importar` (el del `.fa` de la
     /// sesión, o el directorio actual en un REPL suelto).
-    dir_imports: PathBuf,
+    directorio_importaciones: PathBuf,
 }
 
 impl REPL {
@@ -135,7 +135,7 @@ impl REPL {
             verificar_contratos: cfg.contratos,
             matematica_rapida: cfg.matematica_rapida,
             salida_mostrado: 0,
-            dir_imports: archivo_sesion
+            directorio_importaciones: archivo_sesion
                 .as_ref()
                 .and_then(|ruta| ruta.parent())
                 .filter(|dir| !dir.as_os_str().is_empty())
@@ -466,7 +466,7 @@ impl REPL {
         // REPL aceptaba `hola` o `hola = 1` sin `variable` (el lenguaje no).
         let full_fuente = format!("{}{}", self.fuente_acumulado, fuente);
         let (bytecode, contratos_vm) =
-            forja::compilar_pipeline_completa_desde(&full_fuente, &self.dir_imports)?;
+            forja::compilar_pipeline_completa_desde(&full_fuente, &self.directorio_importaciones)?;
 
         // VM nueva por entrada: la persistencia de variables la da recompilar
         // el source acumulado. Reusar la VM dejaba índices del heap apuntando a
@@ -579,7 +579,8 @@ impl REPL {
         // Si el sondeo no compila o falla, al menos se listan los nombres.
         let valores = || -> Option<Vec<String>> {
             let (bytecode, contratos) =
-                forja::compilar_pipeline_completa_desde(&sonda, &self.dir_imports).ok()?;
+                forja::compilar_pipeline_completa_desde(&sonda, &self.directorio_importaciones)
+                    .ok()?;
             let mut vm = forja_driver::vm_fast::ForjaFast::nuevo();
             vm.contratos = contratos;
             vm.verificar_contratos = self.verificar_contratos;

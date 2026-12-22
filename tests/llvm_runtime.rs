@@ -12,7 +12,7 @@ fn hay_clang() -> bool {
         .unwrap_or(false)
 }
 
-fn compilar_y_ejecutar(driver: &str) -> Option<String> {
+fn compilar_y_ejecutar(controlador: &str) -> Option<String> {
     if !hay_clang() {
         return None;
     }
@@ -20,18 +20,18 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
     // tests en paralelo compartian directorio y se pisaban el `main.c`.
     static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir: PathBuf =
+    let directorio: PathBuf =
         std::env::temp_dir().join(format!("forja_rt_test_{}_{}", std::process::id(), n));
-    std::fs::create_dir_all(&dir).expect("dir temporal");
-    let rt = dir.join(if cfg!(target_os = "macos") {
+    std::fs::create_dir_all(&directorio).expect("dir temporal");
+    let rt = directorio.join(if cfg!(target_os = "macos") {
         "forja_rt.m"
     } else {
         "forja_rt.c"
     });
-    let main = dir.join("main.c");
-    let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
+    let main = directorio.join("main.c");
+    let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     std::fs::write(&rt, forja::backend_llvm::RUNTIME_C).expect("escribir runtime");
-    std::fs::write(&main, driver).expect("escribir driver");
+    std::fs::write(&main, controlador).expect("escribir driver");
     let mut cmd = Command::new("clang");
     cmd.args(["-O1", "-w", "-o"]).arg(&exe).arg(&main).arg(&rt);
     // winsock/GDI (`runtime.c`/`ui.c`) no están en la libc de Windows.
@@ -71,7 +71,7 @@ fn compilar_y_ejecutar(driver: &str) -> Option<String> {
 
 /* El registro de tags ya no guarda un alta por texto: los de la arena se
  * reconocen por rango. Los dos caminos (arena y pedido grande) y el escalar. */
-const DRIVER_TAGS: &str = r#"
+const CONTROLADOR_TAGS: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,7 +98,7 @@ int main(void) {
 
 #[test]
 fn el_tag_distingue_textos_de_escalares() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_TAGS) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_TAGS) else {
         return;
     };
     // longitud 10 (arena) · 600000 (registro) · 0 (escalar) · tag 1 · tag 0
@@ -107,7 +107,7 @@ fn el_tag_distingue_textos_de_escalares() {
 
 /* `a + b` sobre arreglos: concatenación de casillas (las de texto viajan como
  * puntero, con el `tipo` del arreglo para que `escribir` sepa imprimirlas). */
-const DRIVER_CONCAT: &str = r#"
+const CONTROLADOR_CONCAT: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 void *forja_arreglo_nuevo(int64_t n, int64_t tipo);
@@ -138,7 +138,7 @@ int main(void) {
 
 #[test]
 fn concat_de_arreglos_pega_las_casillas() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_CONCAT) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_CONCAT) else {
         return;
     };
     assert_eq!(salida.replace("\r\n", "\n").trim(), "3 1 3 [1,2,3]\n1");
@@ -146,7 +146,7 @@ fn concat_de_arreglos_pega_las_casillas() {
 
 /* Crecimiento por `empujar`/`reservar`/`fijar` con realloc: conserva datos y
  * tags de casilla más allá de cada realojo y deja huecos `nulo` en `fijar`. */
-const DRIVER_CRECER: &str = r#"
+const CONTROLADOR_CRECER: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 void *forja_arreglo_nuevo(int64_t n, int64_t tipo);
@@ -187,7 +187,7 @@ int main(void) {
 
 /* HTTP/2/HPACK del runtime (`h2.c`): roundtrip de cabeceras con Huffman y
  * formato de `_h2_settings_default`/`_h2_preface`. */
-const DRIVER_H2: &str = r#"
+const CONTROLADOR_H2: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -221,7 +221,7 @@ int main(void) {
 
 #[test]
 fn h2_hpack_y_frames_del_runtime() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_H2) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_H2) else {
         return;
     };
     assert_eq!(salida.replace("\r\n", "\n").trim(), "1 1 1 1 1 1\n1");
@@ -229,14 +229,14 @@ fn h2_hpack_y_frames_del_runtime() {
 
 #[test]
 fn crecimiento_de_arreglo_conserva_casillas_y_tags() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_CRECER) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_CRECER) else {
         return;
     };
     assert_eq!(salida.replace("\r\n", "\n").trim(), "5000 4999 1 4 77 1 1");
 }
 
 /* Base64 y hex: mismo contrato que la VM (cadena vacía = entrada inválida). */
-const DRIVER_CODIFICACION: &str = r#"
+const CONTROLADOR_CODIFICACION: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -257,7 +257,7 @@ int main(void) {
 
 #[test]
 fn base64_y_hex_como_la_vm() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_CODIFICACION) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_CODIFICACION) else {
         return;
     };
     assert_eq!(
@@ -269,7 +269,7 @@ fn base64_y_hex_como_la_vm() {
 /* Mapa a texto con el formato de la VM (`{"clave":valor,…}`): claves de texto
  * y enteras, un mapa anidado y un valor de texto. El texto se arma en un buffer
  * de tamaño calculado, así que un cálculo corto truncaría la salida. */
-const DRIVER_MAPA_A_TEXTO: &str = r#"
+const CONTROLADOR_MAPA_A_TEXTO: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -299,7 +299,7 @@ int main(void) {
 
 #[test]
 fn mapa_a_texto_entra_entero_y_con_el_formato_de_la_vm() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_MAPA_A_TEXTO) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_MAPA_A_TEXTO) else {
         return;
     };
     // `{"7":70,"a":1,"sub":{"x":texto}}` = 32 caracteres (el orden de las
@@ -311,7 +311,7 @@ fn mapa_a_texto_entra_entero_y_con_el_formato_de_la_vm() {
 /* Sockets TCP cliente contra un servidor de loopback del propio test: el handle
  * lo valida la tabla del runtime, `recibir` devuelve lo leído y "" cuando el peer
  * cierra, y el cierre baja `activo`. */
-const DRIVER_SOCKET_TCP: &str = r#"
+const CONTROLADOR_SOCKET_TCP: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -361,8 +361,8 @@ fn servidor_tcp_de_una_vez(respuesta: &'static str) -> u16 {
 #[test]
 fn socket_tcp_conecta_envia_y_recibe() {
     let puerto = servidor_tcp_de_una_vez("adios\n");
-    let driver = DRIVER_SOCKET_TCP.replace("PUERTO", &puerto.to_string());
-    let Some(salida) = compilar_y_ejecutar(&driver) else {
+    let controlador = CONTROLADOR_SOCKET_TCP.replace("PUERTO", &puerto.to_string());
+    let Some(salida) = compilar_y_ejecutar(&controlador) else {
         return;
     };
     assert_eq!(
@@ -373,7 +373,7 @@ fn socket_tcp_conecta_envia_y_recibe() {
 
 /* UDP: escuchar en un puerto efímero, mandar un datagrama al eco del test y
  * recibir la respuesta. */
-const DRIVER_SOCKET_UDP: &str = r#"
+const CONTROLADOR_SOCKET_UDP: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 int64_t forja_socket_udp_escuchar(int64_t puerto);
@@ -403,8 +403,8 @@ fn socket_udp_envia_y_recibe() {
             let _ = eco.send_to(&buffer[..n], origen);
         }
     });
-    let driver = DRIVER_SOCKET_UDP.replace("PUERTO", &puerto.to_string());
-    let Some(salida) = compilar_y_ejecutar(&driver) else {
+    let controlador = CONTROLADOR_SOCKET_UDP.replace("PUERTO", &puerto.to_string());
+    let Some(salida) = compilar_y_ejecutar(&controlador) else {
         return;
     };
     assert_eq!(
@@ -416,7 +416,7 @@ fn socket_udp_envia_y_recibe() {
 
 /* PBKDF2-HMAC-SHA256 con los vectores de siempre (P="password", S="salt") y el
  * hash de contraseña con su formato: `$pbkdf2-sha256$600000$sal$hash`. */
-const DRIVER_CRYPTO: &str = r#"
+const CONTROLADOR_CRYPTO: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -448,7 +448,7 @@ int main(void) {
 
 #[test]
 fn crypto_pbkdf2_y_password_como_la_vm() {
-    let Some(salida) = compilar_y_ejecutar(DRIVER_CRYPTO) else {
+    let Some(salida) = compilar_y_ejecutar(CONTROLADOR_CRYPTO) else {
         return;
     };
     assert_eq!(
@@ -467,7 +467,7 @@ fn crypto_pbkdf2_y_password_como_la_vm() {
 /* HMAC-SHA256 del RFC 4231 caso 6: la clave (0xaa × 131) no entra en el bloque
  * de 64 bytes, así que se reduce a su SHA-256 antes. Sin esto, esa rama de
  * `forja_hmac_sha256` no la ejercitaba ningún vector. */
-const DRIVER_HMAC_RFC4231_6: &str = r#"
+const CONTROLADOR_HMAC_RFC4231_6: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -485,7 +485,7 @@ int main(void) {
 
 #[test]
 fn crypto_hmac_con_clave_de_mas_de_64_bytes() {
-    let Some(salida) = compilar_incluyendo_runtime(DRIVER_HMAC_RFC4231_6) else {
+    let Some(salida) = compilar_incluyendo_runtime(CONTROLADOR_HMAC_RFC4231_6) else {
         return;
     };
     assert_eq!(
@@ -504,17 +504,17 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
     }
     static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir: PathBuf =
+    let directorio: PathBuf =
         std::env::temp_dir().join(format!("forja_rt_inc_{}_{}", std::process::id(), n));
-    std::fs::create_dir_all(&dir).expect("dir temporal");
+    std::fs::create_dir_all(&directorio).expect("dir temporal");
     let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../src/backend_llvm/runtime.c")
         .canonicalize()
         .expect("runtime.c")
         .to_string_lossy()
         .to_string();
-    let main = dir.join("main.c");
-    let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
+    let main = directorio.join("main.c");
+    let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     std::fs::write(&main, format!("#include \"{runtime}\"\n{cuerpo}")).expect("escribir driver");
     let mut cmd = Command::new("clang");
     cmd.args(["-O1", "-w", "-o"]).arg(&exe).arg(&main);
@@ -542,7 +542,7 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
         String::from_utf8_lossy(&salida.stderr)
     );
     let corrida = Command::new(&exe).output().expect("ejecutar");
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&directorio);
     let mut out = String::from_utf8_lossy(&corrida.stdout).to_string();
     out.push_str(&String::from_utf8_lossy(&corrida.stderr));
     assert!(
@@ -557,7 +557,7 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
  * 070000004041424344454647: los dos llevan bytes NUL, así que se llaman las
  * funciones internas y no la nativa que recibe textos). Se comprueba el cifrado
  * y el tag contra el hex del RFC. */
-const DRIVER_AEAD_RFC: &str = r#"
+const CONTROLADOR_AEAD_RFC: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -593,7 +593,7 @@ int main(void) {
 
 #[test]
 fn crypto_aead_con_el_vector_del_rfc_8439() {
-    let Some(salida) = compilar_incluyendo_runtime(DRIVER_AEAD_RFC) else {
+    let Some(salida) = compilar_incluyendo_runtime(CONTROLADOR_AEAD_RFC) else {
         return;
     };
     assert_eq!(

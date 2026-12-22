@@ -142,7 +142,7 @@ pub(crate) fn cmd_web_dev(args: &[String]) {
     }
 }
 
-fn copiar_dir(origen: &Path, destino: &Path) -> Result<(), String> {
+fn copiar_directorio(origen: &Path, destino: &Path) -> Result<(), String> {
     std::fs::create_dir_all(destino).map_err(|e| format!("crear {}: {e}", destino.display()))?;
     let entradas =
         std::fs::read_dir(origen).map_err(|e| format!("leer {}: {e}", origen.display()))?;
@@ -150,7 +150,7 @@ fn copiar_dir(origen: &Path, destino: &Path) -> Result<(), String> {
         let ruta = entrada.path();
         let destino_hijo = destino.join(entrada.file_name());
         if ruta.is_dir() {
-            copiar_dir(&ruta, &destino_hijo)?;
+            copiar_directorio(&ruta, &destino_hijo)?;
         } else {
             std::fs::copy(&ruta, &destino_hijo)
                 .map_err(|e| format!("copiar {}: {e}", ruta.display()))?;
@@ -201,7 +201,7 @@ pub(crate) fn cmd_web_build(args: &[String]) {
     }
     for directorio in ["publico", "migraciones", "modulos"] {
         if Path::new(directorio).is_dir() {
-            if let Err(e) = copiar_dir(Path::new(directorio), &destino.join(directorio)) {
+            if let Err(e) = copiar_directorio(Path::new(directorio), &destino.join(directorio)) {
                 eprintln!("No se pudo copiar {directorio}/: {e}");
                 process::exit(1);
             }
@@ -213,7 +213,7 @@ pub(crate) fn cmd_web_build(args: &[String]) {
     // paquete sigue sirviendo: `ejecutar.sh` cae a `forja run main.fa`.
     let nombre_binario = if cfg!(windows) { "app.exe" } else { "app" };
     let ruta_binario = destino.join(nombre_binario);
-    let binario_ok = match forja::aot::AOTCompiler::compilar(
+    let binario_correcto = match forja::aot::AOTCompiler::compilar(
         "main.fa",
         ruta_binario.to_str().unwrap_or("app"),
     ) {
@@ -253,7 +253,7 @@ FORJA_WEB_PUERTO=8080
 FORJA_WEB_BD=datos.db
 FORJA_WEB_SECRETO=cambiar-por-uno-largo-y-aleatorio
 ";
-    let estado_binario = if binario_ok {
+    let estado_binario = if binario_correcto {
         format!("incluye el ejecutable autónomo `{nombre_binario}`")
     } else {
         "sin ejecutable: se corre con `forja run main.fa`".to_string()

@@ -509,7 +509,7 @@ fn cli_ffi_enlace_automatico_de_funcion_externa() {
 }
 
 #[test]
-fn cli_aot_con_target_del_host() {
+fn cli_aot_con_destino_del_anfitrion() {
     if std::process::Command::new("clang")
         .arg("--version")
         .output()
@@ -542,7 +542,7 @@ fn cli_aot_con_target_del_host() {
 }
 
 #[test]
-fn cli_aot_target_host_fallback_runtime_completo() {
+fn cli_aot_destino_anfitrion_fallback_runtime_completo() {
     if std::process::Command::new("clang")
         .arg("--version")
         .output()
@@ -560,18 +560,22 @@ fn cli_aot_target_host_fallback_runtime_completo() {
     if triple.is_empty() {
         return;
     }
-    let dir = directorio_raiz_prueba("aot_target_full");
+    let directorio = directorio_raiz_prueba("aot_target_full");
     escribir(
-        &dir,
+        &directorio,
         "p.fa",
         "variable m = { \"a\": 20, \"b\": 22 }\n         variable arr = [1, 2, 3]\n         empujar(arr, 4)\n         escribir(a_texto(m[\"a\"] + m[\"b\"]) + \":\" + a_texto(longitud(arr)))\n",
     );
-    let o = correr(&dir, &["aot", "--target", &triple, "p.fa", "p.exe"], None);
+    let o = correr(
+        &directorio,
+        &["aot", "--target", &triple, "p.fa", "p.exe"],
+        None,
+    );
     assert!(o.status.success(), "{}", salida(&o));
-    let bin = dir.join("p.exe");
+    let bin = directorio.join("p.exe");
     let out = std::process::Command::new(&bin).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "42:4");
-    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(directorio);
 }
 
 #[test]
@@ -610,8 +614,8 @@ fn cli_aot_ui_emoji_sin_crash_binario_strip() {
     if !ejemplo.is_file() {
         return;
     }
-    let dir = directorio_raiz_prueba("aot_ui_emoji");
-    let bin = dir.join(if cfg!(windows) { "ui.exe" } else { "ui" });
+    let directorio = directorio_raiz_prueba("aot_ui_emoji");
+    let bin = directorio.join(if cfg!(windows) { "ui.exe" } else { "ui" });
     let salida_comp = Command::new(env!("CARGO_BIN_EXE_forja"))
         .current_dir(&repo)
         .env("NO_COLOR", "1")
@@ -640,7 +644,7 @@ fn cli_aot_ui_emoji_sin_crash_binario_strip() {
     );
     let texto = String::from_utf8_lossy(&out.stdout);
     assert!(texto.contains("cuadros: 3"), "{texto}");
-    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(directorio);
 }
 
 /// `forja aot` del ejemplo de `std/crypto` (estricto, sin fallback a bytecode)

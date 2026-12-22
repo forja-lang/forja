@@ -312,8 +312,8 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
         ));
     }
     let socket_idx = extraer_indice_socket(vm, args[0])?;
-    let cert_path = obtener_texto(vm, args[1])?;
-    let key_path = obtener_texto(vm, args[2])?;
+    let ruta_certificado = obtener_texto(vm, args[1])?;
+    let ruta_clave = obtener_texto(vm, args[2])?;
     let stream = {
         let state = vm.socket_obtener(socket_idx);
         match &state.tcp_stream {
@@ -328,23 +328,23 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
     };
     use rustls_pki_types::pem::PemObject;
     let certs: Vec<rustls_pki_types::CertificateDer> =
-        rustls_pki_types::CertificateDer::pem_file_iter(&cert_path)
+        rustls_pki_types::CertificateDer::pem_file_iter(&ruta_certificado)
             .map_err(|e| ErrFast::TipoInv(format!("tls_cert: {}", e)))?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| ErrFast::TipoInv(format!("tls_cert: {}", e)))?;
-    let key = rustls_pki_types::PrivateKeyDer::from_pem_file(&key_path)
+    let clave = rustls_pki_types::PrivateKeyDer::from_pem_file(&ruta_clave)
         .map_err(|e| ErrFast::TipoInv(format!("tls_key: {}", e)))?;
     let config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(certs, key)
+        .with_single_cert(certs, clave)
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
     let conn = rustls::ServerConnection::new(std::sync::Arc::new(config))
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
     let stream_tls: SrtTls =
         std::sync::Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
     let mut g = SOCKET_TLS.lock().unwrap();
-    let map = g.get_or_insert_with(HashMap::new);
-    map.insert(socket_idx, stream_tls);
+    let mapa = g.get_or_insert_with(HashMap::new);
+    mapa.insert(socket_idx, stream_tls);
     Ok(ValorFast::booleano(true))
 }
 

@@ -45,14 +45,14 @@ fn leer_comando(lector: &mut impl BufRead) -> Option<Vec<String>> {
         let largo_linea = leer_linea(lector)?;
         let largo: usize = largo_linea.strip_prefix('$')?.parse().ok()?;
         let mut buffer = vec![0u8; largo + 2];
-        lecto_read_exacto(lector, &mut buffer)?;
+        leer_exacto(lector, &mut buffer)?;
         buffer.truncate(largo);
         argumentos.push(String::from_utf8_lossy(&buffer).to_string());
     }
     Some(argumentos)
 }
 
-fn lecto_read_exacto(lector: &mut impl BufRead, buffer: &mut [u8]) -> Option<()> {
+fn leer_exacto(lector: &mut impl BufRead, buffer: &mut [u8]) -> Option<()> {
     let mut leidos = 0;
     while leidos < buffer.len() {
         let n = std::io::Read::read(lector, &mut buffer[leidos..]).ok()?;
@@ -253,7 +253,7 @@ pub fn lanzar_servidor() -> u16 {
                             }
                             std::thread::sleep(Duration::from_millis(5));
                         }
-                        let ok = match respuesta {
+                        let correcto = match respuesta {
                             Some(valor) => {
                                 let _ = write!(salida, "*2\r\n");
                                 match bulk(&mut salida, clave) {
@@ -263,7 +263,7 @@ pub fn lanzar_servidor() -> u16 {
                             }
                             None => write!(salida, "*-1\r\n"),
                         };
-                        if ok.is_err() {
+                        if correcto.is_err() {
                             break;
                         }
                         continue;

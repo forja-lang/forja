@@ -18,7 +18,7 @@ fn ruta(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
 
-fn dir_prueba(nombre: &str) -> PathBuf {
+fn directorio_prueba(nombre: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("forja_sandbox_{}_{}", nombre, std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -34,7 +34,7 @@ fn ejecutar_error(fuente: &str) -> String {
 
 #[test]
 fn borrar_fuera_del_directorio_permitido_falla() {
-    let permitido = dir_prueba("permitido");
+    let permitido = directorio_prueba("permitido");
     let victima =
         std::env::temp_dir().join(format!("forja_sandbox_victima_{}.txt", std::process::id()));
     std::fs::write(&victima, "no me borres").unwrap();
@@ -55,7 +55,7 @@ fn borrar_fuera_del_directorio_permitido_falla() {
 #[test]
 fn directorio_vecino_con_prefijo_comun_falla() {
     // `<base>/permitido-x` no está dentro de `<base>/permitido`.
-    let base = dir_prueba("prefijo");
+    let base = directorio_prueba("prefijo");
     let permitido = base.join("permitido");
     let vecino = base.join("permitido-x");
     std::fs::create_dir_all(&permitido).unwrap();
@@ -81,7 +81,7 @@ fn directorio_vecino_con_prefijo_comun_falla() {
 #[test]
 fn dentro_del_directorio_permitido_si_funciona() {
     // Contraparte: el guard no puede romper el caso legítimo.
-    let permitido = dir_prueba("legitimo");
+    let permitido = directorio_prueba("legitimo");
     let archivo = permitido.join("ok.txt");
     std::fs::write(&archivo, "borrame").unwrap();
 
@@ -105,7 +105,7 @@ fn ejecutar_shell_fuera_del_sandbox_de_procesos_falla() {
 }
 
 #[test]
-fn resolver_un_host_no_permitido_falla() {
+fn resolver_un_anfitrion_no_permitido_falla() {
     let fuente =
         "_sandbox_restringir_host(\"example.com\")\nvariable r = _net_dns_resolver(\"otro.invalid\", \"A\")\nescribir(r)\n";
     let e = ejecutar_error(fuente);
@@ -113,7 +113,7 @@ fn resolver_un_host_no_permitido_falla() {
 }
 
 #[test]
-fn resolver_un_host_permitido_ignora_los_puertos_restringidos() {
+fn resolver_un_anfitrion_permitido_ignora_los_puertos_restringidos() {
     // Regresión: `_net_dns_resolver` chequeaba el sandbox con el puerto 53, así
     // que con `permitir_puertos=[80,443]` un host permitido quedaba bloqueado.
     let fuente = "_sandbox_restringir_host(\"localhost\")\n_sandbox_restringir_puerto(80)\n_sandbox_restringir_puerto(443)\nvariable ips = _net_dns_resolver(\"localhost\", \"A\")\nescribir(longitud(ips))\n";
@@ -123,7 +123,7 @@ fn resolver_un_host_permitido_ignora_los_puertos_restringidos() {
 }
 
 #[test]
-fn resolver_otro_host_con_puertos_restringidos_falla() {
+fn resolver_otro_anfitrion_con_puertos_restringidos_falla() {
     let fuente = "_sandbox_restringir_host(\"localhost\")\n_sandbox_restringir_puerto(80)\n_sandbox_restringir_puerto(443)\nvariable r = _net_dns_resolver(\"otro.invalid\", \"A\")\nescribir(r)\n";
     let e = ejecutar_error(fuente);
     assert!(e.contains("sandbox_red"), "mensaje: {e}");
@@ -132,7 +132,7 @@ fn resolver_otro_host_con_puertos_restringidos_falla() {
 #[test]
 fn hex_invalido_da_error_y_no_paniquea() {
     // `"aá"` cortaba un string UTF-8 por índice de byte y paniqueaba.
-    let base = dir_prueba("hex");
+    let base = directorio_prueba("hex");
     let destino = base.join("x.bin");
     let fuente = format!(
         "variable r = _archivo_escribir_binario(\"{}\", \"aá\")\nescribir(r)\n",

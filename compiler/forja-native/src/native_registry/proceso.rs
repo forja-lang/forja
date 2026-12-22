@@ -57,9 +57,9 @@ fn pid_vivo(pid: u32) -> bool {
             return false;
         }
         let mut codigo: u32 = 0;
-        let ok = GetExitCodeProcess(manejador, &mut codigo) != 0;
+        let correcto = GetExitCodeProcess(manejador, &mut codigo) != 0;
         CloseHandle(manejador);
-        ok && codigo == ACTIVO
+        correcto && codigo == ACTIVO
     }
 }
 
