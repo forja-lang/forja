@@ -31,7 +31,7 @@ ejemplos/juegos/159_generador_contraseñas.fa [no-determinista]     la contrase�
                                                 definición (como 153_ahorcado)
 ejemplos/concurrencia/128_hilo_multiple.fa [no-determinista]       idem 129: el orden en que el main recibe los mensajes de los
                                                 hilos cambia entre corridas (el contenido coincide)
-ejemplos/sistema/208_archivos.fa                 `Informacion` trae `modificado` (reloj) y el orden de claves
+ejemplos/sistema/208_archivos.fa [no-determinista]                 `Informacion` trae `modificado` (reloj) y el orden de claves
                                                 difiere: la VM ordena el mapa alfabeticamente y el nativo usa
                                                 el de insercion (el contenido es el mismo)
 ejemplos/sistema/210_sistema.fa [no-determinista]                  `Tiempo (ms)` lee el reloj y `Argumentos del programa`: el

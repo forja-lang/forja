@@ -326,7 +326,15 @@ def main():
         return 0
 
     if BASE.exists():
-        base = json.loads(BASE.read_text(encoding="utf-8"))["casos"]
+        datos_base = json.loads(BASE.read_text(encoding="utf-8"))
+        plataforma_base = datos_base.get("plataforma")
+        if plataforma_base and plataforma_base != sys.platform:
+            print(
+                f"\n(omito comparación contra baseline de {plataforma_base} en {sys.platform})",
+                file=sys.stderr,
+            )
+            return 0
+        base = datos_base["casos"]
         peor = False
         for caso, fila in filas.items():
             esperado = base.get(caso, {}).get("ratio")
