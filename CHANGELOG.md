@@ -5,6 +5,26 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (58)
+
+### `std/trabajos`: backoff configurable y BRPOP bloqueante
+
+- `std/redis.lista_sacar_bloqueante(cliente, clave, espera_segundos)` usa
+  `BRPOP` (timeout de socket ajustado durante la espera); devuelve valor o nulo.
+- `std/trabajos`:
+  - `cola_con_retraso(redis, nombre, max_intentos, retraso_ms)`:
+    `reintentar` duerme `retraso_ms * intento` antes de reencolar.
+  - `sacar_bloqueante(c, espera_segundos)` y
+    `procesar_bloqueante(c, manejador, maximo, espera_segundos)` esperan con
+    BRPOP si la cola está vacía.
+  - Comentarios de cabecera de `redis`/`trabajos` actualizados (pool,
+    reconexión, pub/sub y BRPOP ya existen).
+- `tests/harness/src/resp.rs`: servidor RESP en proceso soporta `BRPOP`.
+- Test nuevo `cola_backoff_y_brpop_bloqueante`; `trabajos_cola` **2/2**;
+  `fmt` OK.
+- Pendiente del paso 3 si se quiere: backoff no bloqueante con ZSET/cola de
+  retraso (hoy el worker duerme el reintento).
+
 ## [Sin publicar] - 2026-12-21 (57)
 
 ### Graceful shutdown de servidor web (VM/AOT)

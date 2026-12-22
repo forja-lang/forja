@@ -15,6 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Estado {
@@ -219,6 +220,54 @@ pub fn lanzar_servidor() -> u16 {
                 let mut lector = BufReader::new(lectura);
                 let mut salida = conexion;
                 while let Some(cmd) = leer_comando(&mut lector) {
+                    if cmd.len() == 3 && cmd[0].eq_ignore_ascii_case("BRPOP") {
+                        let clave = &cmd[1];
+                        let segundos: f64 = cmd[2].parse().unwrap_or(0.0);
+                        let limite = if segundos > 0.0 {
+                            Some(Instant::now() + Duration::from_secs_f64(segundos))
+                        } else {
+                            None
+                        };
+                        let mut respuesta = None;
+                        loop {
+                            {
+                                let mut guardado = match estado.lock() {
+                                    Ok(g) => g,
+                                    Err(_) => break,
+                                };
+                                if let Some(valor) = guardado
+                                    .listas
+                                    .get_mut(clave)
+                                    .and_then(|lista| lista.pop_back())
+                                {
+                                    respuesta = Some(valor);
+                                }
+                            }
+                            if respuesta.is_some() {
+                                break;
+                            }
+                            if let Some(l) = limite {
+                                if Instant::now() >= l {
+                                    break;
+                                }
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        let ok = match respuesta {
+                            Some(valor) => {
+                                let _ = write!(salida, "*2\r\n");
+                                match bulk(&mut salida, clave) {
+                                    Ok(()) => bulk(&mut salida, &valor),
+                                    Err(e) => Err(e),
+                                }
+                            }
+                            None => write!(salida, "*-1\r\n"),
+                        };
+                        if ok.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     let mut guardado = match estado.lock() {
                         Ok(g) => g,
                         Err(_) => break,

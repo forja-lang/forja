@@ -125,3 +125,32 @@ fn cola_de_trabajos_con_reintentos_y_dead_letter() {
         "salida inesperada de la cola: {salida:?}"
     );
 }
+
+#[test]
+fn cola_backoff_y_brpop_bloqueante() {
+    let puerto = forja_test_support::resp::lanzar_servidor();
+    let fuente = r#"
+importar "std/redis"
+importar "std/trabajos"
+variable r = redis.conectar("127.0.0.1", PUERTO)
+variable c = trabajos.cola_con_retraso(r, "backoff", 2, 1)
+imprimir(a_texto(trabajos.encolar(c, {"tipo": "x"})))
+variable t = trabajos.sacar_bloqueante(c, 2)
+imprimir(t["tipo"])
+trabajos.reintentar(c, t, "fallo")
+imprimir(a_texto(trabajos.pendientes(c)))
+variable n = trabajos.procesar_bloqueante(c, func(trabajo) {
+    retornar nulo
+}, 1, 2)
+imprimir(a_texto(n))
+imprimir(a_texto(trabajos.pendientes(c)))
+redis.desconectar(r)
+"#
+    .replace("PUERTO", &puerto.to_string());
+    let salida = ejecutar(&fuente);
+    assert_eq!(
+        salida,
+        vec!["verdadero", "x", "1", "1", "0"],
+        "backoff/BRPOP inesperado: {salida:?}"
+    );
+}
