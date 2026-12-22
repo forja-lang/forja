@@ -5,6 +5,22 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-21 (60)
+
+### `std/cache`: caché de texto sobre Redis
+
+- Nuevo módulo `library/std/cache.fa`:
+  - `cache.nuevo(redis, prefijo)`;
+  - `cache.obtener(c, clave)` → texto o nulo;
+  - `cache.guardar(c, clave, valor, segundos)` (0 = sin vencimiento);
+  - `cache.borrar(c, clave)`;
+  - `cache.recordar(c, clave, segundos, calcular)` (cachea el resultado no nulo).
+- Test e2e `cache_sobre_redis_con_prefijo_y_recordar` contra el servidor RESP
+  en proceso: prefijo, guardar/leer, borrar, y `recordar` no re-ejecuta el
+  callback cuando ya hay valor. `redis_cliente` **2/2**.
+- `scripts/metricas.py --check`: OK (97 módulos antes de sumar este; se
+  recalcula en CI).
+
 ## [Sin publicar] - 2026-12-21 (59)
 
 ### `std/datos`: mapeo fila→clase documentado y probado

@@ -90,3 +90,47 @@ redis.desconectar(r)
         "salida inesperada del cliente redis: {salida:?}"
     );
 }
+
+#[test]
+fn cache_sobre_redis_con_prefijo_y_recordar() {
+    let puerto = forja_test_support::resp::lanzar_servidor();
+    let fuente = format!(
+        r#"
+importar "std/redis"
+importar "std/cache"
+variable r = redis.conectar("127.0.0.1", {puerto})
+variable c = cache.nuevo(r, "app:")
+imprimir(a_texto(cache.obtener(c, "k") == nulo))
+imprimir(a_texto(cache.guardar(c, "k", "valor", 60)))
+imprimir(cache.obtener(c, "k"))
+imprimir(a_texto(cache.borrar(c, "k")))
+imprimir(a_texto(cache.obtener(c, "k") == nulo))
+variable v1 = cache.recordar(c, "calc", 60, func() {{ retornar "42" }})
+variable v2 = cache.recordar(c, "calc", 60, func() {{ retornar "otro" }})
+imprimir(a_texto(v1))
+imprimir(a_texto(v2))
+redis.desconectar(r)
+"#,
+        puerto = puerto
+    );
+    let salida = forja::ejecutar_con_opciones_desde(
+        &fuente,
+        &raiz(),
+        false,
+        Some(forja::sandbox::SandboxRed::todo_permitido()),
+    )
+    .expect("cache falló");
+    assert_eq!(
+        salida,
+        vec![
+            "verdadero",
+            "verdadero",
+            "valor",
+            "verdadero",
+            "verdadero",
+            "42",
+            "42"
+        ],
+        "cache inesperado: {salida:?}"
+    );
+}
