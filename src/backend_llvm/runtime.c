@@ -2700,7 +2700,7 @@ static int forja_tls_cargar_st(const char *cert, const char *key) {
     snprintf(ruta, sizeof ruta, "/tmp/forja_tls_%ld_%d.keychain",
              (long)getpid(), ++forja_st_keychains);
     SecKeychainRef kc = NULL;
-    OSStatus st = SecKeychainCreate(ruta, 0, "", false, &kc);
+    OSStatus st = SecKeychainCreate(ruta, 0, "", false, NULL, &kc);
     if (st != noErr || !kc) {
         CFRelease(dcert);
         CFRelease(dkey);
@@ -2711,7 +2711,7 @@ static int forja_tls_cargar_st(const char *cert, const char *key) {
     SecExternalFormat formato = kSecFormatPEMSequence;
     SecExternalItemType tipo = kSecItemTypeCertificate;
     CFArrayRef items = NULL;
-    st = SecItemImport(dcert, NULL, &formato, &tipo, 0, NULL, kc, &items, NULL);
+    st = SecItemImport(dcert, NULL, &formato, &tipo, 0, NULL, kc, &items);
     if (st == noErr && items && CFArrayGetCount(items) > 0) {
         CFTypeRef it = CFArrayGetValueAtIndex(items, 0);
         if (CFGetTypeID(it) == SecCertificateGetTypeID()) {
@@ -2722,7 +2722,7 @@ static int forja_tls_cargar_st(const char *cert, const char *key) {
     items = NULL;
     formato = kSecFormatPEMSequence;
     tipo = kSecItemTypePrivateKey;
-    st = SecItemImport(dkey, NULL, &formato, &tipo, 0, NULL, kc, &items, NULL);
+    st = SecItemImport(dkey, NULL, &formato, &tipo, 0, NULL, kc, &items);
     if (items) CFRelease(items);
     CFRelease(dcert);
     CFRelease(dkey);
@@ -2771,8 +2771,8 @@ static OSStatus forja_st_escribir_cb(SSLConnectionRef conn, const void *data, si
 
 static int forja_tls_aceptar_st(ForjaSocket *s, const char *cert, const char *key) {
     if (!forja_tls_cargar_st(cert, key)) return 0;
-    SSLContextRef ctx = NULL;
-    if (SSLCreateContext(NULL, kSSLServerSide, kSSLStreamType, &ctx) != noErr || !ctx) {
+    SSLContextRef ctx = SSLCreateContext(NULL, kSSLServerSide, kSSLStreamType);
+    if (!ctx) {
         return 0;
     }
     if (SSLSetIOFuncs(ctx, forja_st_leer_cb, forja_st_escribir_cb) != noErr ||
