@@ -86,7 +86,8 @@ fn ejecutar_nativo_con_codigo(fuente: &str) -> Option<(i32, String)> {
         .expect("clang");
     assert!(
         salida.status.success(),
-        "clang falló:\n{}",
+        "clang falló:\n{}{}",
+        String::from_utf8_lossy(&salida.stdout),
         String::from_utf8_lossy(&salida.stderr)
     );
     let corrida = Command::new(&exe).output().expect("ejecutar");
@@ -1862,7 +1863,8 @@ fn compilar_nativo_desde(fuente: &str, nombre: &str) -> Option<PathBuf> {
         .expect("clang");
     assert!(
         compilacion.status.success(),
-        "clang falló:\n{}",
+        "clang falló:\n{}{}",
+        String::from_utf8_lossy(&compilacion.stdout),
         String::from_utf8_lossy(&compilacion.stderr)
     );
     Some(exe)

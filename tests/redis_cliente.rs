@@ -99,12 +99,12 @@ fn cache_sobre_redis_con_prefijo_y_recordar() {
 importar "std/redis"
 importar "std/cache"
 variable r = redis.conectar("127.0.0.1", {puerto})
-variable c = cache.nuevo(r, "app:")
-imprimir(a_texto(cache.obtener(c, "k") == nulo))
+variable c = cache.crear_cache(r, "app:")
+imprimir(a_texto(cache.obtener_cache(c, "k") == nulo))
 imprimir(a_texto(cache.guardar(c, "k", "valor", 60)))
-imprimir(cache.obtener(c, "k"))
+imprimir(cache.obtener_cache(c, "k"))
 imprimir(a_texto(cache.borrar(c, "k")))
-imprimir(a_texto(cache.obtener(c, "k") == nulo))
+imprimir(a_texto(cache.obtener_cache(c, "k") == nulo))
 variable v1 = cache.recordar(c, "calc", 60, func() {{ retornar "42" }})
 variable v2 = cache.recordar(c, "calc", 60, func() {{ retornar "otro" }})
 imprimir(a_texto(v1))
