@@ -320,7 +320,9 @@ pub(crate) fn compilar_llvm_a_objetivo(
     }
     orden.arg("-o").arg(salida).arg(&ll).arg(&rt_obj);
     if es_windows {
-        // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
+        // `-flto` con el target MSVC de clang exige el enlazador lld.
+        orden.arg("-fuse-ld=lld");
+        // winsock (`runtime.c`) y GDI/User32 (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");
         orden.arg("-lgdi32");
         orden.arg("-luser32");
@@ -400,6 +402,9 @@ pub(crate) fn compilar_llvm_a_objetivo(
             orden2.arg("-g");
         } else if es_windows || es_linux {
             orden2.arg("-s");
+        }
+        if es_windows {
+            orden2.arg("-fuse-ld=lld");
         }
         orden2.arg("-o").arg(salida).arg(&ll).arg(&src_obj);
         let out2 = orden2
