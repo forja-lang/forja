@@ -8,7 +8,7 @@ use std::process::Command;
 /// Librerías extra del runtime: winsock (`runtime.c`) no está en la libc de
 /// Windows y hay que pedirla al linkear.
 const LINK_RUNTIME: &[&str] = if cfg!(windows) {
-    &["-lws2_32", "-lgdi32"]
+    &["-lws2_32", "-lgdi32", "-luser32"]
 } else if cfg!(target_os = "linux") {
     &["-lm", "-l:libX11.so.6", "-pthread", "-ldl"]
 } else if cfg!(target_os = "macos") {

@@ -38,6 +38,7 @@ fn compilar_y_ejecutar(controlador: &str) -> Option<String> {
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
+        cmd.arg("-luser32");
     } else if cfg!(target_os = "linux") {
         cmd.args(["-lm", "-l:libX11.so.6", "-pthread", "-ldl"]);
     } else if cfg!(target_os = "macos") {
@@ -521,6 +522,7 @@ fn compilar_incluyendo_runtime(cuerpo: &str) -> Option<String> {
     if cfg!(windows) {
         cmd.arg("-lws2_32");
         cmd.arg("-lgdi32");
+        cmd.arg("-luser32");
     } else if cfg!(target_os = "macos") {
         cmd.args([
             "-framework",

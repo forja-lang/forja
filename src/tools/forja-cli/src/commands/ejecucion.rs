@@ -323,6 +323,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         // winsock (`runtime.c`) y GDI (`ui.c`) no están en la libc de Windows.
         orden.arg("-lws2_32");
         orden.arg("-lgdi32");
+        orden.arg("-luser32");
     } else if es_linux {
         // Ventana X11 (`ui.c`): se enlaza contra el runtime del sistema.
         orden.arg("-lm");

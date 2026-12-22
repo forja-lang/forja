@@ -3659,6 +3659,46 @@ static __int128 pow10_exacto(uint32_t n) {
     return f;
 }
 
+/* División/módulo de 128 bits sin libcalls de compiler-rt (`__divti3` etc.
+ * no está enlazado en el target MSVC de clang). */
+static unsigned __int128 forja_udiv128(unsigned __int128 n, unsigned __int128 d) {
+    if (d == 0) return 0;
+    unsigned __int128 q = 0, r = 0;
+    for (int i = 127; i >= 0; i--) {
+        unsigned __int128 acarreo = r >> 127;
+        r = (r << 1) | ((n >> i) & 1);
+        if (acarreo || r >= d) {
+            r -= d;
+            q |= (unsigned __int128)1 << i;
+        }
+    }
+    return q;
+}
+static unsigned __int128 forja_umod128(unsigned __int128 n, unsigned __int128 d) {
+    if (d == 0) return 0;
+    unsigned __int128 r = 0;
+    for (int i = 127; i >= 0; i--) {
+        unsigned __int128 acarreo = r >> 127;
+        r = (r << 1) | ((n >> i) & 1);
+        if (acarreo || r >= d) r -= d;
+    }
+    return r;
+}
+static __int128 forja_div128(__int128 a, __int128 b) {
+    int negativo = (a < 0) != (b < 0);
+    unsigned __int128 ua = a < 0 ? (unsigned __int128)(-(a + 1)) + 1 : (unsigned __int128)a;
+    unsigned __int128 ub = b < 0 ? (unsigned __int128)(-(b + 1)) + 1 : (unsigned __int128)b;
+    unsigned __int128 q = forja_udiv128(ua, ub);
+    return negativo ? -(__int128)q : (__int128)q;
+}
+static __int128 forja_mod128(__int128 a, __int128 b) {
+    int negativo = a < 0;
+    unsigned __int128 ua = a < 0 ? (unsigned __int128)(-(a + 1)) + 1 : (unsigned __int128)a;
+    unsigned __int128 ub = b < 0 ? (unsigned __int128)(-(b + 1)) + 1 : (unsigned __int128)b;
+    unsigned __int128 r = forja_umod128(ua, ub);
+    return negativo ? -(__int128)r : (__int128)r;
+}
+
 void *forja_exacto_desde_entero(int64_t v) {
     return forja_exacto_nuevo(v < 0 ? -1 : 0, v, 0);
 }
@@ -3702,12 +3742,12 @@ void *forja_exacto_dividir(void *pa, void *pb) {
     /* La VM usa checked_mul y devuelve error de desborde: acá, nulo. */
     __int128 dividendo;
     if (__builtin_mul_overflow(a.coef, factor, &dividendo)) return NULL;
-    __int128 ajuste = (b.coef < 0 ? -b.coef : b.coef) / 2;
+    __int128 ajuste = forja_div128(b.coef < 0 ? -b.coef : b.coef, 2);
     if ((dividendo < 0) != (b.coef < 0)) ajuste = -ajuste;
-    __int128 r = (dividendo + ajuste) / b.coef;
+    __int128 r = forja_div128(dividendo + ajuste, b.coef);
     uint32_t escala = extra;
-    while (escala > a.escala && r % 10 == 0) {
-        r /= 10;
+    while (escala > a.escala && forja_mod128(r, 10) == 0) {
+        r = forja_div128(r, 10);
         escala--;
     }
     return forja_exacto_nuevo((int64_t)(r >> 64), (int64_t)r, escala);
@@ -3722,7 +3762,7 @@ void *forja_exacto_resto(void *pa, void *pb) {
     if (b.coef == 0) return NULL; /* la VM devuelve nulo */
     homogeneizar2(&a.coef, &a.escala, &b.coef, &b.escala);
     /* `%` con -1 da siempre 0 y evita el desborde de INT128_MIN / -1. */
-    __int128 r = (b.coef == -1 || b.coef == 1) ? 0 : a.coef % b.coef;
+    __int128 r = (b.coef == -1 || b.coef == 1) ? 0 : forja_mod128(a.coef, b.coef);
     return forja_exacto_nuevo((int64_t)(r >> 64), (int64_t)r, a.escala);
 }
 
@@ -3741,13 +3781,31 @@ int64_t forja_exacto_comparar(void *pa, void *pb) {
 int64_t forja_exacto_a_entero(void *pe) {
     if (!pe) return 0;
     ForjaExacto e = *(ForjaExacto *)pe;
-    return (int64_t)(e.coef / pow10_exacto(e.escala));
+    return (int64_t)forja_div128(e.coef, pow10_exacto(e.escala));
+}
+
+/* Convierte un entero de 128 bits a double sin depender de __floattidf (no
+ * está en el runtime MSVC de clang). */
+static double forja_u128_a_double(unsigned __int128 u) {
+    double r = 0.0;
+    for (int i = 3; i >= 0; i--) {
+        uint32_t parte = (uint32_t)(u >> (i * 32));
+        r = r * 4294967296.0 + (double)parte;
+    }
+    return r;
 }
 
 double forja_exacto_a_decimal(void *pe) {
     if (!pe) return 0.0;
     ForjaExacto e = *(ForjaExacto *)pe;
-    return (double)e.coef / (double)pow10_exacto(e.escala);
+    int negativo = e.coef < 0;
+    unsigned __int128 abs_coef = negativo
+        ? (unsigned __int128)(-(e.coef + 1)) + 1
+        : (unsigned __int128)e.coef;
+    double numerador = forja_u128_a_double(abs_coef);
+    if (negativo) numerador = -numerador;
+    double denominador = forja_u128_a_double((unsigned __int128)pow10_exacto(e.escala));
+    return numerador / denominador;
 }
 
 /* Formato idéntico a `mostrar_exacto` de la VM: punto decimal, sin recortar
@@ -3763,8 +3821,8 @@ char *forja_exacto_a_texto(void *pe) {
     unsigned __int128 abs_v = negativo ? (unsigned __int128)(-(v + 1)) + 1 : (unsigned __int128)v;
     char digitos[64];
     do {
-        digitos[n++] = (char)('0' + (int)(abs_v % 10));
-        abs_v /= 10;
+        digitos[n++] = (char)('0' + (int)forja_umod128(abs_v, 10));
+        abs_v = forja_udiv128(abs_v, 10);
     } while (abs_v > 0);
     int total = n + (negativo ? 1 : 0);
     if (e.escala == 0) {
