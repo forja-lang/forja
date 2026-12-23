@@ -5,7 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+include!("../../../build_recurso.rs");
+
 fn main() {
+    incrustar_recurso_windows();
     let directorio_salida = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     for ruta in [
         "src/backend_llvm/runtime.c",

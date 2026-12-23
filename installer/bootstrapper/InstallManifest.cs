@@ -20,6 +20,8 @@ namespace Forja.Setup
 
         internal List<string> Features { get; set; }
 
+        internal bool BuscarActualizaciones { get; set; } = true;
+
         internal bool Has(string feature)
         {
             return Features != null && Features.Contains(feature);
@@ -33,6 +35,47 @@ namespace Forja.Setup
         internal static string UserPath
         {
             get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Forja\install.json"); }
+        }
+
+        internal static string ConfigPath(string scope)
+        {
+            var baseDir = scope == "machine"
+                ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return System.IO.Path.Combine(baseDir, "Forja", "config.txt");
+        }
+
+        /// <summary>Guarda solo la opción de actualizaciones en config.txt, conservando las demás.</summary>
+        internal static void WriteConfig(string scope, bool buscarActualizaciones)
+        {
+            try
+            {
+                var file = ConfigPath(scope);
+                var dir = System.IO.Path.GetDirectoryName(file);
+                if (!Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                var lines = new List<string>();
+                if (File.Exists(file))
+                {
+                    foreach (var line in File.ReadAllLines(file))
+                    {
+                        if (!line.TrimStart().StartsWith("buscar_actualizaciones=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines.Add(line);
+                        }
+                    }
+                }
+
+                lines.Add("buscar_actualizaciones=" + (buscarActualizaciones ? "si" : "no"));
+                File.WriteAllText(file, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+            }
+            catch
+            {
+                // sin config el CLI usa el valor por defecto (activado)
+            }
         }
 
         /// <summary>
@@ -161,6 +204,7 @@ namespace Forja.Setup
                    "  \"version\": \"" + Escape(Version) + "\",\n" +
                    "  \"path\": \"" + Escape(Path) + "\",\n" +
                    "  \"scope\": \"" + Escape(Scope) + "\",\n" +
+                   "  \"buscar_actualizaciones\": " + (BuscarActualizaciones ? "true" : "false") + ",\n" +
                    "  \"features\": [" + string.Join(",", features) + "]\n" +
                    "}\n";
         }
@@ -173,6 +217,7 @@ namespace Forja.Setup
                 Path = StringValue(json, "path"),
                 Scope = StringValue(json, "scope"),
                 Features = ArrayValue(json, "features"),
+                BuscarActualizaciones = BoolValue(json, "buscar_actualizaciones", true),
             };
 
             return manifest.Path == null ? null : manifest;
@@ -229,6 +274,35 @@ namespace Forja.Setup
             }
 
             return values;
+        }
+
+        private static bool BoolValue(string json, string key, bool defaultValue)
+        {
+            var marker = "\"" + key + "\"";
+            var start = json.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                return defaultValue;
+            }
+
+            var colon = json.IndexOf(':', start + marker.Length);
+            if (colon < 0)
+            {
+                return defaultValue;
+            }
+
+            var value = json.Substring(colon + 1).TrimStart();
+            if (value.StartsWith("true", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (value.StartsWith("false", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return defaultValue;
         }
 
         private static string Escape(string value)

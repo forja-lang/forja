@@ -100,8 +100,11 @@ static ForjaObjCab *forja_gc_libres_grande = NULL;
 static int64_t forja_gc_pendiente = 0;
 static int forja_gc_activo = 0;
 static int forja_gc_bloqueado = 0;
-/* `memoria: sin_gc` en forja.yaml: nunca se llama al recolector. */
+/* `memoria: sin_gc` / `arena` en forja.yaml. */
 static int forja_gc_apagado = 0;
+/* `memoria: arena`: sin GC automático; `forja_memoria_fin_solicitud` hace un
+ * GC completo al terminar cada solicitud HTTP y libera bloques vacíos al SO. */
+static int forja_gc_modo_arena = 0;
 static int forja_gc_listo = 0;
 static uintptr_t forja_gc_fondo_pila = 0;
 static void **forja_gc_raices = NULL;
@@ -551,6 +554,67 @@ static char *forja_texto_alloc(int64_t bytes) {
     return r;
 }
 
+/* Asignación fallible (misma arena/GC que `forja_alloc`, pero devuelve NULL
+ * si el SO niega memoria en vez de abortar). La usan las operaciones
+ * `intentar_*` de textos. */
+static void *forja_alloc_intentar(int64_t bytes) {
+    int64_t n = bytes > 0 ? bytes : 1;
+    n = (n + 7) & ~(int64_t)7;
+    int64_t total = FORJA_GC_CAB + n;
+    forja_arena_entrar();
+    if (n > FORJA_ARENA_BLOQUE / 4) {
+        char *base = (char *)calloc(1, (size_t)(total + 8));
+        if (!base) {
+            forja_arena_salir();
+            return NULL;
+        }
+        ForjaObjCab *h = (ForjaObjCab *)(base + 8);
+        h->tam = (uint32_t)n;
+        h->estado = FORJA_GC_MAGIA | FORJA_GC_GRANDE;
+        registrar_bloque(base, total + 8, 0);
+        forja_arena_salir();
+        return base + 16;
+    }
+    void *libre = forja_gc_tomar_libre(n);
+    if (libre) {
+        forja_gc_pendiente += total;
+        forja_arena_salir();
+        return libre;
+    }
+    if (total > arena_restante) {
+        char *bloque = (char *)calloc(1, FORJA_ARENA_BLOQUE);
+        if (!bloque) {
+            forja_arena_salir();
+            return NULL;
+        }
+        arena_bloque_actual = registrar_bloque(bloque, FORJA_ARENA_BLOQUE, 1);
+        arena_actual = bloque + 8;
+        arena_restante = FORJA_ARENA_BLOQUE - 8;
+        arena_bloque_actual->usado = 8;
+    }
+    ForjaObjCab *h = (ForjaObjCab *)arena_actual;
+    h->tam = (uint32_t)n;
+    h->estado = FORJA_GC_MAGIA;
+    void *payload = (void *)(arena_actual + FORJA_GC_CAB);
+    arena_actual += total;
+    arena_restante -= total;
+    if (arena_bloque_actual) arena_bloque_actual->usado += total;
+    forja_gc_pendiente += total;
+    forja_arena_salir();
+    return payload;
+}
+
+static char *forja_texto_alloc_intentar(int64_t bytes) {
+    char *r = (char *)forja_alloc_intentar(bytes);
+    if (!r) return NULL;
+    forja_gc_marcar(r, FORJA_GC_TEXTO);
+    if (bytes > FORJA_ARENA_BLOQUE / 4) {
+        forja_gc_marcar(r, FORJA_GC_REGISTRADO);
+        forja_registrar(r, FORJA_T_TEXTO);
+    }
+    return r;
+}
+
 /* ── tiempo ───────────────────────────────────────────────────────────── */
 
 /* Alta resolución: `GetTickCount64` tiene ~15 ms de granularidad, inservible
@@ -594,6 +658,19 @@ char *forja_concat(const char *a, const char *b) {
 
 /* Concatenación de N partes en una sola asignación (cadenas planas del
  * lowering): evita los temporales intermedios de `a + b + c + …`. */
+/* `texto.intentar_concatenar(otro)`: como `a + b`, pero devuelve NULL (nulo)
+ * si el SO niega la memoria en vez de abortar. */
+char *forja_intentar_concatenar(const char *a, const char *b) {
+    const char *x = a ? a : "nulo";
+    const char *y = b ? b : "nulo";
+    size_t la = strlen(x), lb = strlen(y);
+    char *r = forja_texto_alloc_intentar((int64_t)(la + lb + 1));
+    if (!r) return NULL;
+    memcpy(r, x, la);
+    memcpy(r + la, y, lb + 1);
+    return r;
+}
+
 char *forja_concat_v(const char *const *partes, int64_t n) {
     size_t total = 0;
     for (int64_t i = 0; i < n; i++) {
@@ -1407,6 +1484,92 @@ void forja_reservar(void *pv, int64_t n) {
     forja_arreglo_crecer(a, n);
 }
 
+/* Crecimiento fallible compartido por `intentar_reservar`/`intentar_empujar`. */
+static int forja_intentar_asegurar_cap(ForjaArreglo *a, int64_t n) {
+    if (n <= a->cap) return 1;
+    int64_t vieja = a->cap;
+    int64_t cap = vieja ? vieja : 4;
+    while (cap < n) {
+        int64_t siguiente = cap * 3;
+        cap = siguiente > cap ? siguiente : n;
+    }
+    int64_t *d = (int64_t *)realloc((void *)a->datos, (size_t)cap * sizeof(int64_t));
+    if (!d) return 0;
+    a->datos = d;
+    if (a->tags) {
+        uint8_t *t = (uint8_t *)realloc((void *)a->tags, (size_t)cap);
+        if (!t) return 0;
+        memset(t + vieja, 0, (size_t)(cap - vieja));
+        a->tags = t;
+    }
+    a->cap = cap;
+    return 1;
+}
+
+/* `arreglo.intentar_reservar(n)`: como `reservar`, pero devuelve 0 si el SO
+ * niega la memoria (no aborta). Lo usa `std/colecciones.reservar_seguro`. */
+int64_t forja_intentar_reservar(void *pv, int64_t n) {
+    ForjaArreglo *a = (ForjaArreglo *)pv;
+    if (!a || n < 0) return 0;
+    return forja_intentar_asegurar_cap(a, n);
+}
+
+/* `arreglo.intentar_empujar(valor)`: como `empujar`, pero devuelve 0 si el SO
+ * niega la memoria (no aborta). Lo usa `std/colecciones.agregar_seguro`. */
+int64_t forja_intentar_empujar(void *pv, int64_t v, int64_t tag) {
+    ForjaArreglo *a = (ForjaArreglo *)pv;
+    if (!a) return 0;
+    if (a->len >= a->cap && !forja_intentar_asegurar_cap(a, a->len + 1)) return 0;
+    if (tag != 0 && !a->tags) {
+        uint8_t *t = (uint8_t *)calloc((size_t)(a->cap > 0 ? a->cap : 4), 1);
+        if (!t) return 0;
+        a->tags = t;
+    }
+    a->datos[a->len] = v;
+    if (a->tags) a->tags[a->len] = (uint8_t)tag;
+    a->len++;
+    return 1;
+}
+
+/* `arreglo.intentar_fijar(i, valor)`: como `arr[i] = valor`, pero devuelve 0
+ * si el SO niega la memoria (no aborta). Lo usa `std/colecciones.fijar_seguro`. */
+int64_t forja_intentar_fijar(void *pv, int64_t i, int64_t v, int64_t tag) {
+    ForjaArreglo *a = (ForjaArreglo *)pv;
+    if (!a || i < 0) return 0;
+    if (i >= a->len) {
+        int64_t habia = a->len;
+        if (i >= a->cap && !forja_intentar_asegurar_cap(a, i + 1)) return 0;
+        if (a->tags || i > habia) {
+            if (!a->tags) {
+                uint8_t *t = (uint8_t *)calloc((size_t)(a->cap > 0 ? a->cap : 4), 1);
+                if (!t) return 0;
+                a->tags = t;
+            }
+            for (int64_t k = habia; k < i; k++) {
+                a->datos[k] = 0;
+                a->tags[k] = (uint8_t)FORJA_VALOR_NULO;
+            }
+        }
+        a->len = i + 1;
+        a->datos[i] = v;
+        if (tag != 0 && !a->tags) {
+            uint8_t *t = (uint8_t *)calloc((size_t)(a->cap > 0 ? a->cap : 4), 1);
+            if (!t) return 0;
+            a->tags = t;
+        }
+        if (a->tags) a->tags[i] = (uint8_t)tag;
+        return 1;
+    }
+    a->datos[i] = v;
+    if (tag != 0 && !a->tags) {
+        uint8_t *t = (uint8_t *)calloc((size_t)(a->cap > 0 ? a->cap : 4), 1);
+        if (!t) return 0;
+        a->tags = t;
+    }
+    if (a->tags) a->tags[i] = (uint8_t)tag;
+    return 1;
+}
+
 /* Las casillas internas del runtime (pares, campos, filas) no llevan tag: se
  * deciden por el valor, como antes de los tags por casilla. */
 void forja_empujar(void *pv, int64_t v) { forja_empujar_tag(pv, v, 0); }
@@ -1581,6 +1744,89 @@ void forja_mapa_fijar_texto(void *pm, const char *clave, int64_t valor, int64_t 
     }
     m->tabla[d].valor = valor;
     m->meta[d] = par_meta_tag(m->meta[d], tag);
+}
+
+/* Crecimiento fallible de mapa: no muta el mapa si falla la asignación. */
+static int forja_mapa_intentar_crecer(ForjaMapa *m) {
+    int64_t nueva_cap = m->cap * 2;
+    ForjaPar *nueva = (ForjaPar *)calloc((size_t)nueva_cap, sizeof(ForjaPar));
+    uint8_t *nueva_meta = (uint8_t *)calloc((size_t)nueva_cap, 1);
+    if (!nueva || !nueva_meta) {
+        free(nueva);
+        free(nueva_meta);
+        return 0;
+    }
+    ForjaPar *vieja = m->tabla;
+    uint8_t *vieja_meta = m->meta;
+    int64_t vieja_cap = m->cap;
+    m->tabla = nueva;
+    m->meta = nueva_meta;
+    m->cap = nueva_cap;
+    m->len = 0;
+    for (int64_t i = 0; i < vieja_cap; i++) {
+        uint8_t meta = vieja_meta[i];
+        if (!(meta & PAR_META_USADO)) continue;
+        const char *kt = (meta & PAR_META_TEXTO) ? vieja[i].clave_texto : NULL;
+        int64_t d = forja_mapa_slot(m, kt ? forja_hash_texto(kt) : forja_hash_i64(vieja[i].clave),
+                                   kt ? -1 : vieja[i].clave, kt);
+        m->tabla[d] = vieja[i];
+        m->meta[d] = meta;
+        m->len++;
+    }
+    if (vieja_cap == 16 && forja_mapa_cache_usados < FORJA_MAPA_CACHE_N) {
+        forja_mapa_cache[forja_mapa_cache_usados].tabla = vieja;
+        forja_mapa_cache[forja_mapa_cache_usados].meta = vieja_meta;
+        forja_mapa_cache_usados++;
+    } else {
+        free(vieja);
+        free(vieja_meta);
+    }
+    return 1;
+}
+
+static int64_t forja_mapa_intentar_poner(ForjaMapa *m, int64_t clave, int64_t valor,
+                                         int64_t tag, int es_texto) {
+    if (!m) return 0;
+    const char *ks = es_texto ? (const char *)(intptr_t)clave : NULL;
+    int64_t hash = es_texto ? forja_hash_texto(ks) : forja_hash_i64(clave);
+    int64_t d = forja_mapa_slot(m, hash, es_texto ? -1 : clave, ks);
+    if (!(m->meta[d] & PAR_META_USADO) && (m->len + 1) * 4 > m->cap * 3) {
+        if (!forja_mapa_intentar_crecer(m)) return 0;
+        d = forja_mapa_slot(m, hash, es_texto ? -1 : clave, ks);
+    }
+    if (!(m->meta[d] & PAR_META_USADO)) {
+        m->meta[d] = par_meta(es_texto ? 1 : 0, 0);
+        if (es_texto) {
+            m->tabla[d].clave_texto = ks;
+        } else {
+            m->tabla[d].clave = clave;
+        }
+        m->len++;
+    }
+    m->tabla[d].valor = valor;
+    m->meta[d] = par_meta_tag(m->meta[d], tag);
+    return 1;
+}
+
+/* `mapa.intentar_fijar(clave, valor)`: como `mapa[clave] = valor`, pero
+ * devuelve 0 si el SO niega memoria (no aborta). Clave entera o Texto. */
+int64_t forja_intentar_fijar_mapa(void *pm, int64_t clave, int64_t valor, int64_t tag) {
+    return forja_mapa_intentar_poner((ForjaMapa *)pm, clave, valor, tag, 0);
+}
+
+int64_t forja_intentar_fijar_mapa_texto(void *pm, const char *clave, int64_t valor, int64_t tag) {
+    return forja_mapa_intentar_poner((ForjaMapa *)pm, (int64_t)(intptr_t)clave, valor, tag, 1);
+}
+
+/* Versión dinámica para contenedores sin tipo estático (parámetro sin anotar):
+ * decide mapa vs arreglo por el tag del objeto y texto vs entero por el tag de
+ * la clave. */
+int64_t forja_intentar_fijar_contenedor(void *p, int64_t clave, int64_t valor, int64_t tag) {
+    if (forja_tag_de(p) == FORJA_T_MAPA) {
+        int es_texto = forja_tag_de((void *)(intptr_t)clave) == FORJA_T_TEXTO;
+        return forja_mapa_intentar_poner((ForjaMapa *)p, clave, valor, tag, es_texto);
+    }
+    return forja_intentar_fijar(p, clave, valor, tag);
 }
 
 int64_t forja_mapa_obtener_texto(void *pm, const char *clave) {
@@ -1916,6 +2162,25 @@ static void forja_gc_recolectar(void) {
 
 /* Lo llama el `main` generado cuando `memoria: sin_gc`. */
 void forja_memoria_sin_gc(void) { forja_gc_apagado = 1; }
+
+/* Lo llama el `main` generado cuando `memoria: arena`. */
+void forja_memoria_arena(void) {
+    forja_gc_modo_arena = 1;
+    forja_gc_apagado = 1;
+}
+
+/* `_memoria_fin_solicitud()`: con `memoria: arena`, hace un GC completo y
+ * devuelve al SO los bloques de arena que quedaron vacíos. En los demás modos
+ * no hace nada (devuelve 0), así el servidor HTTP puede llamarla siempre. */
+int64_t forja_memoria_fin_solicitud(void) {
+    if (!forja_gc_modo_arena) return 0;
+    int antes = forja_gc_apagado;
+    forja_gc_apagado = 0;
+    forja_gc_pendiente = 0;
+    forja_gc_recolectar();
+    forja_gc_apagado = antes;
+    return 1;
+}
 
 static void forja_gc_paso(void) {
     if (forja_gc_apagado || !forja_gc_listo || forja_gc_activo || forja_gc_bloqueado) return;

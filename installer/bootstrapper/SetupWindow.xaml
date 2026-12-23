@@ -3,34 +3,40 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:ClassModifier="internal"
         Title="Forja"
-        Width="820" Height="680"
-        MinWidth="720" MinHeight="600"
+        Width="920" Height="720"
+        MinWidth="820" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Bg}"
         Foreground="{DynamicResource Text}"
         FontFamily="Segoe UI" FontSize="13"
-        UseLayoutRounding="True">
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
 
     <Window.Resources>
         <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="{DynamicResource Accent}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
-            <Setter Property="Padding" Value="20,9" />
+            <Setter Property="Padding" Value="22,10" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}" />
                             </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -39,21 +45,28 @@
         </Style>
 
         <Style x:Key="SecondaryButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Background" Value="{DynamicResource Panel}" />
             <Setter Property="Foreground" Value="{DynamicResource Text}" />
-            <Setter Property="Padding" Value="16,9" />
+            <Setter Property="Padding" Value="18,10" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{DynamicResource Border}" BorderThickness="1"
-                                CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Panel}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PanelAlt}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,24 +74,8 @@
             </Setter>
         </Style>
 
-        <Style x:Key="LinkButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <ContentPresenter />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontSize" Value="22" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource Text}" />
             <Setter Property="Margin" Value="0,0,0,6" />
@@ -87,11 +84,117 @@
         <Style x:Key="Body" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Muted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="LineHeight" Value="19" />
+        </Style>
+
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Panel}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16" />
+        </Style>
+
+        <Style x:Key="InputBox" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource Bg}" />
+            <Setter Property="Foreground" Value="{DynamicResource Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Text}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="FeatureCheck" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Foreground" Value="{DynamicResource Text}" />
-            <Setter Property="Margin" Value="0,0,0,7" />
+            <Setter Property="Margin" Value="0,0,0,9" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5"
+                                    Background="{DynamicResource Bg}"
+                                    BorderBrush="{DynamicResource Border}" BorderThickness="1.5"
+                                    VerticalAlignment="Center">
+                                <Path x:Name="Check" Width="11" Height="9" Stretch="Uniform"
+                                      Data="M 1,4.5 L 4,7.5 L 10,1.5"
+                                      Stroke="{DynamicResource AccentText}" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SlimProgress" TargetType="ProgressBar">
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource PanelAlt}" />
+            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="4" />
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}" CornerRadius="4" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -103,91 +206,145 @@
         </Grid.RowDefinitions>
 
         <!-- Encabezado -->
-        <Border Grid.Row="0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}"
-                BorderThickness="0,0,0,1" Padding="24,14">
-            <StackPanel Orientation="Horizontal">
-                <Image x:Name="Logo" Width="36" Height="36" Margin="0,0,14,0"
+        <Border Grid.Row="0" Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1"
+                Padding="28,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Image x:Name="Logo" Width="44" Height="44"
                        RenderOptions.BitmapScalingMode="HighQuality" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Forja" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Text}" />
-                    <TextBlock x:Name="VersionText" Style="{StaticResource Body}" FontSize="12" />
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
+                    <TextBlock Text="Forja" FontSize="21" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Text}" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Body}" FontSize="12"
+                               Margin="0,1,0,0" />
                 </StackPanel>
-            </StackPanel>
+
+            </Grid>
         </Border>
 
         <!-- Contenido -->
-        <Grid Grid.Row="1" Margin="24,18,24,0">
+        <Grid Grid.Row="1" Margin="28,20,28,18">
 
             <!-- Página: listo para instalar / desinstalar -->
             <Grid x:Name="ReadyPage">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="0.95*" />
+                </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" MinHeight="90" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0">
+                <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,16">
                     <TextBlock x:Name="ReadyHeading" Style="{StaticResource Heading}" />
-                    <TextBlock x:Name="ReadyIntro" Style="{StaticResource Body}" Margin="0,0,0,10" />
+                    <TextBlock x:Name="ReadyIntro" Style="{StaticResource Body}" />
                 </StackPanel>
 
-                <!-- Aviso de alcance / permisos -->
-                <Border x:Name="ScopeBanner" Grid.Row="1" Background="{DynamicResource Panel}"
-                        BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="4"
-                        Padding="12,9" Margin="0,0,0,12">
-                    <StackPanel>
-                        <TextBlock x:Name="ScopeText" Style="{StaticResource Body}" FontSize="12" />
-                    </StackPanel>
-                </Border>
+                <!-- Columna izquierda: opciones -->
+                <ScrollViewer Grid.Row="1" Grid.Column="0" Margin="0,0,18,0"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <Border x:Name="ScopeBanner" Background="{DynamicResource PanelAlt}"
+                            CornerRadius="8" Padding="13,11" Margin="0,0,0,12">
+                        <TextBlock x:Name="ScopeText" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Muted}" FontSize="12" LineHeight="18" />
+                    </Border>
 
-                <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}"
-                        BorderThickness="1" CornerRadius="4">
-                    <TextBox x:Name="LicenseBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                             Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="11.5"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                             Padding="10" TextWrapping="Wrap" />
-                </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="COMPONENTES" Style="{StaticResource Label}" />
+                            <Grid Margin="0,0,0,11">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="18" Height="18" CornerRadius="5"
+                                        Background="{DynamicResource Accent}" VerticalAlignment="Center">
+                                    <Path Width="11" Height="9" Stretch="Uniform"
+                                          Data="M 1,4.5 L 4,7.5 L 10,1.5"
+                                          Stroke="{DynamicResource AccentText}" StrokeThickness="2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Text}">
+                                    <Run Text="Forja (compilador + biblioteca estándar)" /><Run Text=" *" Foreground="{DynamicResource Muted}" />
+                                </TextBlock>
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <CheckBox x:Name="FeatEjemplos" Grid.Row="0" Grid.Column="0"
+                                          Style="{StaticResource FeatureCheck}" Content="Ejemplos (.fa)" />
+                                <CheckBox x:Name="FeatLsp" Grid.Row="1" Grid.Column="0"
+                                          Style="{StaticResource FeatureCheck}" Content="Servidor LSP" />
+                                <CheckBox x:Name="FeatDap" Grid.Row="0" Grid.Column="1"
+                                          Style="{StaticResource FeatureCheck}" Content="Depurador (DAP)" />
+                                <CheckBox x:Name="FeatRt" Grid.Row="1" Grid.Column="1"
+                                          Style="{StaticResource FeatureCheck}" Content="Runtime (forja-rt)" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
 
-                <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                    <CheckBox x:Name="AcceptCheck" Foreground="{DynamicResource Text}"
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="CARPETA DE INSTALACIÓN" Style="{StaticResource Label}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="DirBox" Grid.Column="0" Style="{StaticResource InputBox}" />
+                                <Button x:Name="BrowseButton" Grid.Column="1" Content="Examinar…"
+                                        Margin="8,0,0,0" Style="{StaticResource SecondaryButton}"
+                                        Click="Browse_Click" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <CheckBox x:Name="FeatUpdates" Style="{StaticResource FeatureCheck}"
+                              Margin="0,14,0,0" IsChecked="True" TextBlock.FontSize="12"
+                              Content="Buscar actualizaciones al ejecutar forja" />
+                </StackPanel>
+                </ScrollViewer>
+
+                <!-- Columna derecha: licencia -->
+                <Grid Grid.Row="1" Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Text="LICENCIA GNU GPL v3" Style="{StaticResource Label}" />
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
+                        <TextBox x:Name="LicenseBox" IsReadOnly="True" BorderThickness="0"
+                                 Background="Transparent" Foreground="{DynamicResource Text}"
+                                 FontFamily="Consolas" FontSize="11"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 Padding="12" TextWrapping="Wrap" />
+                    </Border>
+
+                    <CheckBox x:Name="AcceptCheck" Grid.Row="2" Margin="0,14,0,2"
+                              Style="{StaticResource FeatureCheck}" Cursor="Hand"
                               Content="Acepto los términos de la licencia GNU GPL v3"
                               Checked="AcceptCheck_Changed" Unchecked="AcceptCheck_Changed" />
-
-                    <TextBlock Text="Componentes a instalar" Foreground="{DynamicResource Muted}" Margin="0,12,0,6" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Forja (compilador + stdlib + ejemplos)" Foreground="{DynamicResource Text}"
-                                       FontWeight="SemiBold" Margin="0,0,0,7" />
-                            <CheckBox x:Name="FeatLsp" Style="{StaticResource FeatureCheck}"
-                                      Content="Servidor de lenguaje (LSP)" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <CheckBox x:Name="FeatDap" Style="{StaticResource FeatureCheck}"
-                                      Content="Depurador (DAP)" />
-                            <CheckBox x:Name="FeatRt" Style="{StaticResource FeatureCheck}"
-                                      Content="Runtime (forja-rt)" />
-                        </StackPanel>
-                    </Grid>
-
-                    <TextBlock Text="Carpeta de instalación" Foreground="{DynamicResource Muted}" Margin="0,12,0,6" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="DirBox" Grid.Column="0" Padding="8,7"
-                                 Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
-                                 BorderBrush="{DynamicResource Border}" BorderThickness="1" />
-                        <Button x:Name="BrowseButton" Grid.Column="1" Content="Examinar…" Margin="8,0,0,0"
-                                Style="{StaticResource SecondaryButton}" Click="Browse_Click" />
-                    </Grid>
-                </StackPanel>
+                </Grid>
             </Grid>
 
             <!-- Página: progreso con detalle en vivo -->
@@ -199,39 +356,74 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0">
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
                     <TextBlock x:Name="ProgressHeading" Style="{StaticResource Heading}" />
-                    <TextBlock x:Name="ProgressIntro" Style="{StaticResource Body}" Margin="0,0,0,14" />
+                    <TextBlock x:Name="ProgressIntro" Style="{StaticResource Body}" />
                 </StackPanel>
 
-                <ProgressBar x:Name="Bar" Grid.Row="1" Height="6" Minimum="0" Maximum="100" Value="0"
-                             Foreground="{DynamicResource Accent}" Background="{DynamicResource Border}"
-                             BorderThickness="0" />
+                <Border Grid.Row="1" Style="{StaticResource Card}" Padding="18,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Progreso" Style="{StaticResource Label}" Margin="0" />
+                            <TextBlock x:Name="ProgressText" Style="{StaticResource Body}"
+                                       HorizontalAlignment="Right" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Accent}" />
+                        </Grid>
+                        <ProgressBar x:Name="Bar" Style="{StaticResource SlimProgress}"
+                                     Minimum="0" Maximum="100" Value="0" />
+                    </StackPanel>
+                </Border>
 
-                <TextBlock x:Name="ProgressText" Grid.Row="2" Style="{StaticResource Body}" Margin="0,8,0,10" />
-
-                <Border Grid.Row="3" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}"
-                        BorderThickness="1" CornerRadius="4">
+                <Border Grid.Row="2" Grid.RowSpan="2" Style="{StaticResource Card}" Padding="6" MinHeight="160">
                     <ListBox x:Name="ActivityList" Background="Transparent" BorderThickness="0"
                              Foreground="{DynamicResource Muted}" FontFamily="Consolas" FontSize="11.5"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="IsHitTestVisible" Value="False" />
+                                <Setter Property="Padding" Value="6,2" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter Margin="{TemplateBinding Padding}" />
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
                 </Border>
             </Grid>
 
             <!-- Página: final -->
-            <StackPanel x:Name="FinishPage" Visibility="Collapsed" VerticalAlignment="Top">
-                <TextBlock x:Name="FinishHeading" Style="{StaticResource Heading}" FontSize="24" />
-                <TextBlock x:Name="FinishText" Style="{StaticResource Body}" Margin="0,8,0,0" />
-                <TextBlock x:Name="FinishHint" Style="{StaticResource Body}" Margin="0,16,0,0" FontSize="12" />
-            </StackPanel>
+            <Grid x:Name="FinishPage" Visibility="Collapsed">
+                <Border Style="{StaticResource Card}" Padding="28,24"
+                        VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                        Margin="0,0,0,40">
+                    <StackPanel>
+                        <TextBlock x:Name="FinishHeading" Style="{StaticResource Heading}" FontSize="26" />
+                        <TextBlock x:Name="FinishText" Style="{StaticResource Body}" Margin="0,8,0,0" />
+                        <Border Background="{DynamicResource PanelAlt}" CornerRadius="8"
+                                Padding="12,10" Margin="0,18,0,0">
+                            <TextBlock x:Name="FinishHint" Style="{StaticResource Body}" FontSize="12" Margin="0" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- Pie con botones -->
-        <Border Grid.Row="2" Padding="24,14" Background="{DynamicResource Bg}">
+        <Border Grid.Row="2" Padding="28,10,28,18" Background="{DynamicResource Bg}" BorderThickness="0">
             <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
                 <TextBlock x:Name="FooterStatus" Style="{StaticResource Body}" VerticalAlignment="Center"
-                           HorizontalAlignment="Left" MaxWidth="430" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                           HorizontalAlignment="Left" MaxWidth="520" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="CancelButton" Content="Cancelar" Margin="0,0,10,0"
                             Style="{StaticResource SecondaryButton}" Click="Cancel_Click" />
                     <Button x:Name="InstallButton" Content="Instalar" IsEnabled="False"

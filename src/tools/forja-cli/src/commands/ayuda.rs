@@ -26,7 +26,7 @@ pub(crate) fn cmd_ayuda(tema: &str) {
 pub(crate) fn mostrar_ayuda() {
     println!("Forja (fa) — Lenguaje educativo con VM propia\n");
     println!("COMANDOS (sin flags: todo se pide por entorno, ver abajo):");
-    println!("  ejecutar <archivo>         Ejecutar .fa en la VM");
+    println!("  ejecutar <archivo>         Ejecutar .fa en la VM o JIT");
     println!("  test [archivo]             Ejecutar tests (funciones con @test)");
     println!("  repl [archivo.fa]          Modo interactivo (historial por archivo)");
     println!("  diagrama <archivo> [salida]  Generar diagrama Mermaid");
@@ -35,7 +35,10 @@ pub(crate) fn mostrar_ayuda() {
   aot <archivo> [salida]       Forzar AOT nativo LLVM"
     );
     println!("  asm <archivo> [salida]       Compilar a assembly nativo");
+    println!("  medir [veces] <archivo>      Medir tiempos de ejecución (benchmark)");
+    println!("  contratos <archivo>          Buscar contraejemplos de asegura (simbólico + aleatorio)");
     println!("  formatear <archivo|dir> [salida]  Formatear código .fa");
+    println!("  lint <archivo|dir>           Advertencias del linter");
     println!("  transpilar <archivo> [dir]   Exportar a proyecto Rust (opcional)");
     println!("  documentar <archivo> [salida]  Generar documentación HTML");
     println!("  nuevo <nombre>             Crear nuevo proyecto");
@@ -47,6 +50,7 @@ pub(crate) fn mostrar_ayuda() {
     println!("  desinstalar                Desinstalar Forja");
     println!("  canal [estable|beta]       Canal de actualizaciones");
     println!("  autoactualizar [on/off]    Actualización silenciosa al ejecutar forja");
+    println!("  actualizaciones [on/off]   Avisar de versiones nuevas al ejecutar forja");
     println!("  telemetria [activar]       Reportes de fallo locales (opt-in, no se envían)");
     println!("  portable                   Estado al lado del ejecutable (USB, sin instalador)");
     println!("  publish [ruta]             Publicar el paquete en el registry local");
@@ -73,6 +77,7 @@ pub(crate) fn mostrar_ayuda() {
     println!("  contratos: verdadero           # requiere/asegura/invariantes");
     println!("  pila: falso                    # pila de llamadas en errores");
     println!("  matematica_rapida: falso       # aritmética rápida");
+    println!("  memoria: ''                    # '' | gc | sin_gc | arena (AOT)");
     println!("  perfil: ''                     # '' | recoger | usar");
     println!("  permitir_red: ''               # hosts del sandbox (coma)");
     println!("  permitir_puertos: ''           # puertos del sandbox (coma)");
@@ -100,6 +105,9 @@ pub(crate) fn mostrar_ayuda() {
     println!("  forja asm ejemplos/hola_mundo.fa programa     (arquitectura: arm64 en forja.yaml)");
     println!("  forja formatear ejemplos/hola_mundo.fa");
     println!("  forja test ejemplos/mis_pruebas.fa");
+    println!(
+        "  forja contratos archivo.fa    (busca contraejemplos de asegura: simbólico acotado + entradas aleatorias)"
+    );
     println!("  forja test                  (ejecuta todos los .fa en ejemplos/)");
     println!("  forja palabras");
     println!();

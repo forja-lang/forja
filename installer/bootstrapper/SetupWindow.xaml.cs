@@ -11,14 +11,6 @@ namespace Forja.Setup
 {
     internal partial class SetupWindow : Window
     {
-        private static readonly string[] ProtectedRoots =
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        };
-
         private readonly ForjaBootstrapper ba;
         private bool busy;
         private bool finished;
@@ -60,6 +52,8 @@ namespace Forja.Setup
                 ? manifest.Path
                 : DefaultFolder();
 
+            FeatUpdates.IsChecked = manifest == null || manifest.BuscarActualizaciones;
+            FeatEjemplos.IsChecked = manifest == null || manifest.Has("Ejemplos");
             FeatLsp.IsChecked = manifest == null || manifest.Has("LanguageServer");
             FeatDap.IsChecked = manifest == null || manifest.Has("Debugger");
             FeatRt.IsChecked = manifest == null || manifest.Has("Runtime");
@@ -148,7 +142,7 @@ namespace Forja.Setup
 
             LicenseBox.Visibility = uninstall || repair ? Visibility.Collapsed : Visibility.Visible;
             AcceptCheck.Visibility = uninstall || repair ? Visibility.Collapsed : Visibility.Visible;
-            FeatLsp.Visibility = FeatDap.Visibility = FeatRt.Visibility =
+            FeatUpdates.Visibility = FeatEjemplos.Visibility = FeatLsp.Visibility = FeatDap.Visibility = FeatRt.Visibility =
                 uninstall || repair ? Visibility.Collapsed : Visibility.Visible;
             DirBox.IsEnabled = !uninstall;
             BrowseButton.Visibility = uninstall ? Visibility.Collapsed : Visibility.Visible;
@@ -165,8 +159,8 @@ namespace Forja.Setup
         internal void UpdateScopeBanner()
         {
             ScopeText.Text = ba.IsPrivileged
-                ? "Se instala en Archivos de programa para todos los usuarios y el PATH se agrega al entorno del sistema."
-                : "Se instala en Archivos de programa para todos los usuarios. Al continuar, Windows va a pedir permisos de administrador (UAC).";
+                ? "Como administrador, por defecto se instala en Archivos de programa para todos los usuarios y el PATH se agrega al entorno del sistema."
+                : "Se instala en tu carpeta de usuario (%LOCALAPPDATA%\\Programs\\Forja) sin pedir permisos. Si elegís Archivos de programa, Windows va a pedir permisos de administrador (UAC).";
         }
 
         /// <summary>Tras conceder permisos, la carpeta por defecto pasa a Archivos de programa.</summary>
@@ -229,7 +223,7 @@ namespace Forja.Setup
             FinishText.Text = action == LaunchAction.Uninstall
                 ? "Se quitaron los archivos, la entrada del PATH y la asociación de archivos .fa."
                 : "Abrí una consola nueva y ejecutá  forja ayuda  para empezar. Después,  forja actualizar  busca versiones nuevas.";
-            FinishHint.Text = ba.IsPrivileged
+            FinishHint.Text = ForjaBootstrapper.EsCarpetaMaquina(ba.InstallFolder)
                 ? "El PATH quedó en el entorno del sistema; aplica a las consolas nuevas."
                 : "El PATH quedó en tu entorno de usuario; aplica a las consolas nuevas.";
 
@@ -374,19 +368,10 @@ namespace Forja.Setup
             }
 
             FooterStatus.Text = "";
-            ba.BeginInstall(DirBox.Text, SelectedFeatures());
+            ba.BeginInstall(DirBox.Text, SelectedFeatures(), FeatUpdates.IsChecked == true);
         }
 
-        /// <summary>
-        /// La instalación corre elevada (MSI per-machine), así que cualquier
-        /// carpeta absoluta es válida.
-        /// </summary>
         private string ValidateFolder(string dir)
-        {
-            return null;
-        }
-
-        private string ValidateFolderLegacy(string dir)
         {
             string full;
             try
@@ -398,13 +383,11 @@ namespace Forja.Setup
                 return "Esa ruta no es válida.";
             }
 
-            foreach (var root in ProtectedRoots)
+            // Archivos de programa la maneja el MSI por máquina: Burn pide UAC
+            // al aplicar, así que no se prueba escritura acá.
+            if (ForjaBootstrapper.EsCarpetaMaquina(full))
             {
-                if (!string.IsNullOrEmpty(root) &&
-                    full.StartsWith(root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                {
-                    return "Esa carpeta requiere permisos de administrador. Elegí una carpeta de tu perfil o usá «Reintentar como administrador».";
-                }
+                return null;
             }
 
             // Probar escritura en el ancestro que ya existe.
@@ -434,6 +417,11 @@ namespace Forja.Setup
         private List<string> SelectedFeatures()
         {
             var features = new List<string> { "Core" };
+
+            if (FeatEjemplos.IsChecked == true)
+            {
+                features.Add("Ejemplos");
+            }
 
             if (FeatLsp.IsChecked == true)
             {
@@ -496,7 +484,9 @@ namespace Forja.Setup
                 return configured;
             }
 
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Forja");
+            return ba.IsPrivileged
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Forja")
+                : UserFolder();
         }
 
         private static string LoadLicense()

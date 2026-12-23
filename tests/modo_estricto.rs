@@ -108,3 +108,52 @@ fn arreglo_vacio_no_propaga_nulo_con_estricto() {
     .unwrap();
     assert_eq!(salida, vec!["0"]);
 }
+
+#[test]
+fn operacion_constante_que_desborda_falla_con_estricto() {
+    let err = ejecutar(true, "escribir(9223372036854775807 + 1)").unwrap_err();
+    assert!(err.contains("desborda"), "mensaje inesperado: {err}");
+}
+
+#[test]
+fn division_por_cero_constante_falla_con_estricto() {
+    let err = ejecutar(true, "escribir(10 / 0)").unwrap_err();
+    assert!(
+        err.contains("División por cero"),
+        "mensaje inesperado: {err}"
+    );
+}
+
+#[test]
+fn indice_constante_fuera_de_rango_falla_con_estricto() {
+    let err = ejecutar(true, "escribir([1, 2, 3][5])").unwrap_err();
+    assert!(err.contains("fuera de rango"), "mensaje inesperado: {err}");
+}
+
+#[test]
+fn indice_constante_sobre_variable_inmutable_falla_con_estricto() {
+    let err = ejecutar(true, "variable a = [1, 2, 3]\nescribir(a[5])").unwrap_err();
+    assert!(err.contains("fuera de rango"), "mensaje inesperado: {err}");
+}
+
+#[test]
+fn variable_de_arreglo_mutada_no_falla_con_estricto() {
+    let salida = ejecutar(true, "variable a = [1, 2, 3]\na.empujar(4)\nescribir(a[3])").unwrap();
+    assert_eq!(salida, vec!["4"]);
+}
+
+#[test]
+fn arreglo_aliasado_no_se_marca_inmutable() {
+    let salida = ejecutar(
+        true,
+        "variable a = [1, 2, 3]\nvariable b = a\nb.empujar(4)\nescribir(a[3])",
+    )
+    .unwrap();
+    assert_eq!(salida, vec!["4"]);
+}
+
+#[test]
+fn arreglo_con_asignacion_por_indice_no_se_marca_inmutable() {
+    let salida = ejecutar(true, "variable a = [1, 2, 3]\na[2] = 9\nescribir(a[2])").unwrap();
+    assert_eq!(salida, vec!["9"]);
+}

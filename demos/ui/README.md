@@ -24,8 +24,7 @@ arrastre). Sin árbol retenido y sin capa de bindings: el widget es una llamada.
   expone con `ui.latencia_ms()`, `ui.latencia_promedio_ms()` y `ui.frames()`.
 - **Peso**: un ejecutable AOT con `std/ui` mide ~150–260 KB (`mini` 148 KiB,
   `widgets.exe` 260 KiB; incluye `stb_image` + `stb_truetype` para Linux/macOS,
-  y `tareas.exe` 215 KiB) y compila en ~3–4 s; la GUI anterior Xilem/Masonry
-  pesaba ~24,8 MB por app. `Cargo.lock` bajó de 637 a 263 paquetes (−58,7 %).
+  y `tareas.exe` 215 KiB) y compila en ~3–4 s. `Cargo.lock` tiene 266 paquetes.
 - **Capturas de referencia** (generadas con `ui.ps1`/headless, commiteadas):
   `widgets.png` (todos los widgets), `fotos.png` (grilla de fotos cargando) y
   `formulario.png`.
@@ -65,10 +64,12 @@ si (ui.iniciar("Forja UI", 900, 600)) {
 }
 ```
 
-Widgets: `titulo`, `etiqueta`, `boton` (devuelve si se soltó el clic adentro),
-`casilla` (devuelve el nuevo valor), `deslizador` (devuelve el nuevo valor),
-`campo` (devuelve el texto editado), `progreso`, `separador`, contenedores
-`panel`/`fin_panel` y `fila`/`fin_fila`.
+Widgets: `titulo_ventana`, `sub_titulo`, `etiqueta`, `boton_clic` (devuelve si
+se soltó el clic adentro), `casilla` (devuelve el nuevo valor), `deslizador`
+(devuelve el nuevo valor), `campo_texto` (devuelve el texto editado),
+`progreso`, `separador`, contenedores `panel`/`fin_panel`,
+`tarjeta`/`fin_tarjeta` y `fila`/`fin_fila`; el catálogo completo está en la
+tabla de abajo.
 
 ## Layout: columnas, grilla y responsividad
 
@@ -89,11 +90,12 @@ Widgets: `titulo`, `etiqueta`, `boton` (devuelve si se soltó el clic adentro),
   `selector`, `deslizador`, `numero`) dibujan la etiqueta arriba del control y
   se pueden poner en celdas sin desalinear la fila.
 
-Estilo: `color(ranura, r, g, b)` y `medida(ranura, valor)` sobre el estilo
+Estilo: `color_estilo(ranura, r, g, b)` y `medida(ranura, valor)` sobre el estilo
 actual; `empujar_estilo()`/`quitar_estilo()` apilan un estilo para una región.
 
 Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
-`alto()`, `raton_x()`, `raton_y()`, `pulsado()`.
+`alto()`, `raton_x()`, `raton_y()`, `pulsado()`. Entrada guionada (tests y
+headless): `mover(x, y)`, `pulsar()`, `soltar()`, `tecla(c)`.
 
 ## Catálogo de widgets
 
@@ -101,10 +103,10 @@ Métricas: `latencia_ms()`, `latencia_promedio_ms()`, `frames()`, `ancho()`,
 |---|---|
 | texto | `titulo_ventana`, `sub_titulo`, `etiqueta` |
 | botones | `boton_clic` (devuelve si se soltó el clic adentro) |
-| selección | `casilla`, `interruptor`, `radio` + `grupo_radio(opciones, i)`, `selector(etiqueta, opciones, i)` (desplegable), `pestanas(etiquetas, i)` |
+| selección | `casilla`, `interruptor`, `radio` + `grupo_radio(opciones, i)`, `selector(etiqueta, opciones, i)` (desplegable), `pestanas(etiquetas, i)`, `desplegable_abierto()` |
 | entrada | `campo_texto`, `contrasena`, `texto_largo` (multilínea), `deslizador`, `numero(etq, v, paso, min, max)` |
 | datos | `progreso`, `progreso_circular(v, tam)`, `grafico_barras(valores, max)`, `insignia(texto, tipo)` |
-| feedback | `alerta(texto, tipo)` (0 info, 1 éxito, 2 aviso, 3 error), `insignia` con los mismos tipos |
+| feedback | `alerta(texto, tipo)` e `insignia` con los mismos tipos: 0 info, 1 éxito, 2 aviso, 3 error, 4 neutro |
 | contenedores | `fila`/`fin_fila`, `fila_celdas(n)`/`fin_fila`, `fila_responsiva(min)`/`fin_fila`, `panel`/`fin_panel`, `tarjeta(titulo, alto)`/`fin_tarjeta` (`alto` 0 = auto), `espacio(px)` (las tarjetas y paneles se pueden poner dentro de celdas) |
 | imágenes | `imagen(ruta, ancho, alto)` — jpg/png/bmp decodificada con `stb_image` (cacheada por ruta) y escalada bilineal; `ancho` 0 = ancho de celda/columna, `alto` 0 = proporcional; devuelve falso si falla |
 | layout | `centrar_columna(ancho)`, `limitar_ancho(px)` |

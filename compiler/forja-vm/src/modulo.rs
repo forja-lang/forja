@@ -57,6 +57,10 @@ impl ModuloCache {
 pub struct ModuloResolver {
     raiz_directorio: PathBuf,
     cache: HashMap<String, Programa>,
+    /// Dependencias transitivas (archivo, hash de fuente) por archivo resuelto.
+    dependencias_por_archivo: HashMap<String, Vec<(String, u64)>>,
+    /// Ruta solicitada (`importar "..."`) → archivo real resuelto.
+    archivos_resueltos: HashMap<String, String>,
     pub paquete_resolver: Option<PaqueteResolver>,
     /// Caché de módulos enriquecido con metadatos (Fase 2)
     pub cache_modulos: ModuloCache,
@@ -67,11 +71,93 @@ pub struct ModuloResolver {
     pub nombres_propios: std::collections::HashMap<String, Vec<String>>,
 }
 
+/// Versión del formato de la caché persistente de módulos.
+const VERSION_CACHE_MODULO: u32 = 1;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct EntradaCacheModulo {
+    version: u32,
+    propios: Vec<String>,
+    /// (archivo, hash de fuente) propios y de todos los imports transitivos.
+    deps: Vec<(String, u64)>,
+    programa: Programa,
+}
+
+fn hash_texto(texto: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    texto.hash(&mut h);
+    h.finish()
+}
+
+/// Directorio de caché de módulos (se puede cambiar con `FORJA_MODULO_CACHE`;
+/// `FORJA_SIN_CACHE_MODULOS` la desactiva).
+fn directorio_cache_modulos() -> Option<PathBuf> {
+    if std::env::var_os("FORJA_SIN_CACHE_MODULOS").is_some() {
+        return None;
+    }
+    Some(
+        std::env::var_os("FORJA_MODULO_CACHE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("forja-module-cache")),
+    )
+}
+
+fn clave_cache_modulo(archivo: &str, fuente_hash: u64) -> String {
+    let mut h = DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut h);
+    VERSION_CACHE_MODULO.hash(&mut h);
+    archivo.hash(&mut h);
+    fuente_hash.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn leer_entrada_modulo(clave: &str) -> Option<EntradaCacheModulo> {
+    let directorio = directorio_cache_modulos()?;
+    let texto = std::fs::read_to_string(directorio.join(format!("{clave}.json"))).ok()?;
+    let entrada: EntradaCacheModulo = serde_json::from_str(&texto).ok()?;
+    (entrada.version == VERSION_CACHE_MODULO).then_some(entrada)
+}
+
+fn escribir_entrada_modulo(clave: &str, entrada: &EntradaCacheModulo) {
+    let Some(directorio) = directorio_cache_modulos() else {
+        return;
+    };
+    if std::fs::create_dir_all(&directorio).is_err() {
+        return;
+    }
+    let Ok(texto) = serde_json::to_string(entrada) else {
+        return;
+    };
+    let temporal = directorio.join(format!("{clave}.tmp{}", std::process::id()));
+    if std::fs::write(&temporal, texto).is_ok() {
+        let _ = std::fs::rename(&temporal, directorio.join(format!("{clave}.json")));
+        let _ = std::fs::remove_file(&temporal);
+    }
+}
+
+fn deps_coinciden(deps: &[(String, u64)]) -> bool {
+    deps.iter().all(|(ruta, hash)| {
+        std::fs::read_to_string(ruta)
+            .map(|texto| hash_texto(&texto) == *hash)
+            .unwrap_or(false)
+    })
+}
+
+fn juntar_deps(destino: &mut Vec<(String, u64)>, nuevas: &[(String, u64)]) {
+    for (ruta, hash) in nuevas {
+        if !destino.iter().any(|(r, _)| r == ruta) {
+            destino.push((ruta.clone(), *hash));
+        }
+    }
+}
+
 impl ModuloResolver {
     pub fn nuevo(raiz_directorio: &str) -> Self {
         ModuloResolver {
             raiz_directorio: PathBuf::from(raiz_directorio),
             cache: HashMap::new(),
+            dependencias_por_archivo: HashMap::new(),
+            archivos_resueltos: HashMap::new(),
             paquete_resolver: None,
             cache_modulos: ModuloCache::nuevo(),
             nombres_propios: std::collections::HashMap::new(),
@@ -178,13 +264,31 @@ impl ModuloResolver {
                         "Verificá que el archivo exista.",
                     )]
                 })?;
+                let fuente_hash = hash_texto(&fuente);
+                let clave_cache = clave_cache_modulo(&canonical_str, fuente_hash);
+                if let Some(entrada) = leer_entrada_modulo(&clave_cache) {
+                    if deps_coinciden(&entrada.deps) {
+                        self.nombres_propios
+                            .insert(ruta_key.clone(), entrada.propios.clone());
+                        self.dependencias_por_archivo
+                            .insert(canonical_str.clone(), entrada.deps.clone());
+                        self.archivos_resueltos
+                            .insert(ruta.to_string(), canonical_str.clone());
+                        self.cache
+                            .insert(ruta_key.clone(), entrada.programa.clone());
+                        self.cache_modulos.por_ruta.insert(ruta_key, modulo_id);
+                        return Ok((entrada.programa, modulo_id));
+                    }
+                }
                 let mut lexer = Lexer::nuevo(&fuente);
                 let tokens = lexer.tokenize()?;
                 let mut parser = Parser::nuevo(tokens);
                 let mut programa = parser.parsear()?;
 
+                let propios = nombres_declarados(&programa);
                 self.nombres_propios
-                    .insert(ruta_key.clone(), nombres_declarados(&programa));
+                    .insert(ruta_key.clone(), propios.clone());
+                let mut deps: Vec<(String, u64)> = vec![(canonical_str.clone(), fuente_hash)];
                 // Resolver imports anidados
                 let mut final_decls = Vec::new();
                 let mut alias_modulos: std::collections::HashMap<
@@ -194,6 +298,13 @@ impl ModuloResolver {
                 for decl in programa.declaraciones {
                     if let Declaracion::Importar(ref sub_ruta) = decl {
                         let (sub, _sub_id) = self.resolver_con_id(sub_ruta)?;
+                        if let Some(sub_archivo) = self.archivos_resueltos.get(sub_ruta).cloned() {
+                            if let Some(sub_deps) =
+                                self.dependencias_por_archivo.get(&sub_archivo).cloned()
+                            {
+                                juntar_deps(&mut deps, &sub_deps);
+                            }
+                        }
                         registrar_alias(&self.nombres_propios, &mut alias_modulos, sub_ruta, &sub);
                         final_decls.extend(sub.declaraciones);
                     } else if let Declaracion::ImportarExterna(ref ruta) = decl {
@@ -219,6 +330,19 @@ impl ModuloResolver {
                 }
                 programa.declaraciones = dedup_declaraciones(final_decls);
                 self.cache.insert(ruta_key.clone(), programa.clone());
+                self.archivos_resueltos
+                    .insert(ruta.to_string(), canonical_str.clone());
+                self.dependencias_por_archivo
+                    .insert(canonical_str.clone(), deps.clone());
+                escribir_entrada_modulo(
+                    &clave_cache,
+                    &EntradaCacheModulo {
+                        version: VERSION_CACHE_MODULO,
+                        propios,
+                        deps,
+                        programa: programa.clone(),
+                    },
+                );
 
                 // Registrar en cache_modulos
                 self.cache_modulos.por_ruta.insert(ruta_key, modulo_id);
@@ -280,23 +404,44 @@ impl ModuloResolver {
                         "Verificá que el paquete esté instalado.",
                     )]
                 })?;
-                let mut lexer = Lexer::nuevo(&fuente);
-                let tokens = lexer.tokenize()?;
-                let mut parser = Parser::nuevo(tokens);
-                let mut programa = parser.parsear()?;
-
                 let modulo_id = IdSimbolo(
                     ruta_str
                         .bytes()
                         .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32)),
                 );
 
+                let fuente_hash = hash_texto(&fuente);
+                let clave_cache = clave_cache_modulo(&ruta_str, fuente_hash);
+                if let Some(entrada) = leer_entrada_modulo(&clave_cache) {
+                    if deps_coinciden(&entrada.deps) {
+                        self.nombres_propios
+                            .insert(ruta.to_string(), entrada.propios.clone());
+                        self.nombres_propios
+                            .insert(ruta_str.clone(), entrada.propios.clone());
+                        self.dependencias_por_archivo
+                            .insert(ruta_str.clone(), entrada.deps.clone());
+                        self.archivos_resueltos
+                            .insert(ruta.to_string(), ruta_str.clone());
+                        self.cache
+                            .insert(ruta_key.clone(), entrada.programa.clone());
+                        self.cache_modulos.por_ruta.insert(ruta_key, modulo_id);
+                        return Ok((entrada.programa, modulo_id));
+                    }
+                }
+
+                let mut lexer = Lexer::nuevo(&fuente);
+                let tokens = lexer.tokenize()?;
+                let mut parser = Parser::nuevo(tokens);
+                let mut programa = parser.parsear()?;
+
                 // Nombres propios (para detectar ambigüedad entre módulos) bajo
                 // las dos claves posibles: la ruta pedida y la resuelta.
                 let propios = nombres_declarados(&programa);
                 self.nombres_propios
                     .insert(ruta.to_string(), propios.clone());
-                self.nombres_propios.insert(ruta_str.clone(), propios);
+                self.nombres_propios
+                    .insert(ruta_str.clone(), propios.clone());
+                let mut deps: Vec<(String, u64)> = vec![(ruta_str.clone(), fuente_hash)];
 
                 // Resolver imports anidados
                 let mut final_decls = Vec::new();
@@ -307,6 +452,13 @@ impl ModuloResolver {
                 for decl in programa.declaraciones {
                     if let Declaracion::Importar(ref sub_ruta) = decl {
                         let (sub, _) = self.resolver_con_id(sub_ruta)?;
+                        if let Some(sub_archivo) = self.archivos_resueltos.get(sub_ruta).cloned() {
+                            if let Some(sub_deps) =
+                                self.dependencias_por_archivo.get(&sub_archivo).cloned()
+                            {
+                                juntar_deps(&mut deps, &sub_deps);
+                            }
+                        }
                         registrar_alias(&self.nombres_propios, &mut alias_modulos, sub_ruta, &sub);
                         final_decls.extend(sub.declaraciones);
                     } else if let Declaracion::ImportarExterna(ref ruta) = decl {
@@ -332,6 +484,19 @@ impl ModuloResolver {
                 }
                 programa.declaraciones = dedup_declaraciones(final_decls);
                 self.cache.insert(ruta_key.clone(), programa.clone());
+                self.archivos_resueltos
+                    .insert(ruta.to_string(), ruta_str.clone());
+                self.dependencias_por_archivo
+                    .insert(ruta_str.clone(), deps.clone());
+                escribir_entrada_modulo(
+                    &clave_cache,
+                    &EntradaCacheModulo {
+                        version: VERSION_CACHE_MODULO,
+                        propios,
+                        deps,
+                        programa: programa.clone(),
+                    },
+                );
                 self.cache_modulos.por_ruta.insert(ruta_key, modulo_id);
 
                 return Ok((programa, modulo_id));

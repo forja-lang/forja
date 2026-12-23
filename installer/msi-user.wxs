@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSI por usuario de Forja: %LOCALAPPDATA%\Programs\Forja y PATH del
+     usuario. No necesita permisos de administrador.
+
+       wix build -arch x64 -d Version=<version> -o forja-installer-user-x64.msi ^
+                 installer\msi-user.wxs -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?define PathSystem="no"?>
+  <?define PathRoot="HKCU"?>
+  <?define GuidCompiler="5a1c2e70-8b3d-4f92-a6e4-1c7d9b0e3f11"?>
+  <?define GuidDocs="6b2d3f81-9c4e-4a03-b7f5-2d8e0c1f4a22"?>
+  <?define GuidPathEnv="7c3e4092-ad5f-4b14-8806-3e9f1d205b33"?>
+  <?define GuidFileAssoc="8d4f51a3-be60-4c25-9917-4fa02e316c44"?>
+  <?define GuidLanguageServer="9e5062b4-cf71-4d36-aa28-50b13f427d55"?>
+  <?define GuidDebugger="af6173c5-d082-4e47-bb39-61c240538e66"?>
+  <?define GuidRuntime="b07284d6-e193-4f58-cc4a-72d351649f77"?>
+
+  <Package Name="Forja"
+           Manufacturer="Forja Lang"
+           Version="$(var.Version)"
+           UpgradeCode="e2b3c4d5-f6a7-8b9c-0d1e-2f3a4b5c6d7e"
+           Scope="perUser"
+           Compressed="yes"
+           Language="3082">
+
+    <SummaryInformation Description="Forja Language Toolchain" Manufacturer="Forja Lang" />
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una version mas reciente de Forja instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="forja.ico" SourceFile="forge.ico" />
+    <Property Id="ARPPRODUCTICON" Value="forja.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/forja-lang/forja" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLDIR" Name="Forja">
+          <Directory Id="StdlibDir" Name="stdlib" />
+          <Directory Id="EjemplosDir" Name="ejemplos" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <?include msi-comun.wxi?>
+  </Package>
+</Wix>

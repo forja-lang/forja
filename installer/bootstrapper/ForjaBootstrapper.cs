@@ -29,6 +29,8 @@ namespace Forja.Setup
 
         internal string InstallFolder { get; private set; }
 
+        internal bool BuscarActualizaciones { get; private set; } = true;
+
         private bool silent;
 
         /// <summary>La ventana ya se trajo al frente: no se vuelve a robar el foco.</summary>
@@ -66,7 +68,7 @@ namespace Forja.Setup
             Command = args.Command;
             Action = Command.Action;
             silent = Command.Display == Display.None || Command.Display == Display.Embedded;
-            Features = new List<string> { "Core", "LanguageServer", "Debugger", "Runtime" };
+            Features = new List<string> { "Core", "Ejemplos", "LanguageServer", "Debugger", "Runtime" };
 
             Engine.Log(LogLevel.Verbose, "Forja setup: acción " + Action);
         }
@@ -231,10 +233,15 @@ namespace Forja.Setup
             return true;
         }
 
-        /// <summary>Componentes que realmente están instalados (por sus .exe).</summary>
+        /// <summary>Componentes que realmente están instalados (archivos en disco).</summary>
         private static List<string> FeaturesEnDisco(string carpeta)
         {
             var features = new List<string>();
+
+            if (System.IO.File.Exists(System.IO.Path.Combine(carpeta, "forja.exe")))
+            {
+                features.Add("Core");
+            }
 
             foreach (var par in new[]
                      {
@@ -249,15 +256,21 @@ namespace Forja.Setup
                 }
             }
 
+            if (System.IO.Directory.Exists(System.IO.Path.Combine(carpeta, "ejemplos")))
+            {
+                features.Add("Ejemplos");
+            }
+
             return features;
         }
 
-        internal void BeginInstall(string targetDir, List<string> features)
+        internal void BeginInstall(string targetDir, List<string> features, bool buscarActualizaciones)
         {
             errors.Clear();
             OverallProgress = 0;
             InstallFolder = targetDir;
             Features = features;
+            BuscarActualizaciones = buscarActualizaciones;
 
             // Los requisitos los avisa y los pide la UI (SetupWindow). En silencio
             // no hay a quién preguntarle: se deja constancia en el log y se sigue,
@@ -303,6 +316,7 @@ namespace Forja.Setup
 
                 Engine.Log(LogLevel.Verbose, "Forja setup: desinstalando desde " + InstallFolder);
                 Engine.SetVariableString("InstallFolder", InstallFolder, false);
+                Engine.SetVariableString("Alcance", EsCarpetaMaquina(InstallFolder) ? "machine" : "user", false);
                 return;
             }
 
@@ -323,13 +337,15 @@ namespace Forja.Setup
                 InstallFolder = DefaultFolderForScope();
             }
 
+            var alcance = EsCarpetaMaquina(InstallFolder) ? "machine" : "user";
             Engine.Log(LogLevel.Verbose, "Forja setup: carpeta=" + InstallFolder +
-                       " privilegiado=" + IsPrivileged);
+                       " alcance=" + alcance + " privilegiado=" + IsPrivileged);
             Engine.SetVariableString("InstallFolder", InstallFolder, false);
+            Engine.SetVariableString("Alcance", alcance, false);
 
             // Burn arma ADDLOCAL con las variables que llevan el nombre de
             // cada feature del MSI (2 = ausente, 3 = local).
-            foreach (var feature in new[] { "LanguageServer", "Debugger", "Runtime" })
+            foreach (var feature in new[] { "Ejemplos", "LanguageServer", "Debugger", "Runtime" })
             {
                 // FeatureState: 1 = ausente, 3 = local (2 = anunciado, que Burn ignora).
                 Engine.SetVariableNumeric(feature, Features.Contains(feature) ? 3 : 1);
@@ -354,6 +370,7 @@ namespace Forja.Setup
                 }
 
                 Features = manifest.Features;
+                BuscarActualizaciones = manifest.BuscarActualizaciones;
             }
 
             // Pedido explícito (relanzamiento con permisos o `forja actualizar`).
@@ -392,6 +409,7 @@ namespace Forja.Setup
             {
                 var id = parte.Trim().ToLowerInvariant() switch
                 {
+                    "ejemplos" or "ejemplo" or "examples" => "Ejemplos",
                     "lsp" or "lenguaje" or "languageserver" => "LanguageServer",
                     "dap" or "depurador" or "debugger" => "Debugger",
                     "rt" or "runtime" or "forja-rt" => "Runtime",
@@ -434,13 +452,42 @@ namespace Forja.Setup
 
         // ── Callbacks del engine ────────────────────────────────────────────
 
+        /// <summary>
+        /// La carpeta bajo Archivos de programa (o Windows/ProgramData) usa el
+        /// MSI por máquina; cualquier otra, el MSI por usuario.
+        /// </summary>
+        internal static bool EsCarpetaMaquina(string carpeta)
+        {
+            if (string.IsNullOrEmpty(carpeta))
+            {
+                return false;
+            }
+
+            foreach (var raiz in new[]
+                     {
+                         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                         Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                     })
+            {
+                if (!string.IsNullOrEmpty(raiz) &&
+                    carpeta.StartsWith(raiz.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private string DefaultFolderForScope()
         {
-            // La instalación es para todos los usuarios: Archivos de programa,
-            // PATH del sistema y UAC. MSI no puede cambiar de alcance en
-            // caliente (lo aprendimos por las malas), así que hay uno solo.
-            var carpeta = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Forja");
+            // Sin admin: %LOCALAPPDATA%\Programs\Forja (per-user, sin UAC).
+            // Con admin: Archivos de programa (per-machine, PATH del sistema).
+            var carpeta = IsPrivileged
+                ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Forja")
+                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Forja");
 
             Engine.Log(LogLevel.Verbose, "Forja setup: carpeta por defecto '" + carpeta +
                        "' privilegiado=" + IsPrivileged);
@@ -516,7 +563,9 @@ namespace Forja.Setup
                 }
                 else
                 {
-                    Ui(() => Window.ShowError("No se pudo preparar la instalación."));
+                    Ui(() => Window.ShowError(errors.Count > 0
+                        ? "No se pudo preparar la instalación:\n\n" + string.Join(Environment.NewLine, errors)
+                        : "No se pudo preparar la instalación. (código " + args.Status + ")"));
                 }
 
                 return;
@@ -685,13 +734,17 @@ namespace Forja.Setup
                 return;
             }
 
+            var scope = EsCarpetaMaquina(InstallFolder) ? "machine" : "user";
+
             new InstallManifest
             {
                 Version = BundleVersion,
                 Path = InstallFolder,
-                Scope = "user",
+                Scope = scope,
                 Features = Features,
+                BuscarActualizaciones = BuscarActualizaciones,
             }.Write();
+            InstallManifest.WriteConfig(scope, BuscarActualizaciones);
         }
 
         /// <summary>

@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2021"
 description = "Servidor LSP de Forja"
 license = "GPL-3.0-or-later"
+build = "../../../build.rs"
 
 [features]
 default = []
@@ -13,6 +14,9 @@ lsp = ["dep:tower-lsp", "dep:tokio"]
 name = "forja-lsp"
 path = "src/main.rs"
 required-features = ["lsp"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.build-dependencies]
+winresource = "0.1"
 
 [dependencies]
 forja = { path = "../../../compiler/forja", features = ["lsp"] }

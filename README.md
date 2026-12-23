@@ -212,6 +212,8 @@ estricto: falso            # modo estricto de tipos y ownership
 contratos: verdadero       # requiere/asegura/invariantes
 pila: falso                # pila de llamadas en errores
 matematica_rapida: falso   # aritmética rápida
+memoria: ''                # '' | gc | sin_gc | arena (AOT)
+memoria: ''                # '' | gc | sin_gc (AOT)
 perfil: ''                 # '' | recoger | usar
 permitir_red: ''           # hosts del sandbox de red (coma)
 permitir_puertos: ''       # puertos del sandbox de red (coma)
@@ -300,8 +302,7 @@ primitivas C (`src/backend_llvm/ui.c`) que se compilan junto al programa con
 `forja aot`: ventana nativa **multiplataforma** (Win32 en Windows, X11 en Linux,
 Cocoa en macOS), doble buffer de 32 bits, rasterizador propio con antialiasing,
 atlas de glifos, estilos apilables, imágenes jpg/png/bmp y latencia medida en
-ms por cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución. La antigua
-GUI retroalimentada (xilem/masonry) fue eliminada.
+ms por cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución.
 
 > **Plataforma (multiplataforma de nacimiento):**
 > - **Windows**: ventana Win32 + GDI para rasterizar glifos una vez (al atlas);
@@ -319,9 +320,8 @@ GUI retroalimentada (xilem/masonry) fue eliminada.
 > - **Todas**: `FORJA_UI_HEADLESS=1` corre sin ventana y dibuja sobre el buffer
 >   (para capturas BMP y CI); `forja aot` compila programas de consola y de UI
 >   en las tres plataformas. En CI, `scripts/probar-ui-x11.sh` prueba la ventana
->   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~19–70 KB** (AOT con `-s`)
->   frente a **~24,8 MB** de la GUI anterior, y el proyecto pasó de 637 a 263
->   paquetes en `Cargo.lock`.
+>   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~150–260 KB**
+>   (AOT) y el proyecto tiene 266 paquetes en `Cargo.lock`.
 
 ```powershell
 # Catálogo completo de widgets + grilla de fotos (AOT nativo)
@@ -439,6 +439,7 @@ componente —hecho / en progreso / planeado— vive en el
 - **Salidas:** bytecode (VM/JIT), ensamblador x86-64/ARM64, Rust, AOT (LLVM con `std/ui` en Win32/X11/Cocoa), WASM.
 - **Ecosistema:** `library/std` (47 módulos), 293 ejemplos, curso de 30 días, LSP + DAP, GC generacional, registro de paquetes local y releases precompilados.
 - **En progreso:** IR real (emisión AST→IR), backend LLVM y registry remoto.
+- **Garantías y límites:** qué comprueba el compilador y qué queda solo en runtime está en [`docs/GARANTIAS.md`](docs/GARANTIAS.md).
 
 ---
 

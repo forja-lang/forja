@@ -2133,27 +2133,89 @@ mod jit_fallback_tests {
     }
 }
 
-/// Memoiza funciones puras, recursivas, de un `i64` a `i64`.
-///
-/// Sólo aplica cuando el cuerpo no llama a otras funciones ni toca globals/I/O.
-/// La caché es directa, de 4096 entradas; una colisión sólo provoca un miss.
-/// ¿La firma es `define i64 @f(i64 %p0, i64 %p1, …)`? (cualquier aridad)
-fn es_firma_enteros(linea: &str) -> bool {
-    let Some((_, params)) = linea.split_once('(') else {
-        return false;
-    };
-    // `i64 %p0) {` → `i64 %p0`
-    let params = params.split(')').next().unwrap_or("").trim();
-    if params.is_empty() {
-        return false;
+/// Frecuencias de llamadas por función desde `.forjaprof` (perfil de la VM) si
+/// `perfil: usar` está activo. `FORJA_PERFIL_ARCHIVO` permite fijar la ruta.
+fn frecuencias_perfil() -> std::collections::HashMap<String, u64> {
+    use std::collections::HashMap;
+    let mut out = HashMap::new();
+    if !crate::config::actual()
+        .perfil
+        .trim()
+        .eq_ignore_ascii_case("usar")
+    {
+        return out;
     }
-    params.split(',').all(|p| p.trim().starts_with("i64 %"))
+    let ruta = if let Some(r) = std::env::var_os("FORJA_PERFIL_ARCHIVO") {
+        std::path::PathBuf::from(r)
+    } else {
+        let mut encontrado = None;
+        if let Ok(cwd) = std::env::current_dir() {
+            for ancestro in cwd.ancestors() {
+                let p = ancestro.join(".forjaprof");
+                if p.is_file() {
+                    encontrado = Some(p);
+                    break;
+                }
+            }
+        }
+        match encontrado {
+            Some(p) => p,
+            None => return out,
+        }
+    };
+    let Ok(texto) = std::fs::read_to_string(ruta) else {
+        return out;
+    };
+    let Ok(valor) = serde_json::from_str::<serde_json::Value>(&texto) else {
+        return out;
+    };
+    if let Some(mapa) = valor.get("frecuencia_funcion").and_then(|v| v.as_object()) {
+        for (nombre, cuenta) in mapa {
+            if let Some(n) = cuenta.as_u64() {
+                out.insert(nombre.clone(), n);
+            }
+        }
+    }
+    out
 }
 
+/// Extrae nombre y parámetros de una definición `define [linkage] i64 @f(i64 %p0, …) {`.
+fn firma_i64(linea: &str) -> Option<(String, Vec<String>)> {
+    let t = linea.trim_start();
+    let resto = t.strip_prefix("define ")?;
+    let (_, despues) = resto.split_once(" i64 @")?;
+    let (nombre, params_txt) = despues.split_once('(')?;
+    let params_txt = params_txt.split(')').next()?.trim();
+    if nombre.is_empty() || params_txt.is_empty() {
+        return None;
+    }
+    let mut params = Vec::new();
+    for p in params_txt.split(',') {
+        let p = p.trim();
+        let p = p.strip_prefix("i64 ")?;
+        if !p.starts_with('%') {
+            return None;
+        }
+        params.push(p.to_string());
+    }
+    Some((nombre.to_string(), params))
+}
+
+/// Memoiza funciones puras de `i64…` a `i64`.
+///
+/// Sólo aplica cuando el cuerpo no llama a otras funciones ni toca globals/I/O.
+/// Por defecto sólo memoiza las **recursivas**; con `perfil: usar` y un
+/// `.forjaprof` de la VM, también las funciones puras **calientes** (≥50
+/// llamadas en el perfil).
+///
+/// La caché es exacta: guarda cada argumento y un byte de validez, así que una
+/// colisión de índice sólo provoca un miss (antes se comparaba un hash y una
+/// colisión o `x = -1` podían devolver un valor viejo).
 fn memoizar_puras(ir: &str) -> String {
     if !crate::config::actual().memoizacion {
         return ir.to_string();
     }
+    let frecuencias = frecuencias_perfil();
     let lineas: Vec<&str> = ir.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut globals: Vec<String> = Vec::new();
@@ -2161,11 +2223,8 @@ fn memoizar_puras(ir: &str) -> String {
     while i < lineas.len() {
         let l = lineas[i];
         let t = l.trim_start();
-        if t.starts_with("define i64 @") && es_firma_enteros(t) {
-            let name = t
-                .strip_prefix("define i64 @")
-                .and_then(|x| x.split('(').next())
-                .unwrap_or("");
+        if let Some((name, params)) = firma_i64(t) {
+            let name = name.as_str();
             let mut end = i + 1;
             while end < lineas.len() && lineas[end].trim() != "}" {
                 end += 1;
@@ -2174,7 +2233,9 @@ fn memoizar_puras(ir: &str) -> String {
                 let cuerpo: Vec<&str> = lineas[i + 1..end].to_vec();
                 let body = cuerpo.join("\n");
                 let self_call = format!("call i64 @{name}(i64");
-                let mut pura = body.contains(&self_call);
+                let es_recursiva = body.contains(&self_call);
+                let llamadas = frecuencias.get(name).copied().unwrap_or(0);
+                let mut pura = es_recursiva || llamadas >= 50;
                 for x in &cuerpo {
                     let xt = x.trim_start();
                     if xt.contains("call ") && !xt.contains(&format!("@{name}(")) {
@@ -2194,25 +2255,26 @@ fn memoizar_puras(ir: &str) -> String {
                     }
                 }
                 if pura {
-                    let clave = format!("@forja_cache_keys_{name}");
-                    let val = format!("@forja_cache_values_{name}");
+                    let valido = format!("@forja_cache_valido_{name}");
+                    let val = format!("@forja_cache_valor_{name}");
+                    let mut args_globales: Vec<String> = Vec::new();
                     globals.push(format!(
-                        "{clave} = internal global [4096 x i64] zeroinitializer"
+                        "{valido} = internal global [4096 x i8] zeroinitializer"
                     ));
                     globals.push(format!(
                         "{val} = internal global [4096 x i64] zeroinitializer"
                     ));
+                    for k in 0..params.len() {
+                        let arg = format!("@forja_cache_arg{k}_{name}");
+                        globals.push(format!(
+                            "{arg} = internal global [4096 x i64] zeroinitializer"
+                        ));
+                        args_globales.push(arg);
+                    }
                     out.push(l.to_string());
-                    // clave = mezcla de todos los parámetros i64
-                    let params: Vec<&str> = t
-                        .split_once('(')
-                        .map(|(_, r)| r.split(')').next().unwrap_or(""))
-                        .unwrap_or("")
-                        .split(',')
-                        .map(|p| p.trim().trim_start_matches("i64 "))
-                        .filter(|p| p.starts_with('%'))
-                        .collect();
-                    let mut mezcla = params.first().copied().unwrap_or("%p0").to_string();
+                    // Índice = mezcla barata de los parámetros (sólo para el
+                    // índice; la corrección la da comparar los argumentos).
+                    let mut mezcla = params.first().cloned().unwrap_or_else(|| "%p0".to_string());
                     for (k, r) in params.iter().enumerate().skip(1) {
                         out.push(format!("  %cache_p{k}_{name} = mul i64 {r}, {}", 31 + k));
                         out.push(format!(
@@ -2221,19 +2283,41 @@ fn memoizar_puras(ir: &str) -> String {
                         mezcla = format!("%cache_m{k}_{name}");
                     }
                     out.push(format!("  %cache_idx_{name} = urem i64 {mezcla}, 4096"));
-                    out.push(format!("  %cache_kp_{name} = getelementptr inbounds [4096 x i64], ptr {clave}, i64 0, i64 %cache_idx_{name}"));
-                    out.push(format!("  %cache_vp_{name} = getelementptr inbounds [4096 x i64], ptr {val}, i64 0, i64 %cache_idx_{name}"));
                     out.push(format!(
-                        "  %cache_k_{name} = load i64, ptr %cache_kp_{name}"
+                        "  %cache_vp_{name} = getelementptr inbounds [4096 x i8], ptr {valido}, i64 0, i64 %cache_idx_{name}"
                     ));
-                    out.push(format!("  %cache_exp_{name} = add i64 {mezcla}, 1"));
                     out.push(format!(
-                        "  %cache_es_hit_{name} = icmp eq i64 %cache_k_{name}, %cache_exp_{name}"
+                        "  %cache_ok_{name} = load i8, ptr %cache_vp_{name}"
                     ));
-                    out.push(format!("  br i1 %cache_es_hit_{name}, label %cache_hit_{name}, label %cache_miss_{name}"));
+                    out.push(format!(
+                        "  %cache_hit0_{name} = icmp ne i8 %cache_ok_{name}, 0"
+                    ));
+                    for (k, param) in params.iter().enumerate() {
+                        out.push(format!(
+                            "  %cache_ap{k}_{name} = getelementptr inbounds [4096 x i64], ptr {}, i64 0, i64 %cache_idx_{name}",
+                            args_globales[k]
+                        ));
+                        out.push(format!(
+                            "  %cache_av{k}_{name} = load i64, ptr %cache_ap{k}_{name}"
+                        ));
+                        out.push(format!(
+                            "  %cache_eq{k}_{name} = icmp eq i64 %cache_av{k}_{name}, {param}"
+                        ));
+                        let siguiente = k + 1;
+                        out.push(format!(
+                            "  %cache_hit{siguiente}_{name} = and i1 %cache_hit{k}_{name}, %cache_eq{k}_{name}"
+                        ));
+                    }
+                    let final_hit = format!("%cache_hit{}_{name}", params.len());
+                    out.push(format!(
+                        "  %cache_vp_val_{name} = getelementptr inbounds [4096 x i64], ptr {val}, i64 0, i64 %cache_idx_{name}"
+                    ));
+                    out.push(format!(
+                        "  br i1 {final_hit}, label %cache_hit_{name}, label %cache_miss_{name}"
+                    ));
                     out.push(format!("cache_hit_{name}:"));
                     out.push(format!(
-                        "  %cache_v_{name} = load i64, ptr %cache_vp_{name}"
+                        "  %cache_v_{name} = load i64, ptr %cache_vp_val_{name}"
                     ));
                     out.push(format!("  ret i64 %cache_v_{name}"));
                     out.push(format!("cache_miss_{name}:"));
@@ -2244,10 +2328,11 @@ fn memoizar_puras(ir: &str) -> String {
                         }
                         if let Some(v) = xt.strip_prefix("ret i64 ") {
                             let v = v.trim();
-                            out.push(format!(
-                                "  store i64 %cache_exp_{name}, ptr %cache_kp_{name}"
-                            ));
-                            out.push(format!("  store i64 {v}, ptr %cache_vp_{name}"));
+                            out.push(format!("  store i8 1, ptr %cache_vp_{name}"));
+                            for (k, param) in params.iter().enumerate() {
+                                out.push(format!("  store i64 {param}, ptr %cache_ap{k}_{name}"));
+                            }
+                            out.push(format!("  store i64 {v}, ptr %cache_vp_val_{name}"));
                             out.push(format!("  ret i64 {v}"));
                         } else {
                             out.push(x.to_string());

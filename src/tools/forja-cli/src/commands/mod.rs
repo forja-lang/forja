@@ -20,6 +20,7 @@ mod bench;
 pub(crate) use bench::*;
 mod pruebas;
 pub(crate) use pruebas::*;
+mod contratos_simbolico;
 mod ejecucion;
 pub(crate) use ejecucion::*;
 mod formato;

@@ -358,6 +358,22 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_clase_tag_poner", "void (ptr, i64)"),
     ("forja_clase_tag", "i64 (ptr)"),
     ("forja_gc_global", "void (ptr)"),
+    ("forja_memoria_sin_gc", "void ()"),
+    ("forja_memoria_arena", "void ()"),
+    ("forja_memoria_fin_solicitud", "i64 ()"),
+    ("forja_intentar_reservar", "i64 (ptr, i64)"),
+    ("forja_intentar_empujar", "i64 (ptr, i64, i64)"),
+    ("forja_intentar_fijar", "i64 (ptr, i64, i64, i64)"),
+    ("forja_intentar_fijar_mapa", "i64 (ptr, i64, i64, i64)"),
+    ("forja_intentar_concatenar", "ptr (ptr, ptr)"),
+    (
+        "forja_intentar_fijar_contenedor",
+        "i64 (ptr, i64, i64, i64)",
+    ),
+    (
+        "forja_intentar_fijar_mapa_texto",
+        "i64 (ptr, ptr, i64, i64)",
+    ),
     ("forja_imprimir_dinamico", "void (ptr)"),
     ("forja_a_texto_dinamico", "ptr (ptr)"),
     ("forja_arreglo_longitud", "i64 (ptr)"),
@@ -1705,6 +1721,12 @@ impl Lowering {
         // @forja_init): el GC escanea desde su frame actual hasta acá.
         let _ = writeln!(salida, "  %forja_gc_fondo = alloca i8, align 8");
         let _ = writeln!(salida, "  call void @forja_gc_fondo(ptr %forja_gc_fondo)");
+        let memoria = crate::config::actual().memoria.trim().to_ascii_lowercase();
+        if memoria == "sin_gc" {
+            let _ = writeln!(salida, "  call void @forja_memoria_sin_gc()");
+        } else if memoria == "arena" {
+            let _ = writeln!(salida, "  call void @forja_memoria_arena()");
+        }
         let _ = writeln!(salida, "  call void @forja_init()");
         // `main()` sólo corre si el programa lo llama: así se comporta la VM
         // (antes el nativo lo invocaba solo y un ejemplo imprimía de más).
@@ -3640,7 +3662,18 @@ fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
             metodo,
             argumentos,
         } => {
-            if (metodo == "empujar" || metodo == "reservar") && es(objeto, nombre) {
+            if metodo == "intentar_concatenar" && es(objeto, nombre) {
+                uso.texto = true;
+            }
+            if (matches!(
+                metodo.as_str(),
+                "empujar"
+                    | "reservar"
+                    | "intentar_reservar"
+                    | "intentar_empujar"
+                    | "intentar_fijar"
+            )) && es(objeto, nombre)
+            {
                 uso.arreglo = true;
             }
             en_expr(objeto, nombre, uso);
@@ -3652,8 +3685,19 @@ fn en_expr(e: &Expresion, nombre: &str, uso: &mut Uso) {
             nombre: f,
             argumentos,
         } => {
-            if (f == "empujar" || f == "reservar")
+            if f == "intentar_concatenar"
                 && argumentos.first().map(|a| es(a, nombre)).unwrap_or(false)
+            {
+                uso.texto = true;
+            }
+            if matches!(
+                f.as_str(),
+                "empujar"
+                    | "reservar"
+                    | "intentar_reservar"
+                    | "intentar_empujar"
+                    | "intentar_fijar"
+            ) && argumentos.first().map(|a| es(a, nombre)).unwrap_or(false)
             {
                 uso.arreglo = true;
             }

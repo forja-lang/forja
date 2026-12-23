@@ -94,6 +94,10 @@ pub struct Config {
     /// (equivalente a `get_unchecked`).
     #[serde(with = "bool_es")]
     pub verificar_rangos: bool,
+    /// Memoria del binario AOT: `""`/`gc` (recolector conservador),
+    /// `sin_gc` (nunca recolecta) o `arena` (sin GC automático; recolecta al
+    /// terminar cada solicitud HTTP y devuelve los bloques libres al SO).
+    pub memoria: String,
     /// Perfil de ejecución: `""`, `recoger` o `usar`.
     pub perfil: String,
     /// Hosts permitidos en el sandbox de red (separados por coma).
@@ -139,6 +143,7 @@ impl Default for Config {
             pila: false,
             matematica_rapida: false,
             verificar_rangos: true,
+            memoria: String::new(),
             perfil: String::new(),
             permitir_red: String::new(),
             permitir_puertos: String::new(),
@@ -303,6 +308,11 @@ pub fn escribir(ruta: &Path, cfg: &Config) -> Result<(), String> {
         "Atajos aritméticos inseguros: división por cero => inf y sin chequeos. Sólo benchmarks. Valores: verdadero | falso",
         "matematica_rapida",
         booleano(cfg.matematica_rapida)
+    );
+    opcion!(
+        "Memoria del binario AOT: gc = recolector conservador; sin_gc = nunca recolecta; arena = sin GC automático y GC completo por solicitud HTTP. Valores: '' | gc | sin_gc | arena",
+        "memoria",
+        escalar(&cfg.memoria)
     );
     opcion!(
         "Perfilado PGO: recoger = medir; usar = aplicar un perfil guardado; vacío = desactivado. Valores: '' | recoger | usar",

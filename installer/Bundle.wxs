@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Instalador de Forja: bundle de Burn con UI propia (ForjaBA) y un único
-     MSI per-user. Se instala sin pedir permisos en %LOCALAPPDATA%\Programs\Forja
-     con el PATH en el entorno del usuario.
-
-     Si el usuario elige una carpeta protegida (Archivos de programa), la UI
-     relanza este mismo .exe elevado (UAC) y ahí sí escribe donde eligió; el
-     PATH sigue siendo del usuario. Sin elección protegida, cero UAC.
+<!-- Instalador de Forja: bundle de Burn con UI propia (ForjaBA) y dos MSIs:
+     uno por usuario (%LOCALAPPDATA%\Programs\Forja, PATH del usuario, sin UAC)
+     y otro por máquina (Archivos de programa, PATH del sistema, con UAC).
+     La UI elige cuál según la carpeta elegida (ver ForjaBootstrapper.Alcance).
 
      Requisitos: el bundle NO lleva el runtime de Visual C++ adentro. La UI
      (ForjaBootstrapper.FaltaVCRuntime) mira
@@ -16,11 +13,13 @@
      La UI necesita .NET Framework 4.8, que viene en las versiones de Windows 10
      que siguen soportadas.
 
-       wix build -arch x64 -d Version=<version> -o forja-setup-x64.exe installer\Bundle.wxs -->
+       wix build -arch x64 -d Version=<version> -culture es-ES -loc installer\es-ES.wxl ^
+                 -o forja-setup-x64.exe installer\Bundle.wxs -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Bundle Name="Forja"
           Version="$(var.Version)"
           Manufacturer="Forja Lang"
+          Copyright="Copyright (c) Forja Lang. All rights reserved."
           UpgradeCode="b7f3c1d2-6a4e-4c8b-9e21-7d5f0a3b8c44"
           IconSourceFile="forge.ico"
           AboutUrl="https://github.com/forja-lang/forja"
@@ -30,6 +29,7 @@
     <!-- Las setea la UI (ForjaBA) antes de planificar. -->
     <Variable Name="InstallFolder" Value="" />
     <Variable Name="Componentes" Value="" />
+    <Variable Name="Alcance" Value="user" />
 
     <BootstrapperApplication SourceFile="installer\bootstrapper\bin\Release\net48\forja-setup-ba.exe">
       <Payload SourceFile="installer\bootstrapper\bin\Release\net48\WixToolset.BootstrapperApplicationApi.dll" />
@@ -37,12 +37,15 @@
     </BootstrapperApplication>
 
     <Chain>
-      <MsiPackage SourceFile="forja-installer-x64.msi" Vital="yes">
+      <MsiPackage Id="ForjaUsuario" SourceFile="forja-installer-user-x64.msi" Vital="yes"
+                  InstallCondition="Alcance = &quot;user&quot;">
         <MsiProperty Name="INSTALLDIR" Value="[InstallFolder]" />
-        <!-- Restringida pero autorable (ALLUSERS no lo es): fuerza per-user
-             aunque el proceso venga elevado. Sin esto, MSI registra en HKLM y
-             la desinstalación sin admin no puede borrar los archivos. -->
         <!-- La entrada en Agregar/Quitar programas la lleva el bundle. -->
+        <MsiProperty Name="ARPSYSTEMCOMPONENT" Value="1" />
+      </MsiPackage>
+      <MsiPackage Id="ForjaMaquina" SourceFile="forja-installer-machine-x64.msi" Vital="yes"
+                  InstallCondition="Alcance = &quot;machine&quot;">
+        <MsiProperty Name="INSTALLDIR" Value="[InstallFolder]" />
         <MsiProperty Name="ARPSYSTEMCOMPONENT" Value="1" />
       </MsiPackage>
     </Chain>

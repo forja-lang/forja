@@ -15,6 +15,7 @@ fn el_yaml_por_defecto_tiene_todas_las_claves() {
         "contratos:",
         "pila:",
         "matematica_rapida:",
+        "memoria:",
         "perfil:",
         "permitir_red:",
         "permitir_puertos:",

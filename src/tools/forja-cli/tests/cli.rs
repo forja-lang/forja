@@ -4,3 +4,6 @@ mod flujo;
 
 #[path = "cli/contratos.rs"]
 mod contratos;
+
+#[path = "cli/contratos_azar.rs"]
+mod contratos_azar;

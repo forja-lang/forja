@@ -10,6 +10,9 @@ name = "forja"
 path = "src/main.rs"
 doc = false
 
+[target.'cfg(not(target_arch = "wasm32"))'.build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 forja = { path = "../../../compiler/forja" }
 forja-repl = { path = "../forja-repl" }

@@ -5,6 +5,57 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-22 (63)
+
+### Plan de mejoras inspirado en Rattle (completo)
+
+- **Caché persistente de módulos AST** (`ModuloResolver`): reutiliza el AST
+  resuelto de módulos importados verificando hashes de dependencias
+  transitivas; `FORJA_MODULO_CACHE` / `FORJA_SIN_CACHE_MODULOS`. Test
+  `tests/cache_modulos.rs`.
+- **Modo `estricto`**: rechaza overflow constante de `i64`, división/módulo
+  por 0 constante e índice constante fuera de arreglo literal
+  (`tests/modo_estricto.rs`).
+- **Contratos**: nuevo `forja contratos` con verificación simbólica acotada
+  (formas lineales + intervalos), entradas aleatorias que cumplen `requiere`,
+  reducción del contraejemplo y wrapper `std/colecciones.reservar_seguro`
+  (`tests/contratos*`, `tests/intentar_reservar.rs`).
+- **Memoización AOT**: caché exacta comparando argumentos (corrige colisiones y
+  `x = -1`), soporta `define internal` y, con `perfil: usar` + `.forjaprof`,
+  memoiza funciones puras calientes no recursivas (`tests/memoizacion_aot.rs`).
+- **Memoria AOT**: `memoria: sin_gc` (sin GC) y `memoria: arena` (sin GC
+  automático + GC completo por solicitud HTTP en `std/servidor_web`, con
+  `_memoria_fin_solicitud`); reserva fallible de arreglos
+  (`intentar_reservar`).
+- **Fuzzing diferencial**: `tests/diferencial_aleatorio.rs` (AST/IR/VM y AOT
+  opcional con clang), `scripts/fuzz-diferencial.sh` y workflow nocturno
+  `.github/workflows/fuzz-diferencial.yml`.
+- **Documentación**: `docs/GARANTIAS.md`, `plans/COMPARATIVA-RATTLE-VS-FORJA.md`
+  y `plans/PLAN-MEJORAS-DESDE-RATTLE.md`; `COMANDOS.md`, `README.md` y ayuda
+  actualizados.
+- **Fase 2**: `intentar_fijar`/`fijar_seguro` (asignación fallible en
+  arreglos y mapas con clave Texto, VM/AOT), `anterior(param)` en el
+  verificador simbólico y salida del nivel superior silenciada en
+  `forja contratos`; ver `plans/PLAN-MEJORAS-FASE-2.md`.
+- **Fase 3**: `forja contratos` avisa precondiciones contradictorias,
+  desenrolla `mientras`/`para`/`repetir` de tope constante en el simbólico y
+  el diferencial aleatorio cubre función auxiliar, ternario y `y`/`o`; ver
+  `plans/PLAN-MEJORAS-FASE-3.md`.
+- **Fase 5**: corrección de `anterior(param)` en el simbólico cuando el
+  parámetro se reasigna (`Retorno` guarda variables actuales y separa valor
+  inicial) y diferencial aleatorio con textos/mapas; ver
+  `plans/PLAN-MEJORAS-FASE-5.md`.
+- **Fase 4**: `param != k` en el simbólico de `forja contratos` (exclusiones
+  puntuales), tests de stdlib para `reservar_seguro`/`agregar_seguro`/
+  `fijar_seguro` en arreglos y mapas, en `estricto` el índice constante se
+  rechaza también sobre variables de arreglo inmutables, y `intentar_concatenar`
+  + `concatenar_seguro` para textos (AOT fallible, VM best-effort) y
+  `intentar_fijar` dinámico para parámetros sin tipo; ver
+  `plans/PLAN-MEJORAS-FASE-4.md`.
+- **Validación**: `scripts/paridad-native-vm.sh` (293 ejemplos): **237 coinciden,
+  0 difieren, 0 revientan** (3 no bajan a nativo, 5 error explícito, 29 timeout
+  de juegos/entrada); tests nuevos y Clippy/fmt/nombres en verde.
+
 ## [Sin publicar] - 2026-12-21 (62)
 
 ### Verificación con Redis real (WSL)

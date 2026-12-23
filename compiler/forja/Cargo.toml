@@ -1,5 +1,4 @@
 [package]
-build = "../../build.rs"
 name = "forja"
 version.workspace = true
 edition = "2021"
@@ -86,8 +85,6 @@ name = "perf-regresion"
 path = "../../benches/perf_regresion.rs"
 harness = false
 
-[target.'cfg(not(target_arch = "wasm32"))'.build-dependencies]
-winresource = "0.1"
 
 [lib]
 path = "../../src/lib.rs"
@@ -329,3 +326,27 @@ path = "../../tests/hilos_capturas.rs"
 [[test]]
 name = "native_ui"
 path = "../../tests/native_ui.rs"
+
+[[test]]
+name = "diferencial_aleatorio"
+path = "../../tests/diferencial_aleatorio.rs"
+
+[[test]]
+name = "cache_modulos"
+path = "../../tests/cache_modulos.rs"
+
+[[test]]
+name = "modo_memoria"
+path = "../../tests/modo_memoria.rs"
+
+[[test]]
+name = "memoizacion_aot"
+path = "../../tests/memoizacion_aot.rs"
+
+[[test]]
+name = "intentar_reservar"
+path = "../../tests/intentar_reservar.rs"
+
+[[test]]
+name = "intentar_concatenar"
+path = "../../tests/intentar_concatenar.rs"

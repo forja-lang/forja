@@ -438,7 +438,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forja"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "criterion",
  "crossterm",
@@ -468,16 +468,15 @@ dependencies = [
  "tower-lsp",
  "webpki-roots 0.26.11",
  "winapi",
- "winresource",
 ]
 
 [[package]]
 name = "forja-bootstrap"
-version = "0.13.0"
+version = "0.13.1"
 
 [[package]]
 name = "forja-bytecode"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-syntax",
  "forja-types",
@@ -486,26 +485,28 @@ dependencies = [
 
 [[package]]
 name = "forja-cli"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja",
  "forja-driver",
  "forja-repl",
  "serde_json",
+ "winresource",
 ]
 
 [[package]]
 name = "forja-dap"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja",
  "serde",
  "serde_json",
+ "winresource",
 ]
 
 [[package]]
 name = "forja-driver"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-bytecode",
  "forja-vm",
@@ -515,28 +516,28 @@ dependencies = [
 
 [[package]]
 name = "forja-errors"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-span",
 ]
 
 [[package]]
 name = "forja-fmt"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-syntax",
 ]
 
 [[package]]
 name = "forja-hir"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-syntax",
 ]
 
 [[package]]
 name = "forja-interprete"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-native",
  "forja-runtime",
@@ -547,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "forja-ir"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-bytecode",
  "forja-syntax",
@@ -555,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "forja-lint"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-syntax",
  "serde_json",
@@ -563,16 +564,17 @@ dependencies = [
 
 [[package]]
 name = "forja-lsp"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja",
  "tokio",
  "tower-lsp",
+ "winresource",
 ]
 
 [[package]]
 name = "forja-native"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-bytecode",
  "forja-runtime",
@@ -587,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "forja-registry"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-native",
  "serde",
@@ -596,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "forja-repl"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "crossterm",
  "forja",
@@ -615,14 +617,14 @@ dependencies = [
 
 [[package]]
 name = "forja-runtime"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-bytecode",
 ]
 
 [[package]]
 name = "forja-session"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-errors",
  "forja-span",
@@ -632,11 +634,11 @@ dependencies = [
 
 [[package]]
 name = "forja-span"
-version = "0.13.0"
+version = "0.13.1"
 
 [[package]]
 name = "forja-syntax"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-errors",
  "forja-span",
@@ -645,14 +647,14 @@ dependencies = [
 
 [[package]]
 name = "forja-test-support"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja",
 ]
 
 [[package]]
 name = "forja-types"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-hir",
  "forja-syntax",
@@ -660,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "forja-vm"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja-bytecode",
  "forja-hir",
@@ -681,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "forja-wasm"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "forja",
  "serde",

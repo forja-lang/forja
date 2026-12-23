@@ -1,5 +1,8 @@
 # Forja — Referencia Completa de Comandos
 
+> Qué garantiza cada chequeo (tipos, contratos, paridad VM/AOT) y qué no:
+> [`docs/GARANTIAS.md`](docs/GARANTIAS.md).
+
 ## Compilar el compilador
 
 ```bash
@@ -53,7 +56,9 @@ Compila y ejecuta con el motor y el destino elegidos en `forja.yaml` (la CLI no 
 | `motor` | `rapido` (default) \| `jit` | Motor de ejecución |
 | `destino` | `maquina` (default) \| `ensamblador` \| `auto` | VM, ASM nativo o LLVM automático (`forja aot` para AOT) |
 | `matematica_rapida` | `verdadero` \| `falso` | Aritmética sin checks (sólo benchmarks) |
-| `perfil` | `''` \| `recoger` \| `usar` | PGO |
+| `perfil` | `''` \| `recoger` \| `usar` | PGO en VM; en AOT, `usar` habilita memoización guiada por `.forjaprof` para funciones puras calientes |
+| `memoria` | `''`/`gc` \| `sin_gc` \| `arena` | AOT: GC conservador, sin recolección, o GC completo al final de cada solicitud HTTP (`std/servidor_web`) |
+| `memoria` | `''`/`gc` \| `sin_gc` | AOT: GC conservador o sin recolección (RSS crece) |
 
 ```bash
 cargo run --release --bin forja -- run ejemplos/fundamentos/01_hola.fa
@@ -116,6 +121,16 @@ Targets disponibles (clave `arquitectura`):
 | `x86_64-linux` | x86-64 | System V (RDI, RSI, RDX, RCX) |
 | `arm64` | ARM64 AArch64 | X0..X7, stp/ldp, cbz |
 | `riscv64` | RISC-V 64 (RV64GC) | A0..A7, sd/ld, beqz/bnez, ecall |
+
+### Variables de entorno útiles (caché y perfil)
+
+| Variable | Efecto |
+|---|---|
+| `FORJA_MODULO_CACHE` | Directorio de la caché persistente de módulos AST (por defecto `<temp>/forja-module-cache`) |
+| `FORJA_SIN_CACHE_MODULOS` | Desactiva la caché persistente de módulos (si está definida) |
+| `FORJA_PERFIL_ARCHIVO` | Ruta al `.forjaprof` que usa la memoización guiada por `perfil: usar` en AOT |
+| `FORJA_SIN_CACHE_EXE` / `FORJA_EXE_CACHE` | Desactiva / cambia la caché de ejecutables AOT |
+| `FORJA_RUNTIME_CACHE` | Directorio de la caché de objetos del runtime |
 
 ### `forja aot|llvm <archivo>` — LLVM IR + ejecutable nativo
 
@@ -308,6 +323,33 @@ Aplica formato consistente al código Forja (indentación 4 espacios):
 ```bash
 cargo run --release --bin forja -- fmt ejemplos/fundamentos/01_hola.fa
 ```
+
+### `forja contratos <archivo.fa>` — Contraejemplos a `asegura`
+
+Busca violaciones de `asegura` por dos vías:
+1. **Simbólica acotada:** para funciones lineales sin llamadas (y bucles
+   `mientras`/`para`/`repetir` de tope constante desenrollables), propaga
+   intervalos desde `requiere` y las condiciones de `si`, y demuestra
+   `asegura` (o la refuta) sin ejecutar. Si puede refutarla, falla.
+2. **Entradas aleatorias deterministas** (24 como máximo) que cumplen
+   `requiere`; si encuentra un contraejemplo lo **reduce** hacia valores más
+   chicos.
+
+Subconjunto actual: parámetros `Entero`, cuerpo con variables/asignaciones/
+`si`/`retornar` y aritmética lineal (la parte simbólica) o expresiones
+soportadas (la aleatoria); el precondicionante debe usar literales,
+parámetros, aritmética, comparaciones o lógica. Los `importar` se resuelven
+desde la raíz del proyecto (o el directorio del archivo) al ejecutar cada caso;
+sólo se estudian las funciones declaradas en el archivo principal. Su código de
+nivel superior se ejecuta por candidato (puede tener efectos), pero su salida
+no se vuelca al informe.
+
+```bash
+forja contratos ejemplos/mi_archivo.fa
+```
+
+Salida: `✅ f: N casos sin violar asegura` o
+`❌ f(1, 2) viola un contrato: ...`; código de salida 1 si encontró alguno.
 
 ### `forja new|nuevo|crear <nombre>` — Crear nuevo proyecto
 

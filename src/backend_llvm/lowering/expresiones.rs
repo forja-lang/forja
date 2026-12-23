@@ -118,6 +118,12 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ),
     ("_sistema_argumentos", "forja_argumentos", &[], T::Arreglo),
     ("_version_forja", "forja_version_forja", &[], T::Texto),
+    (
+        "_memoria_fin_solicitud",
+        "forja_memoria_fin_solicitud",
+        &[],
+        T::Int,
+    ),
     ("_archivo_leer", "forja_archivo_leer", &[T::Texto], T::Int),
     (
         "_archivo_leer_binario",
@@ -3302,6 +3308,18 @@ impl Lowering {
                 ));
                 V::Arreglo(r)
             }
+            "intentar_concatenar" => {
+                let a0 = self.arg(nombre, args, 0)?;
+                let s0 = self.como(&a0, T::Texto);
+                let a1 = self.arg(nombre, args, 1)?;
+                let s1 = self.como(&a1, T::Texto);
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call ptr @forja_intentar_concatenar(ptr {}, ptr {})",
+                    r, s0, s1
+                ));
+                V::Texto(r)
+            }
             "recortar" => {
                 let a0 = self.arg(nombre, args, 0)?;
                 let s = self.como(&a0, T::Texto);
@@ -3388,6 +3406,84 @@ impl Lowering {
                 let n = self.como(&cant, T::Int);
                 self.linea(&format!("call void @forja_reservar(ptr {}, i64 {})", a, n));
                 V::Nulo
+            }
+            "intentar_reservar" => {
+                let arr = self.arg(nombre, args, 0)?;
+                let a = self.como(&arr, T::Arreglo);
+                let cant = self.arg(nombre, args, 1)?;
+                let n = self.como(&cant, T::Int);
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @forja_intentar_reservar(ptr {}, i64 {})",
+                    r, a, n
+                ));
+                V::Bool(r)
+            }
+            "intentar_fijar" => {
+                let cont_arg = self.arg(nombre, args, 0)?;
+                let tipo_cont = args
+                    .first()
+                    .map(|e| self.tipo_estatico(e))
+                    .unwrap_or(T::Nulo);
+                let es_mapa = tipo_cont == T::Mapa;
+                let es_arreglo = tipo_cont == T::Arreglo;
+                let a = if es_mapa {
+                    self.como(&cont_arg, T::Mapa)
+                } else {
+                    self.como(&cont_arg, T::Arreglo)
+                };
+                let idx_arg = self.arg(nombre, args, 1)?;
+                let val_arg = self.arg(nombre, args, 2)?;
+                let dec = args
+                    .first()
+                    .map(|r| self.arreglo_de_dec(r))
+                    .unwrap_or(false);
+                let v = self.como_casilla(&val_arg, dec);
+                let tag = tag_casilla(&val_arg, dec);
+                let r = self.r();
+                if !es_mapa && !es_arreglo {
+                    let k = self.como_slot(&idx_arg);
+                    self.linea(&format!(
+                        "{} = call i64 @forja_intentar_fijar_contenedor(ptr {}, i64 {}, i64 {}, i64 {})",
+                        r, a, k, v, tag
+                    ));
+                } else if es_mapa && idx_arg.t() == T::Texto {
+                    let k = self.como(&idx_arg, T::Texto);
+                    self.linea(&format!(
+                        "{} = call i64 @forja_intentar_fijar_mapa_texto(ptr {}, ptr {}, i64 {}, i64 {})",
+                        r, a, k, v, tag
+                    ));
+                } else if es_mapa {
+                    let k = self.como_slot(&idx_arg);
+                    self.linea(&format!(
+                        "{} = call i64 @forja_intentar_fijar_mapa(ptr {}, i64 {}, i64 {}, i64 {})",
+                        r, a, k, v, tag
+                    ));
+                } else {
+                    let i = self.como(&idx_arg, T::Int);
+                    self.linea(&format!(
+                        "{} = call i64 @forja_intentar_fijar(ptr {}, i64 {}, i64 {}, i64 {})",
+                        r, a, i, v, tag
+                    ));
+                }
+                V::Bool(r)
+            }
+            "intentar_empujar" => {
+                let arr_arg = self.arg(nombre, args, 0)?;
+                let a = self.como(&arr_arg, T::Arreglo);
+                let arg1 = self.arg(nombre, args, 1)?;
+                let dec = args
+                    .first()
+                    .map(|r| self.arreglo_de_dec(r))
+                    .unwrap_or(false);
+                let v = self.como_casilla(&arg1, dec);
+                let tag = tag_casilla(&arg1, dec);
+                let r = self.r();
+                self.linea(&format!(
+                    "{} = call i64 @forja_intentar_empujar(ptr {}, i64 {}, i64 {})",
+                    r, a, v, tag
+                ));
+                V::Bool(r)
             }
             "empujar" => {
                 let v = self.arg(nombre, args, 0)?;
@@ -5725,9 +5821,13 @@ fn es_builtin(nombre: &str) -> bool {
             | "termina_con"
             | "reservar"
             | "reservar_capacidad"
+            | "intentar_reservar"
             | "repetir_arreglo"
             | "arreglo_relleno"
             | "empujar"
+            | "intentar_empujar"
+            | "intentar_fijar"
+            | "intentar_concatenar"
             | "dividir"
             | "recortar"
             | "reemplazar"

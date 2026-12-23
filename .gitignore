@@ -39,6 +39,7 @@ frontera-modulos.generated.md
 # la copia de Windows se desincronizó del .sh y dejó de actualizar lugares
 # (README de crates, docs, scripts de instalación, plantilla Gradle).
 !scripts/bump-version.ps1
+!scripts/parchear-idioma-setup.ps1
 fix_code_entities.py
 fix_debug.py
 fix_astro.py

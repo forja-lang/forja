@@ -1,17 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MSI de Forja sólo para el usuario actual: %LOCALAPPDATA%\Programs\Forja y
-     PATH del usuario. No necesita permisos de administrador.
+<!-- MSI por máquina de Forja: Archivos de programa y PATH del sistema.
+     Requiere permisos de administrador (UAC). La variante sin permisos es
+     installer/msi-user.wxs, que instala en %LOCALAPPDATA%\Programs\Forja.
 
-       wix build -arch x64 -d Version=<version> -o forja-installer-x64.msi ^
+       wix build -arch x64 -d Version=<version> -o forja-installer-machine-x64.msi ^
                  installer\msi.wxs -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?define PathSystem="yes"?>
+  <?define PathRoot="HKLM"?>
+  <?define GuidCompiler="8f8b7d10-3c1e-4b52-9a11-2c6d0e5a7b01"?>
+  <?define GuidDocs="a7b1c3d5-e9f2-4b68-8c14-3d5e7f9a1b03"?>
+  <?define GuidPathEnv="4b2f9a63-71d4-4c8e-b3f7-9d5a1c8e6f02"?>
+  <?define GuidFileAssoc="c3d5e7a9-2f41-4a6b-8d0c-1e3b5f7a9c34"?>
+  <?define GuidLanguageServer="1f6a8c22-9d3b-4e57-8a02-6c4d7b9e1a11"?>
+  <?define GuidDebugger="2c7b9d33-ae4c-4f68-9b13-7d5e8c0f2b22"?>
+  <?define GuidRuntime="3d8cae44-bf5d-4a79-8c24-8e6f9d1a3c33"?>
+
   <Package Name="Forja"
            Manufacturer="Forja Lang"
            Version="$(var.Version)"
            UpgradeCode="d1a2b3c4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
            Scope="perMachine"
            Compressed="yes"
-           Language="1033">
+           Language="3082">
 
     <SummaryInformation Description="Forja Language Toolchain" Manufacturer="Forja Lang" />
     <MajorUpgrade DowngradeErrorMessage="Ya hay una version mas reciente de Forja instalada." />
@@ -21,12 +32,6 @@
     <Property Id="ARPPRODUCTICON" Value="forja.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/forja-lang/forja" />
     <Property Id="ARPNOMODIFY" Value="1" />
-
-    <!-- ALLUSERS y MSIINSTALLPERUSER son propiedades restringidas: van por
-         la línea de comandos del bundle (abajo), no en la tabla Property.
-         sin esto, con permisos MSI elige per-machine (HKLM) y después la
-         desinstalación sin admin no puede borrar nada. -->
-
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLDIR" Name="Forja">

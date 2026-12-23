@@ -207,12 +207,15 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           dotnet build installer/bootstrapper/ForjaBA.csproj -c Release -p:Version=$(bash scripts/version.sh)
           $version = (bash scripts/version.sh)
-          # Un solo MSI per-user (sin pedir permisos) + bundle con la UI.
+          # Dos MSIs (por usuario sin UAC y por máquina con UAC) + bundle con la UI.
           # El runtime de VC++ no se embeber: la UI avisa y ofrece instalarlo.
-          wix build -arch x64 -d Version=$version -d PathSystem=yes -d PathRoot=HKLM `
-                    -o forja-installer-x64.msi installer/msi.wxs
-          wix build -arch x64 -d Version=$version -o forja-setup-x64.exe installer/Bundle.wxs
-          Write-Host "✅ Empaquetado forja-setup-x64.exe (UI) y forja-installer-x64.msi (silencioso)"
+          wix build -arch x64 -d Version=$version -o forja-installer-user-x64.msi installer/msi-user.wxs
+          wix build -arch x64 -d Version=$version -o forja-installer-machine-x64.msi installer/msi.wxs
+          wix build -arch x64 -d Version=$version -culture es-ES -loc installer/es-ES.wxl `
+                    -o forja-setup-x64.exe installer/Bundle.wxs
+          # WiX 5 fija el VERSIONINFO del bundle a en-US; lo pasamos a español.
+          & ./scripts/parchear-idioma-setup.ps1 -Path forja-setup-x64.exe
+          Write-Host "✅ Empaquetado forja-setup-x64.exe (UI), forja-installer-user-x64.msi y forja-installer-machine-x64.msi"
       - name: Empaquetar (Unix)
         if: matrix.unix
         shell: bash
@@ -243,15 +246,16 @@ jobs:
           Copy-Item -Recurse library/std "pack/$pkg/stdlib"
           # Modo portable: config, manifiesto y reportes al lado del ejecutable.
           New-Item -ItemType File -Path "pack/$pkg/forja.portable" -Force | Out-Null
-          if (Test-Path forja-setup-x64.exe) { Copy-Item forja-setup-x64.exe,forja-installer-x64.msi "pack/$pkg/" -ErrorAction SilentlyContinue }
           foreach ($doc in @('README.md','COMANDOS.md','INSTRUCCIONES.md','LICENSE.md')) {
             if (Test-Path $doc) { Copy-Item $doc "pack/$pkg/" }
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path "pack/$pkg" -DestinationPath "dist/$pkg.zip" -Force
           # El instalador es un asset suelto: es lo único que el usuario baja.
-          if (Test-Path forja-setup-x64.exe) { Copy-Item forja-setup-x64.exe dist/ -Force }
-          Write-Host "✅ Empaquetado dist/$pkg.zip y dist/forja-setup-x64.exe"
+          if (Test-Path forja-setup-x64.exe) {
+            Copy-Item forja-setup-x64.exe,forja-installer-user-x64.msi,forja-installer-machine-x64.msi dist/ -Force
+          }
+          Write-Host "✅ Empaquetado dist/$pkg.zip, dist/forja-setup-x64.exe y los MSI (usuario/máquina)"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -328,7 +332,7 @@ jobs:
           mkdir -p dist
           # 1) Paquetes precompilados por plataforma
           #    (forja-<version>-<linux-x64|linux-arm64|windows-x64|macos-x64|macos-arm64>.tar.gz|.zip)
-          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-x64.exe' \) -exec cp -v {} dist/ \;
+          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-x64.exe' -o -name 'forja-installer-*-x64.msi' \) -exec cp -v {} dist/ \;
           # 2) stdlib portable (actualizaciones manuales)
           if [ -d library/std ]; then
             mkdir -p pack-stdlib/forja-stdlib

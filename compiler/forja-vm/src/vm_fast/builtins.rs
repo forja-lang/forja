@@ -19,6 +19,10 @@ pub enum BuiltinFast {
     Obtener,
     Empujar,
     Reservar,
+    IntentarReservar,
+    IntentarEmpujar,
+    IntentarFijar,
+    IntentarConcatenar,
     Remover,
     // Self-hosting string ops
     EmpiezaCon,
@@ -47,6 +51,10 @@ pub fn resolver_builtin_fast(m: &str) -> Option<BuiltinFast> {
         "obtener" => Some(BuiltinFast::Obtener),
         "empujar" => Some(BuiltinFast::Empujar),
         "reservar" | "reservar_capacidad" => Some(BuiltinFast::Reservar),
+        "intentar_reservar" => Some(BuiltinFast::IntentarReservar),
+        "intentar_empujar" => Some(BuiltinFast::IntentarEmpujar),
+        "intentar_fijar" => Some(BuiltinFast::IntentarFijar),
+        "intentar_concatenar" => Some(BuiltinFast::IntentarConcatenar),
         "remover" => Some(BuiltinFast::Remover),
         // Self-hosting string ops
         "empieza_con" => Some(BuiltinFast::EmpiezaCon),
@@ -81,6 +89,10 @@ pub const NOMBRES_BUILTINS: &[&str] = &[
     "empujar",
     "reservar",
     "reservar_capacidad",
+    "intentar_reservar",
+    "intentar_empujar",
+    "intentar_fijar",
+    "intentar_concatenar",
     "remover",
     "empieza_con",
     "termina_con",
@@ -232,6 +244,106 @@ impl ForjaFast {
                     self.empujar_valor(arr_val);
                 } else {
                     self.empujar_valor(ValorFast::nulo());
+                }
+            }
+            BuiltinFast::IntentarConcatenar => {
+                let otro = self.desapilar_valor()?;
+                let texto = self.desapilar_valor()?;
+                if texto.es_texto() && otro.es_texto() {
+                    let a_txt = self.obtener_texto(texto.indice_texto()).to_string();
+                    let b_txt = self.obtener_texto(otro.indice_texto()).to_string();
+                    let mut unido = String::new();
+                    if unido
+                        .try_reserve(a_txt.len().saturating_add(b_txt.len()))
+                        .is_ok()
+                    {
+                        unido.push_str(&a_txt);
+                        unido.push_str(&b_txt);
+                        let idx = self.reservar_texto(Arc::from(unido));
+                        self.empujar_valor(ValorFast::texto(idx));
+                    } else {
+                        self.empujar_valor(ValorFast::nulo());
+                    }
+                } else {
+                    self.empujar_valor(ValorFast::nulo());
+                }
+            }
+            BuiltinFast::IntentarFijar => {
+                let val = self.desapilar_valor()?;
+                let idx_val = self.desapilar_valor()?;
+                let arr_val = self.desapilar_valor()?;
+                if arr_val.es_mapa() {
+                    let ks = if idx_val.es_texto() {
+                        self.obtener_texto(idx_val.indice_texto()).to_string()
+                    } else {
+                        self.mostrar_valor(&idx_val)
+                    };
+                    let mapa = self.obtener_mapa_mut(arr_val.indice_mapa());
+                    let existe = mapa.contains_key(&ks);
+                    let correcto = existe || mapa.try_reserve(1).is_ok();
+                    if correcto {
+                        mapa.insert(ks, val);
+                    }
+                    self.empujar_valor(ValorFast::booleano(correcto));
+                } else if arr_val.es_arreglo() && idx_val.es_entero() {
+                    let i = idx_val.a_entero();
+                    if i < 0 {
+                        self.empujar_valor(ValorFast::booleano(false));
+                    } else {
+                        let arr_idx = arr_val.indice_arreglo();
+                        let arr = self.obtener_arr_mut(arr_idx);
+                        let destino = i as usize;
+                        let correcto = if destino >= arr.len() {
+                            let extra = destino + 1 - arr.len();
+                            if arr.try_reserve(extra).is_ok() {
+                                arr.resize(destino + 1, ValorFast::nulo());
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            true
+                        };
+                        if correcto {
+                            arr[destino] = val;
+                        }
+                        self.empujar_valor(ValorFast::booleano(correcto));
+                    }
+                } else {
+                    self.empujar_valor(ValorFast::booleano(false));
+                }
+            }
+            BuiltinFast::IntentarEmpujar => {
+                let val = self.desapilar_valor()?;
+                let arr_val = self.desapilar_valor()?;
+                if arr_val.es_arreglo() {
+                    let idx = arr_val.indice_arreglo();
+                    let arr = self.obtener_arr_mut(idx);
+                    let correcto = if arr.len() == arr.capacity() {
+                        arr.try_reserve(1).is_ok()
+                    } else {
+                        true
+                    };
+                    if correcto {
+                        arr.push(val);
+                    }
+                    self.empujar_valor(ValorFast::booleano(correcto));
+                } else {
+                    self.empujar_valor(ValorFast::booleano(false));
+                }
+            }
+            BuiltinFast::IntentarReservar => {
+                let n_val = self.desapilar_valor()?;
+                let arr_val = self.desapilar_valor()?;
+                let n = n_val.a_entero();
+                if arr_val.es_arreglo() && n >= 0 {
+                    let idx = arr_val.indice_arreglo();
+                    let largo = self.obtener_arr_mut(idx).len();
+                    let extra = (n as usize).saturating_sub(largo);
+                    let correcto = self.obtener_arr_mut(idx).try_reserve(extra).is_ok();
+                    self.empujar_valor(ValorFast::booleano(correcto));
+                } else {
+                    self.empujar_valor(ValorFast::booleano(false));
                 }
             }
             BuiltinFast::Remover => {

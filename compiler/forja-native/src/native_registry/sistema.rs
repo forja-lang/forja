@@ -34,6 +34,7 @@ impl NativoRegistro {
         self.registrar("_sistema_usuario", nativo_sistema_usuario);
         self.registrar("_sistema_cpus", nativo_sistema_cpus);
         self.registrar("_version_forja", nativo_version_forja);
+        self.registrar("_memoria_fin_solicitud", nativo_memoria_fin_solicitud);
         self.registrar(
             "_sistema_directorio_temporal",
             nativo_sistema_directorio_temporal,
@@ -331,6 +332,15 @@ pub fn nativo_numero_a_texto_base(
 
     let indice = vm.reservar_texto(Arc::from(resultado.as_str()));
     Ok(ValorFast::texto(indice))
+}
+
+/// `_memoria_fin_solicitud()`: en la VM es un no-op (la VM tiene su propio GC);
+/// en AOT con `memoria: arena` dispara el GC de fin de solicitud.
+pub fn nativo_memoria_fin_solicitud(
+    _vm: &mut dyn Anfitrion,
+    _args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    Ok(ValorFast::entero(0))
 }
 
 /// Versión del compilador/runtime (`_version_forja()`), la de Cargo.

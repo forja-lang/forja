@@ -99,6 +99,8 @@ fn main() {
             | "canal"
             | "autoactualizar"
             | "auto-update"
+            | "actualizaciones"
+            | "updates"
             | "telemetria"
             | "telemetry"
             | "version"
@@ -156,6 +158,9 @@ fn main() {
         "autoactualizar" | "auto-update" => {
             process::exit(forja::actualizar::autoactualizar(&args[2..]));
         }
+        "actualizaciones" | "updates" => {
+            process::exit(forja::actualizar::actualizaciones(&args[2..]));
+        }
         "telemetria" | "telemetry" => {
             process::exit(forja::actualizar::telemetria(&args[2..]));
         }
@@ -192,6 +197,8 @@ fn main() {
         "doc" | "documentar" => cmd_doc(&args[2..]),
         // Test: ejecutar tests
         "test" | "tests" | "probar" => cmd_test(&args[2..]),
+        // Contratos: contraejemplos a `asegura` con entradas aleatorias
+        "contratos" | "contrato" => cmd_contratos(&args[2..]),
         // Explicar concepto
         "explain" | "explicar" => {
             if args.len() > 2 {

@@ -59,6 +59,7 @@ pub fn normalizar_componentes(texto: &str) -> Vec<String> {
     for parte in texto.split([',', ';', ' ']) {
         let p = parte.trim().to_lowercase();
         let id = match p.as_str() {
+            "ejemplos" | "ejemplo" | "examples" => "Ejemplos",
             "lsp" | "lenguaje" | "languageserver" => "LanguageServer",
             "dap" | "depurador" | "debugger" => "Debugger",
             "rt" | "runtime" | "forja-rt" => "Runtime",
@@ -195,6 +196,18 @@ fn leer_opcion(clave: &str) -> bool {
     leer_config()
         .into_iter()
         .any(|(k, v)| k == clave && matches!(v.as_str(), "si" | "sí" | "true" | "1"))
+}
+
+fn leer_opcion_por_defecto(clave: &str, defecto: bool) -> bool {
+    match leer_config().into_iter().find(|(k, _)| k == clave) {
+        Some((_, v)) => matches!(v.as_str(), "si" | "sí" | "true" | "1"),
+        None => defecto,
+    }
+}
+
+/// Buscar y ofrecer actualizaciones al ejecutar `forja` (activado por defecto).
+pub fn buscar_actualizaciones_activo() -> bool {
+    leer_opcion_por_defecto("buscar_actualizaciones", true)
 }
 
 fn guardar_opcion(clave: &str, activo: bool) {
@@ -485,6 +498,10 @@ fn version_disponible(actual: &str) -> Option<String> {
 }
 
 pub fn avisar_actualizar() {
+    if !buscar_actualizaciones_activo() {
+        return;
+    }
+
     // La consulta (cacheada 24 h) va en un hilo aparte: cuando el caché está
     // vencido se golpea GitHub y eso frenaba **cada** comando ~0,5 s (o más con
     // red lenta). El aviso va a stderr para no mezclarse con la salida del
@@ -1039,6 +1056,34 @@ pub fn autoactualizar(args: &[String]) -> i32 {
     }
 }
 
+/// `forja actualizaciones [activar|desactivar]`
+pub fn actualizaciones(args: &[String]) -> i32 {
+    match args.first().map(|a| a.to_lowercase()) {
+        Some(a) if a == "activar" || a == "on" || a == "si" || a == "sí" => {
+            guardar_opcion("buscar_actualizaciones", true);
+            println!("Aviso de actualizaciones activado: al ejecutar forja se busca y se ofrece la versión nueva.");
+            0
+        }
+        Some(a) if a == "desactivar" || a == "off" || a == "no" => {
+            guardar_opcion("buscar_actualizaciones", false);
+            println!("Aviso de actualizaciones desactivado.");
+            0
+        }
+        None | Some(_) => {
+            println!(
+                "Buscar actualizaciones al ejecutar forja: {}.",
+                if buscar_actualizaciones_activo() {
+                    "activado"
+                } else {
+                    "desactivado"
+                }
+            );
+            println!("Uso: forja actualizaciones [activar|desactivar]");
+            0
+        }
+    }
+}
+
 /// `forja telemetria [activar|desactivar]`
 ///
 /// No hay servidor: los reportes de fallo se guardan localmente en
@@ -1125,6 +1170,7 @@ mod tests {
             vec!["Core", "LanguageServer", "Debugger"]
         );
         assert_eq!(normalizar_componentes("rt"), vec!["Core", "Runtime"]);
+        assert_eq!(normalizar_componentes("ejemplos"), vec!["Core", "Ejemplos"]);
         assert_eq!(normalizar_componentes(""), vec!["Core"]);
         assert_eq!(
             normalizar_componentes("lsp,LSP,otro"),

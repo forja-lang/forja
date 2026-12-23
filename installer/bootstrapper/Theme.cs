@@ -47,8 +47,11 @@ namespace Forja.Setup
             res["Border"] = Brush(dark ? "#3A3A44" : "#E1E3E8");
             res["Text"] = Brush(dark ? "#F2F3F5" : "#1A1B1F");
             res["Muted"] = Brush(dark ? "#A2A8B4" : "#5B6270");
+            res["PanelAlt"] = Brush(dark ? "#2B2B34" : "#EEF0F4");
             res["Accent"] = Brush(dark ? "#F97316" : "#C2410C");
             res["AccentHover"] = Brush(dark ? "#FB923C" : "#9A3208");
+            res["AccentSoft"] = Brush(dark ? "#3A2416" : "#FFF1E6");
+            res["AccentBorder"] = Brush(dark ? "#7C3A12" : "#F5C9A8");
             res["AccentText"] = Brush(dark ? "#111114" : "#FFFFFF");
             res["Danger"] = Brush(dark ? "#F87171" : "#B91C1C");
             res["Ok"] = Brush(dark ? "#4ADE80" : "#15803D");

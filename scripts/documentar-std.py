@@ -12,10 +12,8 @@ import glob
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 OVERRIDES = {
-    "crypto_hash": "crypto",
-    "datos": "json",
-    "ffi_sistema": "ffi",
-    "http": "cliente_http",
+    # Las páginas de resumen (crypto_hash, ffi_sistema, http) se mantienen a
+    # mano; cada módulo actualiza sólo su propia página.
     "index": None,
 }
 
@@ -188,11 +186,64 @@ VERBOS = {
     "guardar": "Guarda", "restaurar": "Restaura", "comprobar": "Comprueba", "verificar": "Verifica",
 }
 
-def describir(nombre, doc):
+# Nombres que significan cosas distintas según el módulo: la descripción
+# curada sólo se aplica a los módulos donde es correcta.
+PERMITIDOS = {
+    "cerrar": {"tls"},
+    "eliminar": {"cliente_http", "cliente_h2", "cliente_h3"},
+    "obtener": {"cliente_http", "cliente_h2", "cliente_h3", "env"},
+    "enviar": {"cliente_http", "cliente_h2", "cliente_h3", "servidor_web", "servidor_h2", "tls", "websocket"},
+    "actualizar": {"cliente_http", "cliente_h2", "servidor_web", "servidor_h2"},
+    "modificar_parcial": {"cliente_http", "cliente_h2", "servidor_web", "servidor_h2"},
+    "iniciar": {"servidor_web", "servidor_h2", "perfilado"},
+    "detener": {"servidor_web", "servidor_h2", "perfilado"},
+    "usar": {"servidor_web", "servidor_h2"},
+    "html": {"servidor_web", "servidor_h2"},
+    "texto_plano": {"servidor_web", "servidor_h2"},
+    "redirigir": {"servidor_web", "servidor_h2"},
+    "error_respuesta": {"servidor_web", "servidor_h2"},
+    "servir_estaticos": {"servidor_web", "servidor_h2"},
+    "habilitar_cors": {"servidor_web", "servidor_h2"},
+    "fijar_max_cuerpo": {"servidor_web", "servidor_h2"},
+    "parsear": {"json", "csv", "fecha", "toml", "url"},
+    "generar": {"csv", "toml"},
+    "conectar": {"tls", "websocket", "quic"},
+    "aceptar": {"websocket"},
+    "medir": {"temporizador", "perfilado"},
+    "nuevo": {"temporizador"},
+    "dormir": {"temporizador"},
+    "imprimir": {"io"},
+    "pedir_texto": {"io"},
+    "pedir_numero": {"io"},
+    "mostrar_info": {"io"},
+    "mostrar_advertencia": {"io"},
+    "mostrar_error": {"io"},
+    "configurar": {"log"},
+    "establecer": {"env"},
+    "recibir": {"tls"},
+}
+
+def describir(nombre, doc, modulo):
     if doc and len(doc) >= 4 and not re.fullmatch(r"[^\w\s]+", doc):
         return doc
+    if modulo == "datos" and nombre == "cerrar":
+        return "Cierra la conexión a la base"
+    if modulo == "redis" and nombre == "eliminar":
+        return "Elimina una clave y devuelve cuántas borró"
+    if modulo == "ui" and nombre == "cerrar":
+        return "Cierra la ventana y libera los recursos de la UI"
+    if modulo in ("servidor_web", "servidor_h2"):
+        if nombre == "eliminar":
+            return "Registra una ruta DELETE"
+        if nombre == "enviar":
+            return "Registra una ruta POST"
+        if nombre == "actualizar":
+            return "Registra una ruta PUT"
+        if nombre == "modificar_parcial":
+            return "Registra una ruta PATCH"
     if nombre in DESCRIPCIONES:
-        return DESCRIPCIONES[nombre]
+        if nombre not in PERMITIDOS or modulo in PERMITIDOS[nombre]:
+            return DESCRIPCIONES[nombre]
     partes = nombre.split("_")
     if partes[0] == "es" and len(partes) > 1:
         return "Verifica si es " + " ".join(partes[1:])
@@ -202,7 +253,7 @@ def describir(nombre, doc):
         return VERBOS[partes[0]] + " " + " ".join(partes[1:])
     return " ".join(partes)
 
-def funciones_fa(path):
+def funciones_fa(path, modulo):
     t = open(path, encoding="utf-8").read()
     lines = t.splitlines()
     out = []  # lista de (nombre, params, descripcion)
@@ -211,13 +262,16 @@ def funciones_fa(path):
         if not m:
             continue
         nombre = m.group(1)
+        if nombre.startswith("_"):
+            # Funciones internas (prefijo `_`): no forman parte de la API pública.
+            continue
         params = m.group(2).strip()
         doc = ""
         j = i - 1
         while j >= 0 and lines[j].strip().startswith("#"):
             doc = lines[j].strip().lstrip("#").strip() + (" " + doc if doc else "")
             j -= 1
-        out.append((nombre, params, describir(nombre, doc)))
+        out.append((nombre, params, describir(nombre, doc, modulo)))
     return out
 
 
@@ -226,8 +280,8 @@ def esc(s):
         s.replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
-        .replace("{", "&lbrace;")
-        .replace("}", "&rbrace;")
+        .replace("{", "&#123;")
+        .replace("}", "&#125;")
     )
 
 
@@ -242,7 +296,7 @@ def aplicar():
         page = os.path.join(docs_dir, page_name + ".astro")
         if not os.path.exists(page):
             continue
-        funcs = funciones_fa(path)
+        funcs = funciones_fa(path, fa)
         html = open(page, encoding="utf-8").read()
         idx = html.find("<th>Función</th>")
         if idx < 0:

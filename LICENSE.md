@@ -1,7 +1,7 @@
 # GNU GENERAL PUBLIC LICENSE
 # Version 3, 29 June 2007
 
-## Copyright (c) 2026 lococoi
+## Copyright (c) 2026 Forja Lang
 
 ## GNU GENERAL PUBLIC LICENSE
 ### Version 3, 29 June 2007
