@@ -7,6 +7,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-22 (63)
 
+- **HTTP/2 y AOT**: corregido Huffman HPACK (tabla de 257 símbolos y decodificador), orden de pseudoencabezados, handshake sin esperar ACK y lectura TLS en `h2.c`; `a_entero(m[k])` en AOT respeta el tag de la casilla. `cliente_h2` HTTPS funciona en VM y AOT (200 con `example.com`).
+- **TLS cliente completo (VM y AOT)**: `std/tls` implementa `conectar`, `conectar_con_pin` (pin SHA-256), `enviar`, `recibir` y `cerrar`; `cliente_http` y `cliente_h2` aceptan `https://` usando rustls en la VM y OpenSSL dinámico/Secure Transport en AOT, con ALPN `h2` para HTTP/2. Tests de frontera actualizados.
 ### Plan de mejoras inspirado en Rattle (completo)
 
 - **Caché persistente de módulos AST** (`ModuloResolver`): reutiliza el AST

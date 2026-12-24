@@ -825,6 +825,26 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         &[T::Int, T::Texto, T::Texto],
         T::Bool,
     ),
+    (
+        "_tls_cliente_conectar",
+        "forja_tls_cliente_conectar",
+        &[T::Texto, T::Int, T::Texto, T::Texto, T::Texto],
+        T::Int,
+    ),
+    (
+        "_tls_enviar",
+        "forja_tls_enviar",
+        &[T::Int, T::Texto],
+        T::Int,
+    ),
+    (
+        "_tls_recibir",
+        "forja_tls_recibir",
+        &[T::Int, T::Int],
+        T::Texto,
+    ),
+    ("_tls_cerrar", "forja_tls_cerrar", &[T::Int], T::Nulo),
+    ("_tls_activo", "forja_tls_activo", &[T::Int], T::Bool),
     ("_socket_cerrar", "forja_socket_cerrar", &[T::Int], T::Nulo),
     // HTTP/2 + HPACK (`std/cliente_h2`, `std/servidor_h2`), ver `h2.c`.
     ("_h2_preface", "forja_h2_preface", &[], T::Texto),
@@ -3112,6 +3132,11 @@ impl Lowering {
                 V::Texto(s)
             }
             "a_entero" | "a_numero" => {
+                if let Some(r) =
+                    self.mapa_index_a_entero(args.first().unwrap_or(&Expresion::LiteralNulo))?
+                {
+                    return Ok(Some(V::Int(r)));
+                }
                 let v = self.arg(nombre, args, 0)?;
                 if v.t() == T::Exacto {
                     let e = self.como(&v, T::Exacto);
@@ -5736,6 +5761,54 @@ impl Lowering {
             let ki = self.como_slot(&iv);
             self.linea(&format!(
                 "{} = call ptr @forja_mapa_valor_a_texto_i64(ptr {}, i64 {})",
+                r, m, ki
+            ));
+        }
+        Ok(Some(r))
+    }
+
+    /// `m[clave]` (o contenedor dinámico) como entero respetando el tag de la
+    /// casilla: `a_entero(m["x"])` no puede leer los bits de un Texto como i64.
+    fn mapa_index_a_entero(&mut self, e: &Expresion) -> Result<Option<String>, String> {
+        let (objeto, indice, dinamico) = match e {
+            Expresion::Index { objeto, indice } if self.tipo_estatico(objeto) == T::Mapa => {
+                (objeto, indice, false)
+            }
+            Expresion::Index { objeto, indice }
+                if matches!(self.tipo_estatico(objeto), T::Texto | T::Int)
+                    && self.tipo_estatico(indice) == T::Texto =>
+            {
+                (objeto, indice, true)
+            }
+            _ => return Ok(None),
+        };
+        let mapa = self.expr(objeto)?;
+        if dinamico {
+            let p = self.como_slot(&mapa);
+            let ptr = self.r();
+            self.linea(&format!("{} = inttoptr i64 {} to ptr", ptr, p));
+            let iv = self.expr(indice)?;
+            let k = self.como_slot(&iv);
+            let r = self.r();
+            self.linea(&format!(
+                "{} = call i64 @forja_indice_a_entero_dinamico(ptr {}, i64 {})",
+                r, ptr, k
+            ));
+            return Ok(Some(r));
+        }
+        let m = self.como(&mapa, T::Mapa);
+        let iv = self.expr(indice)?;
+        let r = self.r();
+        if iv.t() == T::Texto {
+            let ks = self.como(&iv, T::Texto);
+            self.linea(&format!(
+                "{} = call i64 @forja_mapa_valor_a_entero_texto(ptr {}, ptr {})",
+                r, m, ks
+            ));
+        } else {
+            let ki = self.como_slot(&iv);
+            self.linea(&format!(
+                "{} = call i64 @forja_mapa_valor_a_entero_i64(ptr {}, i64 {})",
                 r, m, ki
             ));
         }

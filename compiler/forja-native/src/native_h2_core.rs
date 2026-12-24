@@ -385,11 +385,30 @@ const TABLA_HUFFMAN: &[(u32, u8)] = &[
     (0x1ffb, 13),
     (0x7fff0, 19),
     (0x1ffc, 13),
-    (0xffc, 12),
+    (0x3ffc, 14),
     (0x22, 6),
+    (0x7ffd, 15),
+    (0x3, 5),
+    (0x23, 6),
+    (0x4, 5),
+    (0x24, 6),
+    (0x5, 5),
+    (0x25, 6),
+    (0x26, 6),
+    (0x27, 6),
+    (0x6, 5),
     (0x74, 7),
     (0x75, 7),
+    (0x28, 6),
+    (0x29, 6),
+    (0x2a, 6),
+    (0x7, 5),
+    (0x2b, 6),
     (0x76, 7),
+    (0x2c, 6),
+    (0x8, 5),
+    (0x9, 5),
+    (0x2d, 6),
     (0x77, 7),
     (0x78, 7),
     (0x79, 7),
@@ -397,14 +416,18 @@ const TABLA_HUFFMAN: &[(u32, u8)] = &[
     (0x7b, 7),
     (0x7ffe, 15),
     (0x7fc, 11),
-    (0x3ff, 10),
-    (0x7fd, 11),
+    (0x3ffd, 14),
     (0x1ffd, 13),
     (0xffffffc, 28),
     (0xfffe6, 20),
-    (0x3fffd8, 22),
+    (0x3fffd2, 22),
+    (0xfffe7, 20),
+    (0xfffe8, 20),
+    (0x3fffd3, 22),
+    (0x3fffd4, 22),
+    (0x3fffd5, 22),
     (0x7fffd9, 23),
-    (0x3fffd9, 22),
+    (0x3fffd6, 22),
     (0x7fffda, 23),
     (0x7fffdb, 23),
     (0x7fffdc, 23),
@@ -414,143 +437,117 @@ const TABLA_HUFFMAN: &[(u32, u8)] = &[
     (0x7fffdf, 23),
     (0xffffec, 24),
     (0xffffed, 24),
-    (0x3fffe, 20),
-    (0x1fffe, 20),
-    (0xffffffd, 28),
+    (0x3fffd7, 22),
     (0x7fffe0, 23),
+    (0xffffee, 24),
     (0x7fffe1, 23),
     (0x7fffe2, 23),
     (0x7fffe3, 23),
     (0x7fffe4, 23),
     (0x1fffdc, 21),
-    (0x3fffda, 22),
+    (0x3fffd8, 22),
     (0x7fffe5, 23),
-    (0x3fffdb, 22),
+    (0x3fffd9, 22),
     (0x7fffe6, 23),
     (0x7fffe7, 23),
+    (0xffffef, 24),
+    (0x3fffda, 22),
+    (0x1fffdd, 21),
+    (0xfffe9, 20),
+    (0x3fffdb, 22),
+    (0x3fffdc, 22),
     (0x7fffe8, 23),
     (0x7fffe9, 23),
+    (0x1fffde, 21),
     (0x7fffea, 23),
-    (0x7fffeb, 23),
-    (0xffffee, 24),
-    (0xffffef, 24),
-    (0x7fffec, 23),
-    (0xfffff0, 24),
-    (0x3fffdc, 22),
-    (0xfffff1, 24),
-    (0xfffff2, 24),
-    (0xfffff3, 24),
-    (0xfffff4, 24),
-    (0xfffff5, 24),
-    (0xfffff6, 24),
-    (0xfffff7, 24),
-    (0xfffff8, 24),
-    (0xfffff9, 24),
-    (0xfffffa, 24),
-    (0xfffffb, 24),
-    (0xfffffc, 24),
     (0x3fffdd, 22),
     (0x3fffde, 22),
-    (0xfffffd, 24),
+    (0xfffff0, 24),
+    (0x1fffdf, 21),
     (0x3fffdf, 22),
+    (0x7fffeb, 23),
+    (0x7fffec, 23),
+    (0x1fffe0, 21),
+    (0x1fffe1, 21),
     (0x3fffe0, 22),
+    (0x1fffe2, 21),
+    (0x7fffed, 23),
     (0x3fffe1, 22),
-    (0xfffffe, 24),
+    (0x7fffee, 23),
+    (0x7fffef, 23),
+    (0xfffea, 20),
     (0x3fffe2, 22),
     (0x3fffe3, 22),
     (0x3fffe4, 22),
+    (0x7ffff0, 23),
     (0x3fffe5, 22),
     (0x3fffe6, 22),
+    (0x7ffff1, 23),
+    (0x3ffffe0, 26),
+    (0x3ffffe1, 26),
+    (0xfffeb, 20),
+    (0x7fff1, 19),
     (0x3fffe7, 22),
+    (0x7ffff2, 23),
     (0x3fffe8, 22),
-    (0x3fffe9, 22),
-    (0x3fffea, 22),
-    (0x3fffeb, 22),
-    (0x3fffec, 22),
-    (0x3fffed, 22),
-    (0x3fffee, 22),
-    (0x3fffef, 22),
-    (0x3ffff0, 22),
-    (0x3ffff1, 22),
-    (0x3ffff2, 22),
-    (0x3ffff3, 22),
-    (0x3ffff4, 22),
-    (0x3ffff5, 22),
-    (0x3ffff6, 22),
-    (0x3ffff7, 22),
-    (0x3ffff8, 22),
-    (0x3ffff9, 22),
-    (0x3ffffa, 22),
-    (0x3ffffb, 22),
-    (0x3ffffc, 22),
-    (0x3ffffd, 22),
-    (0x3ffffe, 22),
-    (0x3fffff, 22),
-    (0x1fffdd, 21),
-    (0x1fffde, 21),
-    (0x1fffdf, 21),
-    (0x1fffe0, 21),
-    (0x1fffe1, 21),
-    (0x1fffe2, 21),
+    (0x1ffffec, 25),
+    (0x3ffffe2, 26),
+    (0x3ffffe3, 26),
+    (0x3ffffe4, 26),
+    (0x7ffffde, 27),
+    (0x7ffffdf, 27),
+    (0x3ffffe5, 26),
+    (0xfffff1, 24),
+    (0x1ffffed, 25),
+    (0x7fff2, 19),
     (0x1fffe3, 21),
+    (0x3ffffe6, 26),
+    (0x7ffffe0, 27),
+    (0x7ffffe1, 27),
+    (0x3ffffe7, 26),
+    (0x7ffffe2, 27),
+    (0xfffff2, 24),
     (0x1fffe4, 21),
     (0x1fffe5, 21),
+    (0x3ffffe8, 26),
+    (0x3ffffe9, 26),
+    (0xffffffd, 28),
+    (0x7ffffe3, 27),
+    (0x7ffffe4, 27),
+    (0x7ffffe5, 27),
+    (0xfffec, 20),
+    (0xfffff3, 24),
+    (0xfffed, 20),
     (0x1fffe6, 21),
+    (0x3fffe9, 22),
     (0x1fffe7, 21),
     (0x1fffe8, 21),
-    (0x1fffe9, 21),
-    (0x1fffea, 21),
-    (0x1fffeb, 21),
-    (0x1fffec, 21),
-    (0x1fffed, 21),
-    (0x1fffee, 21),
-    (0x1fffef, 21),
-    (0x1ffff0, 21),
-    (0x1ffff1, 21),
-    (0x1ffff2, 21),
-    (0x1ffff3, 21),
-    (0x1ffff4, 21),
-    (0x1ffff5, 21),
-    (0x1ffff6, 21),
-    (0x1ffff7, 21),
-    (0x1ffff8, 21),
-    (0x1ffff9, 21),
-    (0x1ffffa, 21),
-    (0x1ffffb, 21),
-    (0x1ffffc, 21),
-    (0x1ffffd, 21),
-    (0x1ffffe, 21),
-    (0x1fffff, 21),
-    (0x3ffe0, 18),
-    (0x3ffe1, 18),
-    (0x3ffe2, 18),
-    (0x3ffe3, 18),
-    (0x3ffe4, 18),
-    (0x3ffe5, 18),
-    (0x3ffe6, 18),
-    (0x3ffe7, 18),
-    (0x3ffe8, 18),
-    (0x3ffe9, 18),
-    (0x3ffea, 18),
-    (0x3ffeb, 18),
-    (0x3ffec, 18),
-    (0x3ffed, 18),
-    (0x3ffee, 18),
-    (0x3ffef, 18),
-    (0x3fff0, 18),
-    (0x3fff1, 18),
-    (0x3fff2, 18),
-    (0x3fff3, 18),
-    (0x3fff4, 18),
-    (0x3fff5, 18),
-    (0x3fff6, 18),
-    (0x3fff7, 18),
-    (0x3fff8, 18),
-    (0x3fff9, 18),
-    (0x3fffa, 18),
-    (0x3fffb, 18),
-    (0x3fffc, 18),
-    (0x3fffd, 18),
+    (0x7ffff3, 23),
+    (0x3fffea, 22),
+    (0x3fffeb, 22),
+    (0x1ffffee, 25),
+    (0x1ffffef, 25),
+    (0xfffff4, 24),
+    (0xfffff5, 24),
+    (0x3ffffea, 26),
+    (0x7ffff4, 23),
+    (0x3ffffeb, 26),
+    (0x7ffffe6, 27),
+    (0x3ffffec, 26),
+    (0x3ffffed, 26),
+    (0x7ffffe7, 27),
+    (0x7ffffe8, 27),
+    (0x7ffffe9, 27),
+    (0x7ffffea, 27),
+    (0x7ffffeb, 27),
+    (0xffffffe, 28),
+    (0x7ffffec, 27),
+    (0x7ffffed, 27),
+    (0x7ffffee, 27),
+    (0x7ffffef, 27),
+    (0x7fffff0, 27),
+    (0x3ffffee, 26),
+    (0x3fffffff, 30),
 ];
 
 /// Codifica un string usando Huffman HPACK
@@ -583,7 +580,7 @@ fn huffman_codificar(entrada: &str) -> Vec<u8> {
 /// Árbol de Huffman para decodificación
 struct HuffmanNodo {
     children: [Option<Box<HuffmanNodo>>; 2],
-    valor: Option<u8>,
+    valor: Option<u16>,
 }
 
 impl HuffmanNodo {
@@ -597,13 +594,13 @@ impl HuffmanNodo {
     fn insertar(&mut self, code: u32, longitud: u8, valor: u8) {
         let mut nodo = self;
         for i in (0..longitud).rev() {
-            let bit = ((code >> (longitud - 1 - i)) & 1) as usize;
+            let bit = ((code >> i) & 1) as usize;
             if nodo.children[bit].is_none() {
                 nodo.children[bit] = Some(Box::new(HuffmanNodo::nuevo()));
             }
             nodo = nodo.children[bit].as_mut().unwrap();
         }
-        nodo.valor = Some(valor);
+        nodo.valor = Some(valor as u16);
     }
 }
 
@@ -622,59 +619,39 @@ fn huffman_decodificar(entrada: &[u8]) -> Result<Vec<u8>, ()> {
     let arbol = construir_huffman_arbol();
     let mut salida = Vec::new();
     let mut nodo = &arbol;
-    let mut bits_remaining = entrada.len() * 8;
-
-    // No sabemos exactamente dónde termina el padding
-    // El último símbolo EOS tiene código 0x3fffffff (30 bits, todos 1)
-    // Decodificamos hasta encontrar padding inválido
+    let mut bits_parcial = 0u32;
+    let mut solo_unos = true;
 
     for &byte in entrada {
         for bit_pos in (0..8).rev() {
             let bit = ((byte >> bit_pos) & 1) as usize;
-
-            match &nodo.children[bit] {
-                Some(child) => {
-                    nodo = child.as_ref();
-                    if let Some(val) = nodo.valor {
-                        // EOS check: si encontramos EOS (valor 256), terminamos
-                        if val == 0x00 && nodo.children[0].is_none() && nodo.children[1].is_none() {
-                            // Podría ser EOS o byte 0x00 real. Verificamos bits restantes.
-                            // Simplificación: si todos los bits restantes son 1, es padding EOS
-                            let _remaining_bits = (entrada.len() - salida.len()) * 8;
-                            if bits_remaining > 0 {
-                                let all_ones = verificar_all_ones_remaining(entrada, salida.len());
-                                if all_ones {
-                                    return Ok(salida);
-                                }
-                            }
-                        }
-                        salida.push(val);
-                        nodo = &arbol;
-                    }
-                }
-                None => {
-                    // Padding: si todos los bits restantes son 1, terminar
-                    return Ok(salida);
-                }
+            let Some(child) = nodo.children[bit].as_ref() else {
+                return Err(());
+            };
+            nodo = child.as_ref();
+            bits_parcial += 1;
+            if bit == 0 {
+                solo_unos = false;
             }
-            bits_remaining -= 1;
-        }
-    }
-
-    Ok(salida)
-}
-
-fn verificar_all_ones_remaining(data: &[u8], inicio: usize) -> bool {
-    for &byte in &data[inicio..] {
-        if byte != 0xFF {
-            // Último byte puede tener algunos bits 0
-            let zeros = (!byte).leading_zeros();
-            if zeros < 8 {
-                return false;
+            if let Some(val) = nodo.valor {
+                if val == 256 {
+                    // EOS no es un símbolo de datos.
+                    return Err(());
+                }
+                salida.push(val as u8);
+                nodo = &arbol;
+                bits_parcial = 0;
+                solo_unos = true;
             }
         }
     }
-    true
+
+    // Relleno HPACK: menos de 8 bits, todos en 1.
+    if bits_parcial == 0 || (bits_parcial < 8 && solo_unos) {
+        Ok(salida)
+    } else {
+        Err(())
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -767,7 +744,10 @@ fn decodificar_texto(data: &[u8], offset: &mut usize) -> Result<String, ()> {
 pub fn hpack_codificar(cabeceras: &HashMap<String, String>, tabla: &mut TablaDinamica) -> Vec<u8> {
     let mut salida = Vec::new();
 
-    for (name, valor) in cabeceras {
+    let mut ordenadas: Vec<(&String, &String)> = cabeceras.iter().collect();
+    ordenadas.sort_by_key(|(nombre, _)| !nombre.starts_with(':'));
+
+    for (name, valor) in ordenadas {
         // ─── Tipo 1: Indexed Header Field (1xxxxxxx) ───
         if let Some(idx) = tabla.buscar(name, valor) {
             let pos = salida.len();
@@ -1154,12 +1134,18 @@ fn b64_codificar(datos: &[u8]) -> String {
     crate::base64::b64_codificar(datos)
 }
 
-/// Helper: escribe raw bytes a un socket TCP
+/// Helper: escribe raw bytes a un socket TCP (o TLS si está adjunto).
 fn escribir_raw_socket(
     vm: &mut dyn Anfitrion,
     socket_idx: u32,
     datos: &[u8],
 ) -> Result<(), ErrFast> {
+    #[cfg(feature = "h2-tls")]
+    if let Some(r) = crate::native_h2_tls::tls_socket_escribir(socket_idx, datos) {
+        return r
+            .map(|_| ())
+            .map_err(|e| ErrFast::TipoInv(format!("tls_error: {}", e)));
+    }
     let stream_arc = {
         let state = vm.socket_obtener(socket_idx);
         match &state.tcp_stream {
@@ -1172,6 +1158,40 @@ fn escribir_raw_socket(
     stream
         .write_all(datos)
         .map_err(|e| ErrFast::TipoInv(format!("error_io: {}", e)))
+}
+
+/// Helper: lee exactamente `buf.len()` bytes del socket TCP (o TLS adjunto).
+fn leer_exacto_socket(
+    vm: &mut dyn Anfitrion,
+    socket_idx: u32,
+    buf: &mut [u8],
+) -> Result<bool, ErrFast> {
+    #[cfg(feature = "h2-tls")]
+    if let Some(r) = crate::native_h2_tls::tls_socket_leer_exacto(socket_idx, buf) {
+        return match r {
+            Ok(n) if n == buf.len() => Ok(true),
+            Ok(_) => Ok(false),
+            Err(e) => Err(ErrFast::TipoInv(format!("tls_error: {}", e))),
+        };
+    }
+    let stream_arc = {
+        let state = vm.socket_obtener(socket_idx);
+        match &state.tcp_stream {
+            Some(arc) => arc.clone(),
+            None => return Err(ErrFast::TipoInv("error_interno: socket no es TCP".into())),
+        }
+    };
+    let mut stream = stream_arc.lock().unwrap();
+    use std::io::Read;
+    let mut leer = 0;
+    while leer < buf.len() {
+        match stream.read(&mut buf[leer..]) {
+            Ok(0) => return Ok(false),
+            Ok(n) => leer += n,
+            Err(e) => return Err(ErrFast::TipoInv(format!("error_io: {}", e))),
+        }
+    }
+    Ok(true)
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1245,30 +1265,10 @@ pub fn nativo_h2_leer_frame(
     }
     let socket_idx = extraer_indice_socket(vm, args[0])?;
 
-    let stream_arc = {
-        let state = vm.socket_obtener(socket_idx);
-        match &state.tcp_stream {
-            Some(arc) => arc.clone(),
-            None => return Err(ErrFast::TipoInv("error_interno: socket no es TCP".into())),
-        }
-    };
-    let mut stream = stream_arc.lock().unwrap();
-
-    use std::io::Read;
-
     // Leer header de 9 bytes
     let mut header = [0u8; 9];
-    let mut leer = 0;
-    while leer < 9 {
-        match stream.read(&mut header[leer..]) {
-            Ok(0) => {
-                return Err(ErrFast::TipoInv(
-                    "h2_frame_cerrado: conexión cerrada".into(),
-                ))
-            }
-            Ok(n) => leer += n,
-            Err(e) => return Err(ErrFast::TipoInv(format!("error_io: {}", e))),
-        }
+    if !leer_exacto_socket(vm, socket_idx, &mut header)? {
+        return Ok(ValorFast::texto(vm.reservar_texto("".into())));
     }
 
     let (longitud, tipo_frame, flags, stream_id) = H2Frame::parsear_header(&header)
@@ -1281,17 +1281,8 @@ pub fn nativo_h2_leer_frame(
 
     // Leer payload
     let mut payload = vec![0u8; longitud];
-    let mut leer = 0;
-    while leer < longitud {
-        match stream.read(&mut payload[leer..]) {
-            Ok(0) => {
-                return Err(ErrFast::TipoInv(
-                    "h2_frame_cerrado: payload truncado".into(),
-                ))
-            }
-            Ok(n) => leer += n,
-            Err(e) => return Err(ErrFast::TipoInv(format!("error_io: {}", e))),
-        }
+    if !leer_exacto_socket(vm, socket_idx, &mut payload)? {
+        return Ok(ValorFast::texto(vm.reservar_texto("".into())));
     }
 
     // Codificar payload como Base64 (es binario: HPACK, DATA, etc.)
@@ -1540,4 +1531,26 @@ pub fn nativo_h2_negociar_h2c(
     escribir_raw_socket(vm, socket_idx, &raw)?;
 
     Ok(ValorFast::booleano(true))
+}
+
+#[cfg(test)]
+mod huffman_tests {
+    use super::*;
+
+    #[test]
+    fn huffman_ida_y_vuelta() {
+        let texto = ":authority\nwww.example.com 0123456789 ~!@";
+        let codificado = huffman_codificar(texto);
+        let decodificado = huffman_decodificar(&codificado).expect("decodificar huffman");
+        assert_eq!(decodificado, texto.as_bytes());
+    }
+
+    #[test]
+    fn huffman_ejemplo_rfc7541() {
+        let codificado = huffman_codificar("www.example.com");
+        assert_eq!(
+            codificado,
+            vec![0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff]
+        );
+    }
 }

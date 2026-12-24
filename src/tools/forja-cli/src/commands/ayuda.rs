@@ -36,7 +36,9 @@ pub(crate) fn mostrar_ayuda() {
     );
     println!("  asm <archivo> [salida]       Compilar a assembly nativo");
     println!("  medir [veces] <archivo>      Medir tiempos de ejecución (benchmark)");
-    println!("  contratos <archivo>          Buscar contraejemplos de asegura (simbólico + aleatorio)");
+    println!(
+        "  contratos <archivo>          Buscar contraejemplos de asegura (simbólico + aleatorio)"
+    );
     println!("  formatear <archivo|dir> [salida]  Formatear código .fa");
     println!("  lint <archivo|dir>           Advertencias del linter");
     println!("  transpilar <archivo> [dir]   Exportar a proyecto Rust (opcional)");

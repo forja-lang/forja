@@ -5,121 +5,45 @@
 // por lo que el Mutex nunca tiene contención real.
 
 use crate::native_registry::{
-    extraer_indice_socket, obtener_entero, obtener_texto, NativoRegistro,
+    crear_valor_socket, extraer_indice_socket, obtener_entero, obtener_texto, resolver_direccion,
+    NativoRegistro, SocketState,
 };
 use forja_runtime::{Anfitrion, ErrFast, ValorFast};
 use rustls::pki_types::ServerName;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 
-/// Conexión TLS envuelta: stream TLS sobre TCP.
-pub struct ConexionTls {
-    pub stream: rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>,
+type ServidorTls = Arc<Mutex<rustls::StreamOwned<rustls::ServerConnection, TcpStream>>>;
+type ClienteTls = Arc<Mutex<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>>;
+
+/// Conexiones TLS de servidor, indexadas por el socket TCP ya aceptado.
+static SOCKET_TLS: Mutex<Option<HashMap<u32, ServidorTls>>> = Mutex::new(None);
+/// Conexiones TLS de cliente, indexadas por el socket TCP conectado.
+static SOCKET_TLS_CLIENTE: Mutex<Option<HashMap<u32, ClienteTls>>> = Mutex::new(None);
+
+fn servidor_de_socket(idx: u32) -> Option<ServidorTls> {
+    let g = SOCKET_TLS.lock().ok()?;
+    g.as_ref().and_then(|m| m.get(&idx).cloned())
 }
 
-/// Heap global de conexiones TLS.
-/// Índices enteros (como socket_monticulo) para acceso desde Forja.
-static MONTICULO_TLS: Mutex<MonticuloTls> = Mutex::new(MonticuloTls {
-    conexiones: Vec::new(),
-    generaciones: Vec::new(),
-    libres: Vec::new(),
-});
-
-/// Conexiones TLS vivas + slots liberados, para reusar índices.
-///
-/// Cada slot lleva su generación, que viaja dentro del handle. Sin eso un
-/// handle viejo (slot ya reusado por otra conexión) cerraba o escribía en la
-/// conexión nueva: ABA.
-struct MonticuloTls {
-    conexiones: Vec<Option<ConexionTls>>,
-    generaciones: Vec<u32>,
-    libres: Vec<u32>,
+fn cliente_de_socket(idx: u32) -> Option<ClienteTls> {
+    let g = SOCKET_TLS_CLIENTE.lock().ok()?;
+    g.as_ref().and_then(|m| m.get(&idx).cloned())
 }
 
-/// Handle TLS: `(generación << 32) | índice`.
-fn componer_handle(indice: u32, generacion: u32) -> i64 {
-    ((generacion as i64) << 32) | indice as i64
-}
-
-fn descomponer_handle(handle: i64) -> Option<(usize, u32)> {
-    if handle < 0 {
-        return None;
-    }
-    Some((
-        (handle as u64 & 0xFFFF_FFFF) as usize,
-        (handle >> 32) as u32,
-    ))
-}
-
-impl MonticuloTls {
-    fn asignar(&mut self, conn: ConexionTls) -> i64 {
-        match self.libres.pop() {
-            Some(indice) => {
-                let generacion = self.generaciones[indice as usize].wrapping_add(1);
-                self.generaciones[indice as usize] = generacion;
-                self.conexiones[indice as usize] = Some(conn);
-                componer_handle(indice, generacion)
-            }
-            None => {
-                let indice = self.conexiones.len() as u32;
-                self.conexiones.push(Some(conn));
-                self.generaciones.push(1);
-                componer_handle(indice, 1)
-            }
-        }
-    }
-
-    fn obtener_mut(&mut self, handle: i64) -> Result<&mut ConexionTls, String> {
-        let (indice, generacion) = match descomponer_handle(handle) {
-            Some(v) => v,
-            None => return Err("tls_error: handle TLS inválido".into()),
-        };
-        if self.generaciones.get(indice) != Some(&generacion) {
-            return Err(format!(
-                "tls_error: handle TLS obsoleto: la conexión {} ya se cerró",
-                indice
-            ));
-        }
-        match self.conexiones.get_mut(indice) {
-            Some(Some(conn)) => Ok(conn),
-            _ => Err("tls_error: conexión cerrada".into()),
-        }
-    }
-
-    /// Cierra el slot si el handle sigue siendo el vigente. Un handle viejo es
-    /// no-op: así no cierra la conexión nueva que reusó el índice.
-    fn cerrar(&mut self, handle: i64) {
-        let (indice, generacion) = match descomponer_handle(handle) {
-            Some(v) => v,
-            None => return,
-        };
-        if self.generaciones.get(indice) != Some(&generacion) {
-            return;
-        }
-        if let Some(conn) = self.conexiones.get_mut(indice).and_then(|slot| slot.take()) {
-            let _ = conn.stream.sock.shutdown(std::net::Shutdown::Both);
-            drop(conn);
-            let indice = indice as u32;
-            if !self.libres.contains(&indice) {
-                self.libres.push(indice);
-            }
-        }
-    }
-
-    fn activo(&self, handle: i64) -> bool {
-        let (indice, generacion) = match descomponer_handle(handle) {
-            Some(v) => v,
-            None => return false,
-        };
-        if self.generaciones.get(indice) != Some(&generacion) {
-            return false;
-        }
-        self.conexiones
-            .get(indice)
-            .and_then(|c| c.as_ref())
-            .map(|conn| conn.stream.sock.peer_addr().is_ok())
-            .unwrap_or(false)
+/// Normaliza un pin SHA-256 (`AA:BB:...`, con guiones o hex plano) a hex minúscula.
+fn normalizar_pin(pin: &str) -> Option<String> {
+    let limpio: String = pin
+        .chars()
+        .filter(|c| !matches!(c, ':' | '-' | ' '))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if limpio.len() == 64 && limpio.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(limpio)
+    } else {
+        None
     }
 }
 
@@ -129,7 +53,7 @@ impl MonticuloTls {
 
 pub fn registrar_tls(reg: &mut NativoRegistro) {
     reg.registrar("_tls_aceptar", nativo_tls_aceptar);
-    reg.registrar("_tls_conectar", nativo_tls_conectar);
+    reg.registrar("_tls_cliente_conectar", nativo_tls_cliente_conectar);
     reg.registrar("_tls_enviar", nativo_tls_enviar);
     reg.registrar("_tls_recibir", nativo_tls_recibir);
     reg.registrar("_tls_cerrar", nativo_tls_cerrar);
@@ -140,127 +64,180 @@ pub fn registrar_tls(reg: &mut NativoRegistro) {
 // Funciones nativas
 // ═══════════════════════════════════════════════════════════════════════
 
-/// _tls_conectar(socket_idx, hostname) -> tls_idx
-/// Envuelve un TcpStream ya conectado en TLS usando el hostname dado.
-fn nativo_tls_conectar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
-    if args.len() < 2 {
+/// `_tls_cliente_conectar(host, puerto, hostname, pin?, alpn?)`
+/// Abre TCP + TLS cliente con validación de certificado (webpki roots). El pin
+/// SHA-256 es opcional; `alpn` (p. ej. `"h2"`) es opcional. Devuelve el socket
+/// TLS (objeto Socket en la VM), o `nulo` si no pudo conectar/validar.
+fn nativo_tls_cliente_conectar(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 3 {
         return Err(ErrFast::TipoInv(
-            "_tls_conectar requiere 2 args: socket, hostname".into(),
+            "_tls_cliente_conectar requiere al menos 3 args: host, puerto, hostname".into(),
         ));
     }
-    let socket_idx = extraer_indice_socket(vm, args[0])?;
-    let hostname = obtener_texto(vm, args[1])?;
-
-    // Obtener el TcpStream del socket (lo clonamos para tener ownership)
-    let stream = {
-        let state = vm.socket_obtener(socket_idx);
-        match &state.tcp_stream {
-            Some(arc) => {
-                let guard = arc.lock().unwrap();
-                guard.try_clone().map_err(|e| {
-                    ErrFast::TipoInv(format!("error_io: no se pudo clonar stream: {}", e))
-                })?
-            }
-            None => return Err(ErrFast::TipoInv("error_interno: socket no es TCP".into())),
+    let anfitrion = obtener_texto(vm, args[0])?;
+    let puerto = obtener_entero(args[1])?;
+    let hostname = obtener_texto(vm, args[2])?;
+    let pin = if args.len() > 3 {
+        obtener_texto(vm, args[3])?
+    } else {
+        String::new()
+    };
+    let alpn = if args.len() > 4 {
+        obtener_texto(vm, args[4])?
+    } else {
+        String::new()
+    };
+    if !(1..=65535).contains(&puerto) {
+        return Ok(ValorFast::nulo());
+    }
+    let puerto_u16 = puerto as u16;
+    if vm
+        .sandbox()
+        .verificar_conexion(&anfitrion, puerto_u16)
+        .is_err()
+    {
+        return Ok(ValorFast::nulo());
+    }
+    let addr = match resolver_direccion(&anfitrion, puerto_u16) {
+        Ok(a) => a,
+        Err(_) => return Ok(ValorFast::nulo()),
+    };
+    if vm
+        .sandbox()
+        .verificar_conexion(&addr.ip().to_string(), puerto_u16)
+        .is_err()
+    {
+        return Ok(ValorFast::nulo());
+    }
+    let pin_norm = if pin.trim().is_empty() {
+        None
+    } else {
+        match normalizar_pin(&pin) {
+            Some(p) => Some(p),
+            None => return Ok(ValorFast::nulo()),
         }
     };
 
-    // Configurar cliente TLS con root certs de webpki
+    let tcp = match TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(3)) {
+        Ok(s) => s,
+        Err(_) => return Ok(ValorFast::nulo()),
+    };
+    let _ = tcp.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    let _ = tcp.set_write_timeout(Some(std::time::Duration::from_secs(3)));
+
     let mut raiz_almacen = rustls::RootCertStore::empty();
     raiz_almacen.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder()
+    let mut config = rustls::ClientConfig::builder()
         .with_root_certificates(raiz_almacen)
         .with_no_client_auth();
-    let config = std::sync::Arc::new(config);
-
-    let servidor_name = ServerName::try_from(hostname)
-        .map_err(|_| ErrFast::TipoInv("tls_error: hostname inválido".into()))?;
-
-    let conn = rustls::ClientConnection::new(config, servidor_name)
-        .map_err(|e| ErrFast::TipoInv(format!("tls_error: {}", e)))?;
-
-    let stream_tls = rustls::StreamOwned::new(conn, stream);
-
-    // Almacenar en monticulo global, reusando slots cerrados (si no, un
-    // servidor que abre una conexión por pedido hacía crecer el Vec sin techo).
-    let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let handle = monticulo.asignar(ConexionTls { stream: stream_tls });
-
-    Ok(ValorFast::entero(handle))
+    if !alpn.is_empty() {
+        config.alpn_protocols.push(alpn.as_bytes().to_vec());
+    }
+    let servidor_name = match ServerName::try_from(hostname) {
+        Ok(n) => n,
+        Err(_) => return Ok(ValorFast::nulo()),
+    };
+    let conn = match rustls::ClientConnection::new(Arc::new(config), servidor_name) {
+        Ok(c) => c,
+        Err(_) => return Ok(ValorFast::nulo()),
+    };
+    let mut stream = rustls::StreamOwned::new(conn, tcp);
+    if stream.conn.complete_io(&mut stream.sock).is_err() {
+        return Ok(ValorFast::nulo());
+    }
+    if let Some(esperado) = pin_norm {
+        let certs = stream.conn.peer_certificates().unwrap_or(&[]);
+        let Some(follaje) = certs.first() else {
+            return Ok(ValorFast::nulo());
+        };
+        let hash = crate::hash::Sha256::digest(follaje.as_ref());
+        if crate::hash::hex_codificar(&hash) != esperado {
+            return Ok(ValorFast::nulo());
+        }
+    }
+    let tcp_clon = match stream.sock.try_clone() {
+        Ok(s) => s,
+        Err(_) => return Ok(ValorFast::nulo()),
+    };
+    let socket_idx = vm.socket_reservar(SocketState::nuevo_tcp_stream(tcp_clon));
+    let mut g = SOCKET_TLS_CLIENTE.lock().unwrap();
+    g.get_or_insert_with(HashMap::new)
+        .insert(socket_idx, Arc::new(Mutex::new(stream)));
+    Ok(crear_valor_socket(vm, socket_idx))
 }
 
-/// _tls_enviar(handle, datos) -> bool
+/// `_tls_enviar(socket, datos)` → bytes escritos o `-1`.
 fn nativo_tls_enviar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.len() < 2 {
         return Err(ErrFast::TipoInv(
-            "_tls_enviar requiere 2 args: tls_idx, datos".into(),
+            "_tls_enviar requiere 2 args: socket, datos".into(),
         ));
     }
-    let handle = obtener_entero(args[0])?;
+    let Ok(socket_idx) = extraer_indice_socket(vm, args[0]) else {
+        return Ok(ValorFast::entero(-1));
+    };
     let datos = obtener_texto(vm, args[1])?;
-
-    let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let conn = monticulo.obtener_mut(handle).map_err(ErrFast::TipoInv)?;
-
-    conn.stream
-        .write_all(datos.as_bytes())
-        .map_err(|e| ErrFast::TipoInv(format!("tls_error: {}", e)))?;
-
-    Ok(ValorFast::booleano(true))
+    match tls_socket_escribir(socket_idx, datos.as_bytes()) {
+        Some(Ok(n)) => Ok(ValorFast::entero(n as i64)),
+        _ => Ok(ValorFast::entero(-1)),
+    }
 }
 
-/// _tls_recibir(handle) -> texto
+/// `_tls_recibir(socket, tamano)` → texto (vacío al cerrar o si falla).
 fn nativo_tls_recibir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
-            "_tls_recibir requiere 1 argumento: tls_idx".into(),
+            "_tls_recibir requiere al menos 1 argumento: socket".into(),
         ));
     }
-    let handle = obtener_entero(args[0])?;
-
-    let mut monticulo = MONTICULO_TLS.lock().unwrap();
-    let conn = monticulo.obtener_mut(handle).map_err(ErrFast::TipoInv)?;
-
-    let mut buf = vec![0u8; 65536];
-    let n = conn
-        .stream
-        .read(&mut buf)
-        .map_err(|e| ErrFast::TipoInv(format!("tls_error: {}", e)))?;
-
-    if n == 0 {
+    let Ok(socket_idx) = extraer_indice_socket(vm, args[0]) else {
         return Ok(ValorFast::texto(vm.reservar_texto("".into())));
-    }
-    buf.truncate(n);
-    let s = String::from_utf8(buf)
-        .map_err(|_| ErrFast::TipoInv("tls_error: datos no son UTF-8".into()))?;
-    Ok(ValorFast::texto(vm.reservar_texto(s.into())))
+    };
+    let tamano = if args.len() > 1 {
+        obtener_entero(args[1])?
+    } else {
+        4096
+    };
+    let tamano = tamano.clamp(1, 65536) as usize;
+    let s = match tls_socket_leer(socket_idx, tamano) {
+        Some(Ok(buf)) => String::from_utf8_lossy(&buf).to_string(),
+        _ => String::new(),
+    };
+    Ok(ValorFast::texto(vm.reservar_texto(Arc::from(s.as_str()))))
 }
 
-/// _tls_cerrar(handle) -> nulo
-fn nativo_tls_cerrar(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+/// `_tls_cerrar(socket)` → cierra TLS y el socket subyacente.
+fn nativo_tls_cerrar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
-            "_tls_cerrar requiere 1 argumento: tls_idx".into(),
+            "_tls_cerrar requiere 1 argumento: socket".into(),
         ));
     }
-    let handle = obtener_entero(args[0])?;
-
-    MONTICULO_TLS.lock().unwrap().cerrar(handle);
-
+    let Ok(socket_idx) = extraer_indice_socket(vm, args[0]) else {
+        return Ok(ValorFast::nulo());
+    };
+    tls_socket_cerrar(socket_idx);
+    vm.socket_cerrar(socket_idx);
     Ok(ValorFast::nulo())
 }
 
-/// _tls_activo(handle) -> bool
-fn nativo_tls_activo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+/// `_tls_activo(socket)` → verdadero si la conexión TLS sigue viva.
+fn nativo_tls_activo(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     if args.is_empty() {
         return Err(ErrFast::TipoInv(
-            "_tls_activo requiere 1 argumento: tls_idx".into(),
+            "_tls_activo requiere 1 argumento: socket".into(),
         ));
     }
-    let handle = obtener_entero(args[0])?;
-
-    let activo = MONTICULO_TLS.lock().unwrap().activo(handle);
-
+    let Ok(socket_idx) = extraer_indice_socket(vm, args[0]) else {
+        return Ok(ValorFast::booleano(false));
+    };
+    let activo = match tls_socket_activo(socket_idx) {
+        Some(a) => a,
+        None => vm.socket_obtener(socket_idx).connected,
+    };
     Ok(ValorFast::booleano(activo))
 }
 
@@ -268,23 +245,38 @@ fn nativo_tls_activo(_vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
 // Adjunta un `ServerConnection` rustls al socket TCP aceptado; las funciones
 // `_socket_enviar/_socket_recibir/_socket_cerrar` consultan este mapa antes
 // del flujo plano, así `servidor_web` usa TLS sin cambiar su código de red.
-type SrtTls =
-    std::sync::Arc<Mutex<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>>>;
-static SOCKET_TLS: Mutex<Option<HashMap<u32, SrtTls>>> = Mutex::new(None);
-
-fn tls_de_socket(idx: u32) -> Option<SrtTls> {
-    let g = SOCKET_TLS.lock().ok()?;
-    g.as_ref().and_then(|m| m.get(&idx).cloned())
-}
 pub fn tls_socket_escribir(idx: u32, datos: &[u8]) -> Option<Result<usize, String>> {
-    let arc = tls_de_socket(idx)?;
+    if let Some(arc) = cliente_de_socket(idx) {
+        let mut st = arc.lock().ok()?;
+        return Some(
+            st.write_all(datos)
+                .map(|_| datos.len())
+                .map_err(|e| e.to_string()),
+        );
+    }
+    let arc = servidor_de_socket(idx)?;
     let mut st = arc.lock().ok()?;
-    Some(st.write(datos).map_err(|e| e.to_string()))
+    Some(
+        st.write_all(datos)
+            .map(|_| datos.len())
+            .map_err(|e| e.to_string()),
+    )
 }
 pub fn tls_socket_leer(idx: u32, max: usize) -> Option<Result<Vec<u8>, String>> {
-    let arc = tls_de_socket(idx)?;
-    let mut st = arc.lock().ok()?;
     let mut buf = vec![0u8; max.min(65536)];
+    if let Some(arc) = cliente_de_socket(idx) {
+        let mut st = arc.lock().ok()?;
+        return Some(
+            st.read(&mut buf)
+                .map(|n| {
+                    buf.truncate(n);
+                    buf
+                })
+                .map_err(|e| e.to_string()),
+        );
+    }
+    let arc = servidor_de_socket(idx)?;
+    let mut st = arc.lock().ok()?;
     Some(
         st.read(&mut buf)
             .map(|n| {
@@ -294,7 +286,33 @@ pub fn tls_socket_leer(idx: u32, max: usize) -> Option<Result<Vec<u8>, String>> 
             .map_err(|e| e.to_string()),
     )
 }
+/// Lee exactamente `buf.len()` bytes por TLS (para marcos HTTP/2 y HTTP/1.1).
+pub fn tls_socket_leer_exacto(idx: u32, buf: &mut [u8]) -> Option<Result<usize, String>> {
+    let mut leer = |st: &mut dyn Read| -> Result<usize, String> {
+        let mut total = 0;
+        while total < buf.len() {
+            match st.read(&mut buf[total..]) {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(total)
+    };
+    if let Some(arc) = cliente_de_socket(idx) {
+        let mut st = arc.lock().ok()?;
+        return Some(leer(&mut *st));
+    }
+    let arc = servidor_de_socket(idx)?;
+    let mut st = arc.lock().ok()?;
+    Some(leer(&mut *st))
+}
 pub fn tls_socket_cerrar(idx: u32) {
+    if let Ok(mut g) = SOCKET_TLS_CLIENTE.lock() {
+        if let Some(m) = g.as_mut() {
+            m.remove(&idx);
+        }
+    }
     if let Ok(mut g) = SOCKET_TLS.lock() {
         if let Some(m) = g.as_mut() {
             m.remove(&idx);
@@ -302,7 +320,11 @@ pub fn tls_socket_cerrar(idx: u32) {
     }
 }
 pub fn tls_socket_activo(idx: u32) -> Option<bool> {
-    Some(tls_de_socket(idx).is_some())
+    if let Some(arc) = cliente_de_socket(idx) {
+        let st = arc.lock().ok()?;
+        return Some(st.sock.peer_addr().is_ok());
+    }
+    Some(servidor_de_socket(idx).is_some())
 }
 
 fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
@@ -340,8 +362,7 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
     let conn = rustls::ServerConnection::new(std::sync::Arc::new(config))
         .map_err(|e| ErrFast::TipoInv(format!("tls_config: {}", e)))?;
-    let stream_tls: SrtTls =
-        std::sync::Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
+    let stream_tls: ServidorTls = Arc::new(Mutex::new(rustls::StreamOwned::new(conn, stream)));
     let mut g = SOCKET_TLS.lock().unwrap();
     let mapa = g.get_or_insert_with(HashMap::new);
     mapa.insert(socket_idx, stream_tls);
@@ -352,66 +373,13 @@ fn nativo_tls_aceptar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Valo
 mod tests {
     use super::*;
 
-    /// Conexión TLS sin handshake: alcanza para probar el libro de slots.
-    fn conexion_de_prueba(escucha: &std::net::TcpListener) -> ConexionTls {
-        let tcp = std::net::TcpStream::connect(escucha.local_addr().unwrap()).unwrap();
-        let mut raiz = rustls::RootCertStore::empty();
-        raiz.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = std::sync::Arc::new(
-            rustls::ClientConfig::builder()
-                .with_root_certificates(raiz)
-                .with_no_client_auth(),
-        );
-        let conn = rustls::ClientConnection::new(
-            config,
-            ServerName::try_from("localhost".to_string()).unwrap(),
-        )
-        .unwrap();
-        ConexionTls {
-            stream: rustls::StreamOwned::new(conn, tcp),
-        }
-    }
-
-    fn monticulo_vacio() -> MonticuloTls {
-        MonticuloTls {
-            conexiones: Vec::new(),
-            generaciones: Vec::new(),
-            libres: Vec::new(),
-        }
-    }
-
     #[test]
-    fn handle_viejo_no_cierra_la_conexion_que_reuso_el_indice() {
-        let mut monticulo = monticulo_vacio();
-        // El listener debe seguir vivo: si se cierra, Linux invalida el peer
-        // del TcpStream y `activo` lo considera caído.
-        let escucha = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-
-        let handle_a = monticulo.asignar(conexion_de_prueba(&escucha));
-        monticulo.cerrar(handle_a);
-        // El índice de `a` se reusa: ABA clásico.
-        let handle_b = monticulo.asignar(conexion_de_prueba(&escucha));
-
-        let (idx_a, gen_a) = descomponer_handle(handle_a).unwrap();
-        let (idx_b, gen_b) = descomponer_handle(handle_b).unwrap();
-        assert_eq!(idx_a, idx_b, "el test necesita que el slot se reuse");
-        assert_ne!(gen_a, gen_b, "la generación debe cambiar al reusar el slot");
-
-        // El handle viejo de `a` no debe cerrar `b`.
-        monticulo.cerrar(handle_a);
-        assert!(
-            monticulo.activo(handle_b),
-            "cerrar con el handle viejo cerró la conexión nueva"
+    fn normaliza_pin_sha256() {
+        let pin = "AA:bb:CC:dd:EE:ff:00:11:22:33:44:55:66:77:88:99:AA:bb:CC:dd:EE:ff:00:11:22:33:44:55:66:77:88:99";
+        assert_eq!(
+            normalizar_pin(pin).as_deref(),
+            Some("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")
         );
-        assert!(monticulo.obtener_mut(handle_b).is_ok());
-
-        // Tampoco sirve para escribir en `b`: falla claro.
-        let error = match monticulo.obtener_mut(handle_a) {
-            Ok(_) => panic!("el handle viejo no debía alcanzar la conexión nueva"),
-            Err(e) => e,
-        };
-        assert!(error.contains("obsoleto"), "mensaje: {error}");
-
-        monticulo.cerrar(handle_b);
+        assert_eq!(normalizar_pin("no-es-un-pin"), None);
     }
 }

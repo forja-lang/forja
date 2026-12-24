@@ -283,22 +283,13 @@ static ForjaSocket *h2_socket(int64_t handle) {
 
 static void h2_socket_enviar_bytes(int64_t handle, const uint8_t *d, size_t n) {
     ForjaSocket *s = h2_socket(handle);
-    size_t hecho = 0;
-    while (hecho < n) {
-        int r = (int)send(s->fd, (const char *)(d + hecho), (int)(n - hecho), 0);
-        if (r <= 0) forja_error("h2: error de escritura en socket");
-        hecho += (size_t)r;
-    }
+    if (forja_socket_escribir_crudo(s, d, n) != (int64_t)n)
+        forja_error("h2: error de escritura en socket");
 }
 
-static void h2_socket_leer_bytes(int64_t handle, uint8_t *d, size_t n) {
+static int h2_socket_leer_bytes(int64_t handle, uint8_t *d, size_t n) {
     ForjaSocket *s = h2_socket(handle);
-    size_t hecho = 0;
-    while (hecho < n) {
-        int r = (int)recv(s->fd, (char *)(d + hecho), (int)(n - hecho), 0);
-        if (r <= 0) forja_error("h2_frame_cerrado: conexion cerrada");
-        hecho += (size_t)r;
-    }
+    return forja_socket_leer_crudo(s, d, n) == (int64_t)n ? 0 : -1;
 }
 
 /* ── HPACK: enteros y Huffman ────────────────────────────────────────── */
@@ -695,7 +686,7 @@ void forja_h2_escribir_frame(int64_t handle, int64_t tipo, int64_t flags,
 
 char *forja_h2_leer_frame(int64_t handle) {
     uint8_t h[9];
-    h2_socket_leer_bytes(handle, h, 9);
+    if (h2_socket_leer_bytes(handle, h, 9) != 0) return forja_dup("");
     size_t largo = ((size_t)h[0] << 16) | ((size_t)h[1] << 8) | h[2];
     uint8_t tipo = h[3];
     uint8_t flags = h[4];
@@ -705,7 +696,10 @@ char *forja_h2_leer_frame(int64_t handle) {
     if (largo > 16777215u) forja_error("h2_frame_muy_grande: > 16MB");
     uint8_t *payload = largo ? (uint8_t *)malloc(largo) : NULL;
     if (largo && !payload) forja_error("h2: sin memoria");
-    if (largo) h2_socket_leer_bytes(handle, payload, largo);
+    if (largo && h2_socket_leer_bytes(handle, payload, largo) != 0) {
+        free(payload);
+        return forja_dup("");
+    }
     char *pb64 = h2_b64_codificar_alloc(payload, largo);
     free(payload);
     size_t cap = strlen(pb64) + 80;

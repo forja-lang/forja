@@ -117,6 +117,37 @@ fn toda_llamada_nativa_existe_en_el_registro() {
 }
 
 #[test]
+fn modulos_no_definen_funciones_con_nombre_de_nativa() {
+    let registro: HashSet<String> = forja::native_registry::NativoRegistro::nuevo()
+        .nombres()
+        .into_iter()
+        .collect();
+    let mut colisiones = Vec::new();
+    for (modulo, fuente) in modulos() {
+        for linea in fuente.lines() {
+            let linea = linea.trim_start();
+            let Some(resto) = linea.strip_prefix("funcion ") else {
+                continue;
+            };
+            let nombre: String = resto
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if registro.contains(&nombre) {
+                colisiones.push(format!("{modulo}: {nombre}"));
+            }
+        }
+    }
+    colisiones.sort();
+    colisiones.dedup();
+    assert!(
+        colisiones.is_empty(),
+        "módulos std que duplican una nativa registrada:\n{}",
+        colisiones.join("\n")
+    );
+}
+
+#[test]
 fn modulos_no_exportan_builtins_ni_keywords() {
     // Builtins globales que un import inlineado pisaría. Las keywords que
     // también se usan como nombres de API (`enviar`, `recibir`, `unir`) se
@@ -147,6 +178,13 @@ fn modulos_no_exportan_builtins_ni_keywords() {
         "esperar",
         "a_codigo",
         "a_caracter",
+        "reservar_capacidad",
+        "intentar_reservar",
+        "intentar_empujar",
+        "intentar_fijar",
+        "intentar_concatenar",
+        "repetir_arreglo",
+        "arreglo_relleno",
     ];
 
     let mut colisiones = Vec::new();
