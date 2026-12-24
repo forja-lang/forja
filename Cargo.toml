@@ -60,7 +60,7 @@ exclude = ["fuzz"]
 # `compiler/forja-types`) viven en sus propios repos: su versión se bumpea ahí
 # (`scripts/bump-version.sh` te dice cuáles quedaron atrás).
 [workspace.package]
-version = "0.13.2"
+version = "0.14.0"
 
 # Perfil release: prioriza VELOCIDAD (compilador/VM).
 # Nota: se retira `panic = "abort"` para preservar backtraces en
