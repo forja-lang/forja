@@ -1964,6 +1964,28 @@ escribir("ida y vuelta = " + a_texto(vuelta == xml))
 "#;
 
 #[test]
+fn n28_nombres_repetidos_entre_modulos_se_resuelven_en_aot() {
+    let fuente = r#"
+importar "std/json"
+importar "std/toml"
+variable tj = "{\"a\": 1}"
+variable tt = "nombre = \"forja\"\nversion = 3"
+coincidir (json.parsear(tj)) {
+    caso Ok(m) -> { escribir("json:" + a_texto(m["a"])) }
+    caso Error(e) -> { escribir("json-error") }
+}
+coincidir (toml.parsear(tt)) {
+    caso Ok(m) -> { escribir("toml:" + a_texto(m["nombre"]) + ":" + a_texto(m["version"])) }
+    caso Error(e) -> { escribir("toml-error") }
+}
+"#;
+    let Some(nativo) = salida_nativa_desde(fuente, "n28") else {
+        return;
+    };
+    assert_eq!(nativo, salida_vm_desde(fuente));
+}
+
+#[test]
 fn mapa_de_una_nativa_se_indexa_por_el_registro_de_tags() {
     // El payload de un `Ok` es un slot sin tipo: `datos["clave"]` (y un índice
     // anidado) se resuelve en el runtime por el registro de tags, como la VM.

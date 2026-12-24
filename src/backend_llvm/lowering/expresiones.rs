@@ -874,6 +874,18 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         T::Texto,
     ),
     (
+        "_hpack_codificar_socket",
+        "forja_hpack_codificar_socket",
+        &[T::Int, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_hpack_decodificar_socket",
+        "forja_hpack_decodificar_socket",
+        &[T::Int, T::Texto],
+        T::Texto,
+    ),
+    (
         "_h2_enviar_goaway",
         "forja_h2_enviar_goaway",
         &[T::Int, T::Int, T::Int],
@@ -908,6 +920,24 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
         "forja_h2_negociar_h2c",
         &[T::Int, T::Texto],
         T::Bool,
+    ),
+    (
+        "_h2_b64_unir",
+        "forja_h2_b64_unir",
+        &[T::Texto, T::Texto],
+        T::Texto,
+    ),
+    (
+        "_h2_b64_trozo",
+        "forja_h2_b64_trozo",
+        &[T::Texto, T::Int, T::Int],
+        T::Texto,
+    ),
+    (
+        "_h2_ventana_incremento",
+        "forja_h2_ventana_incremento",
+        &[T::Texto],
+        T::Int,
     ),
     ("_socket_activo", "forja_socket_activo", &[T::Int], T::Bool),
     (

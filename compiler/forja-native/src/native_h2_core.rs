@@ -1343,6 +1343,57 @@ pub fn nativo_hpack_decodificar(
     Ok(ValorFast::texto(vm.reservar_texto(resultado.into())))
 }
 
+fn tablas_hpack_socket(
+) -> &'static std::sync::Mutex<std::collections::HashMap<(u32, bool), TablaDinamica>> {
+    static TABLAS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(u32, bool), TablaDinamica>>,
+    > = std::sync::OnceLock::new();
+    TABLAS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn nativo_hpack_codificar_socket(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_hpack_codificar_socket requiere 2 args: socket, cabeceras_texto".into(),
+        ));
+    }
+    let socket_idx = extraer_indice_socket(vm, args[0])?;
+    let cabeceras_texto = obtener_texto(vm, args[1])?;
+    let cabeceras = texto_a_cabeceras(&cabeceras_texto);
+    let mut tablas = tablas_hpack_socket().lock().unwrap();
+    let tabla = tablas
+        .entry((socket_idx, true))
+        .or_insert_with(|| TablaDinamica::nuevo(4096));
+    let bloque = hpack_codificar(&cabeceras, tabla);
+    let resultado_b64 = b64_codificar(&bloque);
+    Ok(ValorFast::texto(vm.reservar_texto(resultado_b64.into())))
+}
+
+pub fn nativo_hpack_decodificar_socket(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_hpack_decodificar_socket requiere 2 args: socket, hpack_b64".into(),
+        ));
+    }
+    let socket_idx = extraer_indice_socket(vm, args[0])?;
+    let hpack_b64 = obtener_texto(vm, args[1])?;
+    let bloque = b64_decodificar(&hpack_b64)?;
+    let mut tablas = tablas_hpack_socket().lock().unwrap();
+    let tabla = tablas
+        .entry((socket_idx, false))
+        .or_insert_with(|| TablaDinamica::nuevo(4096));
+    let cabeceras = hpack_decodificar(&bloque, tabla)
+        .ok_or_else(|| ErrFast::TipoInv("hpack_error: fallo al decodificar".into()))?;
+    let resultado = cabeceras_a_texto(&cabeceras);
+    Ok(ValorFast::texto(vm.reservar_texto(resultado.into())))
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // _h2_settings_default()
 // Retorna un frame SETTINGS por defecto en formato leer_frame:
@@ -1488,6 +1539,86 @@ pub fn nativo_h2_enviar_bytes_raw(
     let data = b64_decodificar(&data_b64)?;
     escribir_raw_socket(vm, socket_idx, &data)?;
     Ok(ValorFast::nulo())
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// _h2_b64_unir(a_b64, b_b64)
+// Concatena dos payloads binarios codificados en Base64 (CONTINUATION).
+// ═══════════════════════════════════════════════════════════════════════
+
+pub fn nativo_h2_b64_unir(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 2 {
+        return Err(ErrFast::TipoInv(
+            "_h2_b64_unir requiere 2 args: a_b64, b_b64".into(),
+        ));
+    }
+    let a = obtener_texto(vm, args[0])?;
+    let b = obtener_texto(vm, args[1])?;
+    let mut datos = b64_decodificar(&a)?;
+    datos.extend_from_slice(&b64_decodificar(&b)?);
+    Ok(ValorFast::texto(
+        vm.reservar_texto(b64_codificar(&datos).into()),
+    ))
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// _h2_b64_trozo(b64, inicio, largo)
+// Corta bytes de un payload Base64 sin romper UTF-8 (DATA fragmentado).
+// ═══════════════════════════════════════════════════════════════════════
+
+pub fn nativo_h2_b64_trozo(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.len() < 3 {
+        return Err(ErrFast::TipoInv(
+            "_h2_b64_trozo requiere 3 args: b64, inicio, largo".into(),
+        ));
+    }
+    let b64 = obtener_texto(vm, args[0])?;
+    let inicio = obtener_entero(args[1])?.max(0) as usize;
+    let largo = obtener_entero(args[2])?.max(0) as usize;
+    let datos = b64_decodificar(&b64)?;
+    let trozo: &[u8] = if inicio >= datos.len() {
+        &[]
+    } else {
+        let fin = inicio.saturating_add(largo).min(datos.len());
+        &datos[inicio..fin]
+    };
+    Ok(ValorFast::texto(
+        vm.reservar_texto(b64_codificar(trozo).into()),
+    ))
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// _h2_ventana_incremento(payload_b64) -> entero
+// Lee el incremento de 31 bits de un frame WINDOW_UPDATE.
+// ═══════════════════════════════════════════════════════════════════════
+
+pub fn nativo_h2_ventana_incremento(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
+    if args.is_empty() {
+        return Err(ErrFast::TipoInv(
+            "_h2_ventana_incremento requiere 1 argumento: payload_b64".into(),
+        ));
+    }
+    let b64 = obtener_texto(vm, args[0])?;
+    let datos = b64_decodificar(&b64)?;
+    if datos.len() < 4 {
+        return Err(ErrFast::TipoInv(
+            "h2_window_update_invalido: payload menor a 4 bytes".into(),
+        ));
+    }
+    let incremento = (((datos[0] & 0x7f) as i64) << 24)
+        | ((datos[1] as i64) << 16)
+        | ((datos[2] as i64) << 8)
+        | (datos[3] as i64);
+    Ok(ValorFast::entero(incremento))
 }
 
 // ═══════════════════════════════════════════════════════════════════════

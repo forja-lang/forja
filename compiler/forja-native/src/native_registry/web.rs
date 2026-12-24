@@ -55,6 +55,14 @@ impl NativoRegistro {
                 crate::native_h2_core::nativo_hpack_decodificar,
             );
             self.registrar(
+                "_hpack_codificar_socket",
+                crate::native_h2_core::nativo_hpack_codificar_socket,
+            );
+            self.registrar(
+                "_hpack_decodificar_socket",
+                crate::native_h2_core::nativo_hpack_decodificar_socket,
+            );
+            self.registrar(
                 "_h2_settings_default",
                 crate::native_h2_core::nativo_h2_settings_predeterminado,
             );
@@ -81,6 +89,12 @@ impl NativoRegistro {
             self.registrar(
                 "_h2_negociar_h2c",
                 crate::native_h2_core::nativo_h2_negociar_h2c,
+            );
+            self.registrar("_h2_b64_unir", crate::native_h2_core::nativo_h2_b64_unir);
+            self.registrar("_h2_b64_trozo", crate::native_h2_core::nativo_h2_b64_trozo);
+            self.registrar(
+                "_h2_ventana_incremento",
+                crate::native_h2_core::nativo_h2_ventana_incremento,
             );
         }
     }

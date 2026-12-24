@@ -224,9 +224,10 @@ pub(crate) fn cmd_web_build(args: &[String]) {
         }
     };
 
-    let dockerfile = r#"# Imagen de la app. El paquete ya trae `app` (ejecutable autónomo de esta
-# plataforma) o `ejecutar.sh` (que cae a `forja run main.fa` si copiás un
-# binario de Forja para Linux en este directorio). Construí:
+    let dockerfile = r#"# Imagen de la app. Si `app` se generó en Linux, ya corre en la imagen.
+# Si el paquete se armó en otra plataforma (o no incluye `app`), copiá un
+# binario de Forja para Linux en este directorio como `./forja` (el
+# Dockerfile lo copia) y `ejecutar.sh` hará `./forja run main.fa`. Construí:
 #   docker build -t mi-app .
 FROM debian:bookworm-slim
 WORKDIR /app
@@ -273,8 +274,10 @@ FORJA_WEB_PUERTO=8080 ./{nombre_binario}
 
 ## Docker
 
-1. Copiá un binario de Forja para Linux a este directorio (`./forja`).
-2. `docker build -t mi-app . && docker run -p 8080:8080 mi-app`
+Si `app` se generó en Linux, ya está listo: `docker build -t mi-app . && docker run -p 8080:8080 mi-app`.
+Si el paquete se armó en otra plataforma (o no tiene `app`), copiá un binario de Forja
+para Linux en este directorio como `./forja` antes de construir (el `Dockerfile`
+copia todo el directorio y `ejecutar.sh` lo usa).
 
 ## Antes de publicar
 

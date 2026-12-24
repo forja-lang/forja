@@ -553,9 +553,8 @@ static void h2_hpack_codificar_bloque(const char *texto, H2Buf *out) {
     h2_tabla_liberar(&t);
 }
 
-static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida) {
-    H2Tabla t;
-    h2_tabla_init(&t);
+static int h2_hpack_decodificar_bloque_con_tabla(const uint8_t *d, size_t n,
+                                                H2Tabla *t, char **salida) {
     H2Buf out = {0};
     size_t pares = 0;
     size_t off = 0;
@@ -565,19 +564,19 @@ static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida
             uint64_t idx = 0;
             if (h2_dec_entero(d, n, &off, 7, &idx) != 0 || idx == 0) goto error;
             const char *nm, *val;
-            if (h2_tabla_obtener(&t, (size_t)idx, &nm, &val) != 0) goto error;
+            if (h2_tabla_obtener(t, (size_t)idx, &nm, &val) != 0) goto error;
             h2_out_par(&out, nm, val, &pares);
         } else if ((byte & 0xE0) == 0x20) {
             uint64_t max = 0;
             if (h2_dec_entero(d, n, &off, 5, &max) != 0) goto error;
-            h2_tabla_max(&t, (size_t)max);
+            h2_tabla_max(t, (size_t)max);
         } else if ((byte & 0xC0) == 0x40) {
             uint64_t idx = 0;
             if (h2_dec_entero(d, n, &off, 6, &idx) != 0) goto error;
             char *name = NULL;
             if (idx > 0) {
                 const char *nm, *val;
-                if (h2_tabla_obtener(&t, (size_t)idx, &nm, &val) != 0) goto error;
+                if (h2_tabla_obtener(t, (size_t)idx, &nm, &val) != 0) goto error;
                 name = h2_strdup(nm);
             } else {
                 name = h2_dec_texto(d, n, &off);
@@ -586,7 +585,7 @@ static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida
             char *val = h2_dec_texto(d, n, &off);
             if (!val) { free(name); goto error; }
             h2_out_par(&out, name, val, &pares);
-            h2_tabla_add(&t, name, val);
+            h2_tabla_add(t, name, val);
             free(name);
             free(val);
         } else {
@@ -595,7 +594,7 @@ static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida
             char *name = NULL;
             if (idx > 0) {
                 const char *nm, *val;
-                if (h2_tabla_obtener(&t, (size_t)idx, &nm, &val) != 0) goto error;
+                if (h2_tabla_obtener(t, (size_t)idx, &nm, &val) != 0) goto error;
                 name = h2_strdup(nm);
             } else {
                 name = h2_dec_texto(d, n, &off);
@@ -608,7 +607,6 @@ static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida
             free(val);
         }
     }
-    h2_tabla_liberar(&t);
     char *r = (char *)malloc(out.n + 1);
     if (!r) forja_error("h2: sin memoria");
     if (out.n) memcpy(r, out.d, out.n);
@@ -617,9 +615,16 @@ static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida
     *salida = r;
     return 0;
 error:
-    h2_tabla_liberar(&t);
     free(out.d);
     return -1;
+}
+
+static int h2_hpack_decodificar_bloque(const uint8_t *d, size_t n, char **salida) {
+    H2Tabla t;
+    h2_tabla_init(&t);
+    int rc = h2_hpack_decodificar_bloque_con_tabla(d, n, &t, salida);
+    h2_tabla_liberar(&t);
+    return rc;
 }
 
 /* ── frames HTTP/2 ───────────────────────────────────────────────────── */
@@ -709,6 +714,99 @@ char *forja_h2_leer_frame(int64_t handle) {
     return r;
 }
 
+/* Tabla HPACK persistente por conexión (el cliente reutiliza socket). */
+#define H2_HPACK_SOCKETS 32
+typedef struct {
+    int64_t handle;
+    int dir;
+    int usado;
+    H2Tabla tabla;
+} H2HpackSocket;
+static H2HpackSocket h2_hpack_sockets[H2_HPACK_SOCKETS];
+
+static H2Tabla *h2_hpack_tabla_socket(int64_t handle, int dir) {
+    int libre = -1;
+    for (int i = 0; i < H2_HPACK_SOCKETS; i++) {
+        if (h2_hpack_sockets[i].usado && h2_hpack_sockets[i].handle == handle &&
+            h2_hpack_sockets[i].dir == dir)
+            return &h2_hpack_sockets[i].tabla;
+        if (!h2_hpack_sockets[i].usado && libre < 0) libre = i;
+    }
+    int idx = libre >= 0 ? libre : 0;
+    if (h2_hpack_sockets[idx].usado) h2_tabla_liberar(&h2_hpack_sockets[idx].tabla);
+    h2_hpack_sockets[idx].handle = handle;
+    h2_hpack_sockets[idx].dir = dir;
+    h2_hpack_sockets[idx].usado = 1;
+    h2_tabla_init(&h2_hpack_sockets[idx].tabla);
+    return &h2_hpack_sockets[idx].tabla;
+}
+
+static void h2_hpack_codificar_con_tabla(const char *texto, H2Tabla *t, H2Buf *out) {
+    const char *p = texto ? texto : "";
+    while (*p) {
+        const char *sep1 = strchr(p, '|');
+        if (!sep1) break;
+        size_t nl = (size_t)(sep1 - p);
+        const char *v = sep1 + 1;
+        const char *sep2 = strchr(v, '|');
+        size_t vl = sep2 ? (size_t)(sep2 - v) : strlen(v);
+        char *name = (char *)malloc(nl + 1);
+        char *val = (char *)malloc(vl + 1);
+        if (!name || !val) forja_error("h2: sin memoria");
+        memcpy(name, p, nl); name[nl] = '\0';
+        memcpy(val, v, vl); val[vl] = '\0';
+        size_t idx = h2_tabla_buscar_exacto(t, name, val);
+        if (idx > 0) {
+            size_t pos = out->n;
+            h2_enc_entero(idx, 7, out);
+            out->d[pos] |= 0x80;
+        } else {
+            size_t nidx = h2_tabla_buscar_nombre(t, name);
+            if (nidx > 0) {
+                size_t pos = out->n;
+                h2_enc_entero(nidx, 6, out);
+                out->d[pos] |= 0x40;
+                h2_enc_texto(val, 1, out);
+            } else {
+                h2_buf_byte(out, 0x40);
+                h2_enc_texto(name, 1, out);
+                h2_enc_texto(val, 1, out);
+            }
+            h2_tabla_add(t, name, val);
+        }
+        free(name);
+        free(val);
+        if (!sep2) break;
+        p = sep2 + 1;
+    }
+}
+
+char *forja_hpack_codificar_socket(int64_t handle, const char *texto) {
+    H2Buf bloque = {0};
+    H2Tabla *t = h2_hpack_tabla_socket(handle, 0);
+    h2_hpack_codificar_con_tabla(texto, t, &bloque);
+    char *r = h2_b64_codificar_alloc(bloque.d, bloque.n);
+    free(bloque.d);
+    return r;
+}
+
+char *forja_hpack_decodificar_socket(int64_t handle, const char *b64) {
+    uint8_t *bloque = NULL;
+    size_t n = 0;
+    if (h2_b64_decodificar_alloc(b64, &bloque, &n) != 0)
+        forja_error("h2: base64 invalido en HPACK");
+    H2Tabla *t = h2_hpack_tabla_socket(handle, 1);
+    char *texto = NULL;
+    int rc = h2_hpack_decodificar_bloque_con_tabla(bloque, n, t, &texto);
+    free(bloque);
+    if (rc != 0) forja_error("hpack_error: fallo al decodificar");
+    size_t l = strlen(texto);
+    char *r = forja_texto_alloc((int64_t)l + 1);
+    memcpy(r, texto, l + 1);
+    free(texto);
+    return r;
+}
+
 char *forja_hpack_codificar(const char *texto) {
     H2Buf bloque = {0};
     h2_hpack_codificar_bloque(texto, &bloque);
@@ -782,6 +880,55 @@ void forja_h2_enviar_bytes_raw(int64_t handle, const char *data_b64) {
         forja_error("h2: base64 invalido en bytes_raw");
     h2_socket_enviar_bytes(handle, raw, n);
     free(raw);
+}
+
+char *forja_h2_b64_unir(const char *a, const char *b) {
+    uint8_t *da = NULL, *db = NULL;
+    size_t na = 0, nb = 0;
+    if (h2_b64_decodificar_alloc(a, &da, &na) != 0)
+        forja_error("h2: base64 invalido en b64_unir (a)");
+    if (h2_b64_decodificar_alloc(b, &db, &nb) != 0) {
+        free(da);
+        forja_error("h2: base64 invalido en b64_unir (b)");
+    }
+    uint8_t *todo = (uint8_t *)malloc(na + nb + 1);
+    if (!todo) forja_error("h2: sin memoria");
+    if (na) memcpy(todo, da, na);
+    if (nb) memcpy(todo + na, db, nb);
+    char *r = h2_b64_codificar_alloc(todo, na + nb);
+    free(todo);
+    free(da);
+    free(db);
+    return r;
+}
+
+char *forja_h2_b64_trozo(const char *b64, int64_t inicio, int64_t largo) {
+    uint8_t *d = NULL;
+    size_t n = 0;
+    if (h2_b64_decodificar_alloc(b64, &d, &n) != 0)
+        forja_error("h2: base64 invalido en b64_trozo");
+    size_t ini = inicio > 0 ? (size_t)inicio : 0;
+    size_t lar = largo > 0 ? (size_t)largo : 0;
+    if (ini > n) ini = n;
+    if (lar > n - ini) lar = n - ini;
+    char *r = h2_b64_codificar_alloc(d + ini, lar);
+    free(d);
+    return r;
+}
+
+int64_t forja_h2_ventana_incremento(const char *payload_b64) {
+    uint8_t *d = NULL;
+    size_t n = 0;
+    if (h2_b64_decodificar_alloc(payload_b64, &d, &n) != 0)
+        forja_error("h2: base64 invalido en ventana_incremento");
+    if (n < 4) {
+        free(d);
+        forja_error("h2_window_update_invalido: payload menor a 4 bytes");
+    }
+    int64_t v = ((int64_t)(d[0] & 0x7f) << 24) | ((int64_t)d[1] << 16) |
+                ((int64_t)d[2] << 8) | (int64_t)d[3];
+    free(d);
+    return v;
 }
 
 static int h2_contiene_sin_mayus(const char *s, const char *pat) {

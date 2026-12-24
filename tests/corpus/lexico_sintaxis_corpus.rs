@@ -4,8 +4,6 @@
 //! Cada `caso!` es un test independiente que compila y ejecuta el fragmento con
 //! el pipeline real (`forja::ejecutar`, contratos activados) y compara la salida
 //! línea por línea. Los `falla!` fijan el diagnóstico de los programas inválidos.
-//! Los `ignorado!` documentan huecos conocidos entre la sintaxis documentada y la
-//! implementación: no rompen CI, pero quedan visibles con `cargo test -- --ignored`.
 //!
 //! Ejecutar solo este corpus:
 //! ```text
@@ -62,27 +60,6 @@ macro_rules! parsea {
         fn $nombre() {
             forja::compilar_pipeline_completa($fuente)
                 .unwrap_or_else(|e| panic!("no compiló: {e}\n--- fuente ---\n{}", $fuente));
-        }
-    };
-}
-
-/// Hueco conocido: la sintaxis documentada todavía no funciona como se espera.
-macro_rules! ignorado {
-    ($nombre:ident, $motivo:expr, $fuente:expr, [$($esperado:expr),* $(,)?]) => {
-        #[test]
-        #[ignore = $motivo]
-        fn $nombre() {
-            let salida = forja_test_support::ejecutar($fuente)
-                .unwrap_or_else(|e| panic!("falló la ejecución: {e}\n--- fuente ---\n{}", $fuente));
-            assert_eq!(
-                salida,
-                {
-                    let esperado: Vec<String> = vec![$($esperado.to_string()),*];
-                    esperado
-                },
-                "--- fuente ---\n{}",
-                $fuente
-            );
         }
     };
 }
@@ -1538,7 +1515,7 @@ falla!(
 falla!(
     rango_no_soportado_en_parentesis,
     "variable r = (1..3)\nescribir(r)",
-    "Se esperaba ')'"
+    "El operador de rango `..` no está implementado"
 );
 falla!(
     operador_bit_no_soportado,
@@ -1624,17 +1601,15 @@ caso!(
     "externo printf(s: Texto) -> Entero;\nescribir(1)",
     ["1"]
 );
-ignorado!(
-    hueco_rango,
-    "el operador de rango `..` no está implementado",
+falla!(
+    rango_no_soportado,
     "escribir(1..3)",
-    ["1..3"]
+    "El operador de rango `..` no está implementado"
 );
-ignorado!(
-    hueco_acceso_modulo,
-    "el operador `::` no está implementado",
+falla!(
+    acceso_modulo_no_soportado,
     "variable x = std::io\nescribir(x)",
-    [""]
+    "El operador `::` no está implementado"
 );
 
 #[test]

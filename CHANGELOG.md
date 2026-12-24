@@ -5,6 +5,13 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-24 (64)
+
+- **HTTP/2 completo en `std/cliente_h2`**: `WINDOW_UPDATE` al recibir DATA (respuestas > 65 535 bytes), envío de cuerpo en frames DATA <= 16 384 bytes respetando la ventana inicial, `CONTINUATION` con concatenación HPACK (`_h2_b64_unir`), tablas HPACK persistentes por socket/dirección (`_hpack_*_socket`) y API de reutilización (`ClienteH2.pedir_ruta`, `publicar_cuerpo`, `cerrar_h2`). Nativas nuevas en VM y AOT (`_h2_b64_trozo`, `_h2_ventana_incremento`).
+- **N28**: `json.parsear` y `toml.parsear` se resuelven por módulo con valores dinámicos; test de regresión actualizado.
+- **Lenguaje**: `..` en expresiones y `::` ahora dan un error explícito de "no está implementado" (tests ignorados convertidos en `falla!`).
+- **CLI**: README/Dockerfile de `forja web build` aclarados.
+
 ## [Sin publicar] - 2026-12-22 (63)
 
 - **HTTP/2 y AOT**: corregido Huffman HPACK (tabla de 257 símbolos y decodificador), orden de pseudoencabezados, handshake sin esperar ACK y lectura TLS en `h2.c`; `a_entero(m[k])` en AOT respeta el tag de la casilla. `cliente_h2` HTTPS funciona en VM y AOT (200 con `example.com`).
