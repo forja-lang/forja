@@ -473,6 +473,25 @@ cargo run --release --bin forja -- --help
 
 ---
 
+### `forja instalador|setup` — Instalador nativo interactivo
+
+Reemplaza a los instaladores MSI/GUI y a los scripts de instalación. Muestra un
+asistente en la terminal con colores, elección de carpeta y componentes
+(`Core`, `LanguageServer`, `Debugger`, `Runtime`, `Ejemplos`), barra de progreso
+estilo pip, verificación SHA-256 y firma cosign (si está instalada), PATH y
+asociación `.fa` en Windows.
+
+```bash
+forja instalador                 # asistente interactivo
+forja-setup-linux-x64            # binario standalone publicado en releases
+forja desinstalar                # desinstalación nativa (usa install.json)
+forja actualizar componentes lsp,dap  # cambia componentes sin MSI
+```
+
+Sin terminal interactiva usa valores por defecto; se puede automatizar con
+`FORJA_VERSION`, `FORJA_INSTALAR_DIR`, `FORJA_BIN_DIR`, `FORJA_COMPONENTES`,
+`FORJA_SIN_PATH=1` y `FORJA_NO_INTERACTIVO=1`.
+
 ## Ejemplos disponibles
 
 ```bash

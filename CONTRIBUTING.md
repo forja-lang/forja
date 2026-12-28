@@ -212,8 +212,7 @@ La versión de Forja se declara **una vez**: `[workspace.package] version` en el
 | Crates de este repo | `version.workspace = true` en su `Cargo.toml` (heredan) |
 | Código Rust | `env!("CARGO_PKG_VERSION")` |
 | Scripts y workflows | `bash scripts/version.sh` (`--tag` para `vX.Y.Z`) |
-| Instalador .NET | `dotnet build -p:Version=$(bash scripts/version.sh)` (lo hace `cd.yml`) |
-| Instaladores WiX | `-d Version=$(bash scripts/version.sh)` (lo hace `cd.yml`) |
+| Instalador nativo | `forja-instalador` lee la versión del release publicado (lo empaqueta `cd.yml`) |
 
 Un bump es `scripts/bump-version.sh 0.12.0`: escribe esa línea y regenera
 `Cargo.lock`. Toca **dos archivos**, no treinta. `scripts/bump-version.ps1` es

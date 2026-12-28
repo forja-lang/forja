@@ -49,6 +49,9 @@ pub(crate) fn mostrar_ayuda() {
     println!("  add <paquete> [version]    Añadir dependencia");
     println!("  remove <paquete>           Eliminar dependencia");
     println!("  install                    Instalar todas las dependencias");
+    println!(
+        "  instalador [setup]         Instalar Forja (asistente nativo con barra de progreso)"
+    );
     println!("  actualizar [componentes ...]  Actualizar Forja (delta, solo lo instalado)");
     println!("  desinstalar                Desinstalar Forja");
     println!("  canal [estable|beta]       Canal de actualizaciones");

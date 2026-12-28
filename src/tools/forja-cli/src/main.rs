@@ -57,6 +57,16 @@ fn main() {
         panico_anterior(informacion);
     }));
 
+    // El instalador corre antes de crear `forja.yaml` en el directorio actual:
+    // se usa normalmente desde Descargas o desde la carpeta de instalación.
+    if matches!(
+        args.get(1).map(String::as_str),
+        Some("instalador" | "setup" | "installer")
+    ) {
+        rechazar_flags(&args[2..]);
+        process::exit(forja::instalador::ejecutar_cli());
+    }
+
     // Configuración: `forja.yaml` en el directorio de ejecución. Si no existe
     // se crea con todas las claves en default. La CLI no usa flags.
     if let Err(e) = forja::config::asegurar() {
@@ -103,6 +113,9 @@ fn main() {
             | "updates"
             | "telemetria"
             | "telemetry"
+            | "instalador"
+            | "setup"
+            | "installer"
             | "version"
             | "ayuda"
             | "help"

@@ -34,8 +34,9 @@ on:
       - 'build.rs'
       - 'Cargo.lock'
       - 'Cargo.toml'
-      - 'installer.wxs'
-      - 'installer/**'
+      - 'src/instalador.rs'
+      - 'scripts/install.sh'
+      - 'scripts/install.ps1'
       - '.github/workflows/cd.yml'
 
 env:
@@ -186,7 +187,7 @@ jobs:
         run: |
           # Los tres crates no están en default-members: `--bins` a secas sólo
           # construía `forja` y el empaquetado buscaba forja-lsp/forja-dap.
-          cargo build --locked --release --target ${{ matrix.target }} -p forja-cli --bin forja --features forja/all --verbose
+          cargo build --locked --release --target ${{ matrix.target }} -p forja-cli --bin forja --bin forja-instalador --features forja/all --verbose
           cargo build --locked --release --target ${{ matrix.target }} -p forja-lsp --features lsp --verbose
           cargo build --locked --release --target ${{ matrix.target }} -p forja-dap --features dap --verbose
       - name: Compilar forja-rt
@@ -195,30 +196,6 @@ jobs:
       - name: Compilar forja-rt-gui (UI std/ui)
         shell: bash
         run: cargo build --locked -p forja-gui-rt --bin forja-rt-gui --release --target ${{ matrix.target }} --verbose
-      # Instalador: MSI (WiX v5, la última sin el EULA de OSMF de v6+) + bundle
-      # de Burn con la UI propia (ForjaBA, WPF sobre .NET Framework 4.8).
-      - name: Compilar instalador (Windows x64)
-        if: matrix.name == 'windows-x64'
-        shell: pwsh
-        run: |
-          $bin = "target/${{ matrix.target }}/release"
-          New-Item -ItemType Directory -Force -Path target/release | Out-Null
-          foreach ($exe in 'forja','forja-lsp','forja-dap','forja-rt','forja-rt-gui') {
-            Copy-Item "$bin/$exe.exe" target/release/ -Force
-          }
-          dotnet tool install --global wix --version 5.0.2
-          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
-          dotnet build installer/bootstrapper/ForjaBA.csproj -c Release -p:Version=$(bash scripts/version.sh)
-          $version = (bash scripts/version.sh)
-          # Dos MSIs (por usuario sin UAC y por máquina con UAC) + bundle con la UI.
-          # El runtime de VC++ no se embeber: la UI avisa y ofrece instalarlo.
-          wix build -arch x64 -d Version=$version -o forja-installer-user-x64.msi installer/msi-user.wxs
-          wix build -arch x64 -d Version=$version -o forja-installer-machine-x64.msi installer/msi.wxs
-          wix build -arch x64 -d Version=$version -culture es-ES -loc installer/es-ES.wxl `
-                    -o forja-setup-x64.exe installer/Bundle.wxs
-          # WiX 5 fija el VERSIONINFO del bundle a en-US; lo pasamos a español.
-          & ./scripts/parchear-idioma-setup.ps1 -Path forja-setup-x64.exe
-          Write-Host "✅ Empaquetado forja-setup-x64.exe (UI), forja-installer-user-x64.msi y forja-installer-machine-x64.msi"
       - name: Empaquetar (Unix)
         if: matrix.unix
         shell: bash
@@ -236,7 +213,9 @@ jobs:
           done
           mkdir -p dist
           tar -C pack -czf "dist/$PKG.tar.gz" "$PKG"
-          echo "✅ Empaquetado dist/$PKG.tar.gz"
+          cp "$BIN/forja-instalador" "dist/forja-setup-${{ matrix.name }}"
+          chmod +x "dist/forja-setup-${{ matrix.name }}"
+          echo "✅ Empaquetado dist/$PKG.tar.gz y dist/forja-setup-${{ matrix.name }}"
       - name: Empaquetar (Windows)
         if: '!matrix.unix'
         shell: pwsh
@@ -254,11 +233,9 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path "pack/$pkg" -DestinationPath "dist/$pkg.zip" -Force
-          # El instalador es un asset suelto: es lo único que el usuario baja.
-          if (Test-Path forja-setup-x64.exe) {
-            Copy-Item forja-setup-x64.exe,forja-installer-user-x64.msi,forja-installer-machine-x64.msi dist/ -Force
-          }
-          Write-Host "✅ Empaquetado dist/$pkg.zip, dist/forja-setup-x64.exe y los MSI (usuario/máquina)"
+          $arch = if ('${{ matrix.name }}' -eq 'windows-arm64') { 'arm64' } else { 'x64' }
+          Copy-Item "$bin/forja-instalador.exe" "dist/forja-setup-$arch.exe" -Force
+          Write-Host "✅ Empaquetado dist/$pkg.zip y dist/forja-setup-$arch.exe"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -366,7 +343,7 @@ jobs:
           mkdir -p dist
           # 1) Paquetes precompilados por plataforma
           #    (forja-<version>-<linux-x64|linux-arm64|windows-x64|macos-x64|macos-arm64>.tar.gz|.zip)
-          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-x64.exe' -o -name 'forja-installer-*-x64.msi' -o -name 'forja-gui-rt-*.aar' \) -exec cp -v {} dist/ \;
+          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-*' -o -name 'forja-gui-rt-*.aar' \) -exec cp -v {} dist/ \;
           # 2) stdlib portable (actualizaciones manuales)
           if [ -d library/std ]; then
             mkdir -p pack-stdlib/forja-stdlib
@@ -443,8 +420,7 @@ jobs:
 
             - **Windows**: 10 (64 bits) o posterior. Los ejecutables enlazan
               `VCRUNTIME140.dll`, así que necesitan el *Microsoft Visual C++
-              2015-2022 Redistributable (x64)*: `forja-setup-x64.exe` lo instala
-              solo si falta; con el `.zip` portable hay que instalarlo aparte
+              2015-2022 Redistributable (x64)* instalado aparte
               ([vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe)).
             - **Linux**: glibc 2.39 o posterior (Ubuntu 24.04+, Debian 13+).
             - **macOS**: Intel 10.12 o posterior; Apple Silicon 11 o posterior.
@@ -465,9 +441,11 @@ jobs:
             sha256sum -c SHA256SUMS
             ```
 
-            Instalación en un paso:
+            Instalación en un paso (asistente nativo en la terminal, con elección de
+            componentes y barra de progreso):
             - Linux/macOS: `curl -fsSL https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.sh | sh`
             - Windows (PowerShell): `irm https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.ps1 | iex`
+            - También: `forja instalador` (o `forja-setup-<plataforma>` directamente).
           generate_release_notes: true
           # Mismo motivo que en la atestación: `dist/*` matchea el directorio
           # dist/winget/. Los manifiestos de winget se suben como assets planos

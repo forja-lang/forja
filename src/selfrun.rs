@@ -106,7 +106,16 @@ pub fn try_selfrun() -> Option<()> {
 pub fn comando_reemplaza_binario(comando: Option<&str>) -> bool {
     matches!(
         comando,
-        Some("actualizar" | "update" | "upgrade" | "desinstalar" | "uninstall")
+        Some(
+            "actualizar"
+                | "update"
+                | "upgrade"
+                | "desinstalar"
+                | "uninstall"
+                | "instalador"
+                | "setup"
+                | "installer"
+        )
     )
 }
 

@@ -200,6 +200,17 @@ PS C:\forja> cargo build --release --features all
 | **`ayuda`** | `help` | Imprime el manual general de la consola de comandos. |
 | **`transmitir <archivo.fa> [host:puerto]`** | `hot-reload`, `recargar` | Envía un parche de hot reload (`FHR1`) al runtime de UI por TCP 7355. |
 
+### Instalador nativo
+
+El instalador es la propia CLI: `forja instalador` (o `forja-setup-<plataforma>`
+en las releases) muestra un asistente en la terminal con colores, selección de
+componentes y barra de progreso estilo pip. Verifica SHA-256 y cosign, configura
+el PATH (y `.fa` en Windows) y se desinstala con `forja desinstalar`.
+
+```bash
+forja instalador
+```
+
 ---
 
 ### Configuración: `forja.yaml` (sin flags)

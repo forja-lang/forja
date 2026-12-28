@@ -17,18 +17,13 @@ VERSION="${1:?falta la versión, ej: 0.9.7}"
 DIST="${2:-dist}"
 REPO="forja-lang/forja"
 ZIP="forja-${VERSION}-windows-x64.zip"
-SETUP="forja-setup-x64.exe"
 BASE="https://github.com/${REPO}/releases/download/v${VERSION}"
 
 mkdir -p "${DIST}/winget"
 
 ZIP_HASH=""
-SETUP_HASH=""
 if [ -f "${DIST}/${ZIP}" ]; then
   ZIP_HASH=$(sha256sum "${DIST}/${ZIP}" | cut -d' ' -f1)
-fi
-if [ -f "${DIST}/${SETUP}" ]; then
-  SETUP_HASH=$(sha256sum "${DIST}/${SETUP}" | cut -d' ' -f1)
 fi
 
 cat > "${DIST}/forja-${VERSION}.scoop.json" <<JSON
@@ -67,29 +62,25 @@ cat > "${DIST}/winget/ForjaLang.Forja.installer.yaml" <<YAML
 PackageIdentifier: ForjaLang.Forja
 PackageVersion: ${VERSION}
 InstallerLocale: es-ES
-InstallerType: burn
-Scope: user
-InstallModes:
-  - interactive
-  - silent
-  - silentWithProgress
-InstallerSwitches:
-  Silent: /install /quiet
-  SilentWithProgress: /install /passive
-  InstallLocation: InstallFolder="<INSTALLPATH>"
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: forja-${VERSION}-windows-x64/forja.exe
+    PortableCommandAlias: forja
+  - RelativeFilePath: forja-${VERSION}-windows-x64/forja-lsp.exe
+    PortableCommandAlias: forja-lsp
+  - RelativeFilePath: forja-${VERSION}-windows-x64/forja-dap.exe
+    PortableCommandAlias: forja-dap
+  - RelativeFilePath: forja-${VERSION}-windows-x64/forja-rt.exe
+    PortableCommandAlias: forja-rt
+  - RelativeFilePath: forja-${VERSION}-windows-x64/forja-rt-gui.exe
+    PortableCommandAlias: forja-rt-gui
 UpgradeBehavior: install
-Commands:
-  - forja
-  - forja-lsp
-  - forja-dap
-  - forja-rt
-  - forja-rt-gui
 ReleaseDate: $(date -u +%Y-%m-%d)
 Installers:
   - Architecture: x64
-    InstallerUrl: ${BASE}/${SETUP}
-    InstallerSha256: ${SETUP_HASH^^}
-    ProductCode: ForjaLang.Forja
+    InstallerUrl: ${BASE}/${ZIP}
+    InstallerSha256: ${ZIP_HASH^^}
 ManifestType: installer
 ManifestVersion: 1.6.0
 YAML

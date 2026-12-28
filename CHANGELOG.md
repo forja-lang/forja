@@ -7,6 +7,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-28 (65)
 
+- **Instalador nativo de Forja en la terminal**: reemplaza los MSI/WiX y el
+  bootstrapper WPF por `forja instalador` y el binario `forja-instalador`
+  (`forja-setup-<plataforma>`). Asistente con colores, selección de carpeta y
+  componentes (Core, LSP, DAP, Runtime, Ejemplos), barra de progreso estilo
+  pip, verificación SHA-256 + cosign, PATH, asociación `.fa` en Windows y
+  desinstalación nativa desde `install.json`. `forja actualizar` usa el mismo
+  instalador como fallback y funciona en Linux/macOS/Windows.
 - **`forja-gui-rt` para la UI nueva (`std/ui`)**: runtime interpretado (VM +
   `forja-gui-rt`) con el mismo backend C que `forja aot`, binario
   `forja-rt-gui`, ejecución de FBC embebido y `forja compilar` con fallback a

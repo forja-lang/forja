@@ -16,6 +16,7 @@ pub use forja_types::semantics;
 
 pub mod actualizar;
 pub mod backend_llvm;
+pub mod instalador;
 
 pub mod compiler_asm;
 pub mod config;

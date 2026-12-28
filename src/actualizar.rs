@@ -19,7 +19,6 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REPO: &str = "forja-lang/forja";
-const ASSET_INSTALADOR: &str = "forja-setup-x64.exe";
 const VENTANA_CACHE_SEGS: u64 = 24 * 60 * 60;
 
 // ── Manifiesto de instalación ──────────────────────────────────────────────
@@ -53,7 +52,7 @@ impl Manifiesto {
 }
 
 /// Componentes escritos por el usuario (`lsp`, `dap`, `rt`) a ids del MSI.
-pub fn normalizar_componentes(texto: &str) -> Vec<String> {
+pub(crate) fn normalizar_componentes(texto: &str) -> Vec<String> {
     let mut features = vec!["Core".to_string()];
 
     for parte in texto.split([',', ';', ' ']) {
@@ -101,7 +100,7 @@ fn directorio_portable() -> Option<PathBuf> {
     ruta_ejecutable()?.parent().map(|p| p.to_path_buf())
 }
 
-fn directorio_datos() -> Option<PathBuf> {
+pub(crate) fn directorio_datos() -> Option<PathBuf> {
     if modo_portable() {
         return directorio_portable();
     }
@@ -152,7 +151,7 @@ pub fn leer_manifiesto() -> Option<Manifiesto> {
     })
 }
 
-fn guardar_manifiesto(m: &Manifiesto) {
+pub(crate) fn guardar_manifiesto(m: &Manifiesto) {
     let Some(dir) = directorio_datos() else {
         return;
     };
@@ -313,9 +312,7 @@ fn curl(url: &str, tiempo_max: &str) -> Option<Vec<u8>> {
 pub struct Release {
     pub version: String,
     pub zip: Option<String>,
-    pub configurar: Option<String>,
     pub zip_digest: Option<String>,
-    pub configurar_digest: Option<String>,
 }
 
 fn release_json(canal: Canal) -> Option<Value> {
@@ -361,32 +358,24 @@ fn nuevo_release(canal: Canal) -> Option<Release> {
         ))
     };
 
-    let zip = buscar("-windows-x64.zip");
-    let configurar = buscar(ASSET_INSTALADOR);
+    let plataforma = crate::instalador::plataforma_nombre().ok()?;
+    let extension = crate::instalador::extension_paquete();
+    let sufijo = format!("-{plataforma}.{extension}");
+    let zip = buscar(&sufijo);
 
     Some(Release {
         version,
         zip: zip.as_ref().map(|z| z.0.clone()),
         zip_digest: zip.and_then(|z| z.1),
-        configurar: configurar.as_ref().map(|s| s.0.clone()),
-        configurar_digest: configurar.and_then(|s| s.1),
     })
 }
 
 fn descargar(url: &str, destino: &Path) -> bool {
-    Command::new("curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "300",
-            "-o",
-            &destino.to_string_lossy(),
-            "--",
-            url,
-        ])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    let nombre = destino
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "paquete".to_string());
+    crate::instalador::descargar_con_progreso(url, destino, &nombre, None).is_ok()
 }
 
 /// SHA-256 del archivo. Usa las herramientas del sistema para no agregar
@@ -781,39 +770,20 @@ fn aplicar_actualizacion() -> i32 {
         return 0;
     }
 
-    // 2) Si el delta no se puede, cae al instalador completo en silencio.
-    println!("El modo delta no funcionó; uso el instalador completo…");
+    // 2) Si el delta no se puede, cae al paquete completo con el instalador nativo.
+    println!("El modo delta no funcionó; reinstalo el paquete completo…");
 
-    let Some(setup_url) = release.configurar.clone() else {
-        eprintln!(
-            "El release no publica {ASSET_INSTALADOR}. Actualizá a mano desde https://github.com/{REPO}/releases"
-        );
-        return 1;
+    let opciones = crate::instalador::Opciones {
+        version: release.version.clone(),
+        dir: PathBuf::from(&manifiesto.ruta),
+        bin_dir: crate::instalador::bin_dir_por_defecto(),
+        features: manifiesto.features.clone(),
+        agregar_path: true,
+        asociar_fa: false,
     };
 
-    let Some(temporal) = temporal_directorio() else {
-        return 1;
-    };
-
-    let configurar = temporal.join(format!("forja-setup-{}.exe", release.version));
-    if !descargar(&setup_url, &configurar) {
-        eprintln!("No pude descargar {}", setup_url);
-        return 1;
-    }
-
-    if let Err(e) = verificar_digest(&configurar, &release.configurar_digest) {
-        eprintln!("{e}");
-        let _ = fs::remove_file(&configurar);
-        return 1;
-    }
-
-    let estado = Command::new(&configurar)
-        .args(["/install", "/quiet"])
-        .status();
-    let _ = fs::remove_file(&configurar);
-
-    match estado {
-        Ok(s) if s.success() => {
+    match crate::instalador::instalar(&opciones) {
+        Ok(_) => {
             println!("Listo: Forja quedó en la versión {}.", release.version);
             let _ = fs::remove_file(
                 directorio_datos()
@@ -822,12 +792,8 @@ fn aplicar_actualizacion() -> i32 {
             );
             0
         }
-        Ok(s) => {
-            eprintln!("El instalador terminó con código {}.", s);
-            1
-        }
         Err(e) => {
-            eprintln!("No pude ejecutar el instalador: {e}");
+            eprintln!("No pude reinstalar el paquete: {e}");
             1
         }
     }
@@ -861,9 +827,8 @@ pub fn actualizar(args: &[String]) -> i32 {
         println!("Canal de actualizaciones: {}.", nombre_canal(canal));
     }
 
-    // Cambiar componentes: el MSI no puede cambiar features en caliente, así
-    // que se desinstala y se instala de nuevo con el pedido anotado. El pedido
-    // va por archivo porque Burn ignora `InstallFolder=`/`Componentes=`.
+    // Cambiar componentes: el instalador nativo reemplaza los binarios elegidos
+    // y quita los que ya no corresponden, sin tocar el resto.
     if let Some(features) = componentes {
         let Some(manifiesto) = leer_manifiesto() else {
             eprintln!("No hay una instalación registrada; instalá Forja primero.");
@@ -876,57 +841,22 @@ pub fn actualizar(args: &[String]) -> i32 {
             manifiesto.ruta
         );
 
-        let Some(setup_original) = ruta_instalador() else {
-            eprintln!("No encontré el instalador de Forja.");
-            eprintln!("Instalá con el forja-setup-x64.exe de los releases y volvé a intentar.");
-            return 1;
+        let opciones = crate::instalador::Opciones {
+            version: manifiesto.version.clone(),
+            dir: PathBuf::from(&manifiesto.ruta),
+            bin_dir: crate::instalador::bin_dir_por_defecto(),
+            features: features.clone(),
+            agregar_path: true,
+            asociar_fa: false,
         };
 
-        // Copia local: la desinstalación borra el ejecutable cacheado del bundle
-        // que estamos usando, así que no se puede relanzar desde ahí.
-        let Some(temporal) = temporal_directorio() else {
-            return 1;
-        };
-        let configurar = temporal.join("forja-setup-cambio.exe");
-
-        if let Err(e) = fs::copy(&setup_original, &configurar) {
-            eprintln!("No pude preparar el instalador: {e}");
-            return 1;
-        }
-
-        escribir_pedido(&manifiesto.ruta, &features.join(","));
-
-        println!("Desinstalando la versión actual…");
-        match Command::new(&configurar)
-            .args(["/uninstall", "/quiet"])
-            .status()
-        {
-            Ok(s) if s.success() => {}
-            Ok(s) => {
-                eprintln!("La desinstalación terminó con código {s}. No se cambió nada.");
-                let _ = fs::remove_file(ruta_pedido());
-                return 1;
-            }
-            Err(e) => {
-                eprintln!("No pude ejecutar el desinstalador: {e}");
-                let _ = fs::remove_file(ruta_pedido());
-                return 1;
-            }
-        }
-
-        println!("Instalando con los componentes elegidos…");
-        let resultado = Command::new(&configurar)
-            .args(["/install", "/quiet"])
-            .status();
-        let _ = fs::remove_file(&configurar);
-
-        return match resultado {
-            Ok(s) if s.success() => {
+        return match crate::instalador::instalar(&opciones) {
+            Ok(_) => {
                 println!("Listo. Componentes: {}.", features.join(", "));
                 0
             }
-            _ => {
-                eprintln!("El instalador no pudo aplicar el cambio de componentes.");
+            Err(e) => {
+                eprintln!("El instalador no pudo aplicar el cambio de componentes: {e}");
                 1
             }
         };
@@ -937,6 +867,10 @@ pub fn actualizar(args: &[String]) -> i32 {
 
 /// `forja desinstalar`
 pub fn desinstalar() -> i32 {
+    if ruta_manifiesto().is_some() {
+        return crate::instalador::desinstalar();
+    }
+
     #[cfg(not(windows))]
     {
         eprintln!("forja desinstalar solo aplica a la instalación de Windows.");
@@ -1205,47 +1139,4 @@ mod tests {
         };
         assert_eq!(m.binarios(), vec!["forja", "forja-rt"]);
     }
-}
-
-// ── Instalador y pedido de instalación ────────────────────────────────────
-
-/// Ruta del forja-setup-x64.exe que instaló Forja (cache del bundle).
-#[cfg(windows)]
-fn ruta_instalador() -> Option<PathBuf> {
-    let clave = buscar_desinstalador()?;
-    let resto = clave.split("\" /uninstall").next().unwrap_or(&clave);
-    let ruta = resto.trim().trim_matches('"').trim();
-
-    let p = PathBuf::from(ruta);
-    if p.exists() {
-        Some(p)
-    } else {
-        None
-    }
-}
-
-#[cfg(not(windows))]
-fn ruta_instalador() -> Option<PathBuf> {
-    None
-}
-
-fn ruta_pedido() -> PathBuf {
-    directorio_datos()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("setup-request.txt")
-}
-
-/// Lo lee el instalador antes de planificar (Burn ignora esos valores por
-/// línea de comandos y las variables de entorno no sobreviven al UAC).
-fn escribir_pedido(carpeta: &str, componentes: &str) {
-    let ruta = ruta_pedido();
-
-    if let Some(dir) = ruta.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-
-    let _ = fs::write(
-        &ruta,
-        format!("InstallFolder={carpeta}\nComponentes={componentes}\n"),
-    );
 }

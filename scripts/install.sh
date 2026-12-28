@@ -1,10 +1,11 @@
 #!/bin/sh
 # ─────────────────────────────────────────────────────────────────────────────
-# Instalador de Forja (Linux / macOS)
+# Bootstrap mínimo del instalador nativo de Forja (Linux / macOS).
 #
-# Descarga el paquete precompilado de la última release (o de una versión
-# concreta), verifica su SHA-256 y deja los binarios en el prefijo elegido.
-# NO requiere Rust ni compilar.
+# Baja `forja-setup-<plataforma>` de la release, verifica su SHA-256 y su firma
+# cosign (si está instalado) y lo ejecuta. El asistente interactivo (colores,
+# elección de componentes y barra de progreso estilo pip) vive en el binario
+# nativo `forja-instalador`.
 #
 # Uso:
 #   curl -fsSL https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.sh | sh
@@ -16,8 +17,8 @@ set -eu
 
 REPO="${FORJA_REPO:-forja-lang/forja}"
 VERSION="${FORJA_VERSION:-latest}"
-PREFIX="${FORJA_PREFIX:-$HOME/.forja}"
-BIN_DIR="${FORJA_BIN_DIR:-$HOME/.local/bin}"
+PREFIX="${FORJA_PREFIX:-}"
+BIN_DIR="${FORJA_BIN_DIR:-}"
 
 usage() {
     cat <<EOF
@@ -26,7 +27,7 @@ Instalador de Forja
 Opciones:
   --version <vX.Y.Z|latest>  Versión a instalar (por defecto: latest)
   --prefix <dir>            Directorio de instalación (por defecto: \$HOME/.forja)
-  --bin-dir <dir>           Directorio de enlaces/binarios (por defecto: \$HOME/.local/bin)
+  --bin-dir <dir>           Directorio de enlaces (por defecto: \$HOME/.local/bin)
   -h, --help                Muestra esta ayuda
 EOF
 }
@@ -48,7 +49,6 @@ need() {
     fi
 }
 need curl
-need tar
 need uname
 
 OS=$(uname -s)
@@ -64,8 +64,8 @@ case "$ARCH" in
     *) echo "❌ Arquitectura no soportada: $ARCH"; exit 1 ;;
 esac
 NAME="${PLAT}-${A}"
+SETUP="forja-setup-${NAME}"
 
-# ── Resolver la versión/tag ──
 if [ "$VERSION" = "latest" ]; then
     TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
         | grep -o '"tag_name": *"[^"]*"' | head -1 \
@@ -75,33 +75,28 @@ else
     TAG="$VERSION"
     case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
 fi
-VER="${TAG#v}"
-ASSET="forja-${VER}-${NAME}.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$TAG"
-
-echo "🔥 Instalando Forja $TAG ($NAME) en $PREFIX"
 
 TMP=$(mktemp -d 2>/dev/null || mktemp -d -t forja)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
-echo "   ⬇️  Descargando $ASSET ..."
-curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET" || {
-    echo "❌ No se pudo descargar $BASE/$ASSET"
-    echo "   Verificá que exista la release y que '$NAME' sea correcto."
+echo "🔥 Descargando el instalador nativo de Forja $TAG ($NAME)…"
+curl -fsSL "$BASE/$SETUP" -o "$TMP/$SETUP" || {
+    echo "❌ No se pudo descargar $BASE/$SETUP"
     exit 1
 }
 
-# ── Verificar SHA-256 (si hay SHA256SUMS en la release) ──
+# ── Verificar SHA-256 del instalador ──
 if curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS" 2>/dev/null; then
-    EXPECTED=$(grep " $ASSET\$" "$TMP/SHA256SUMS" | head -1 | awk '{print $1}')
+    EXPECTED=$(grep " $SETUP\$" "$TMP/SHA256SUMS" | head -1 | awk '{print $1}')
     if [ -n "$EXPECTED" ]; then
         if command -v sha256sum >/dev/null 2>&1; then
-            ACTUAL=$(sha256sum "$TMP/$ASSET" | awk '{print $1}')
+            ACTUAL=$(sha256sum "$TMP/$SETUP" | awk '{print $1}')
         else
-            ACTUAL=$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')
+            ACTUAL=$(shasum -a 256 "$TMP/$SETUP" | awk '{print $1}')
         fi
         if [ "$EXPECTED" != "$ACTUAL" ]; then
-            echo "❌ Checksum inválido para $ASSET"
+            echo "❌ Checksum inválido para $SETUP"
             echo "   esperado: $EXPECTED"
             echo "   obtenido: $ACTUAL"
             exit 1
@@ -112,49 +107,34 @@ else
     echo "   ⚠️  SHA256SUMS no disponible; se omite la verificación."
 fi
 
-# ── verificar firma cosign (si el usuario tiene cosign) ──
+# ── Verificar firma cosign del instalador (si está disponible) ──
 if command -v cosign >/dev/null 2>&1; then
-    if curl -fsSL "$BASE/$ASSET.bundle" -o "$TMP/$ASSET.bundle" 2>/dev/null; then
+    if curl -fsSL "$BASE/$SETUP.bundle" -o "$TMP/$SETUP.bundle" 2>/dev/null; then
         if cosign verify-blob \
-            --bundle "$TMP/$ASSET.bundle" \
+            --bundle "$TMP/$SETUP.bundle" \
             --certificate-identity-regexp "https://github.com/$REPO/.github/workflows/(rust|cd).yml@refs/heads/(main|master)" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            "$TMP/$ASSET" >/dev/null 2>&1; then
+            "$TMP/$SETUP" >/dev/null 2>&1; then
             echo "   ✅ Firma cosign verificada"
         else
-            echo "❌ Firma cosign inválida para $ASSET"
+            echo "❌ Firma cosign inválida para $SETUP"
             exit 1
         fi
     else
-        echo "   ⚠️  $ASSET.bundle no disponible; se omite la verificación de firma."
+        echo "   ⚠️  $SETUP.bundle no disponible; se omite la verificación de firma."
     fi
 else
     echo "   ℹ️  cosign no instalado; se omite la verificación de firma (ver SECURITY.md)."
 fi
 
-# ── Extraer e instalar ──
-tar -xzf "$TMP/$ASSET" -C "$TMP"
-PKGDIR="$TMP/forja-${VER}-${NAME}"
-[ -d "$PKGDIR" ] || { echo "❌ El paquete no tiene la estructura esperada."; exit 1; }
+chmod +x "$TMP/$SETUP"
+export FORJA_VERSION="$TAG"
+if [ -n "$PREFIX" ]; then export FORJA_INSTALAR_DIR="$PREFIX"; fi
+if [ -n "$BIN_DIR" ]; then export FORJA_BIN_DIR="$BIN_DIR"; fi
 
-mkdir -p "$PREFIX" "$BIN_DIR"
-cp -R "$PKGDIR"/. "$PREFIX"/
-
-for b in forja forja-lsp forja-dap forja-rt forja-rt-gui; do
-    if [ -f "$PREFIX/$b" ]; then
-        chmod +x "$PREFIX/$b"
-        ln -sf "$PREFIX/$b" "$BIN_DIR/$b"
-    fi
-done
-
-echo "✅ Forja instalado en $PREFIX"
-case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *)
-        echo "⚠️  Agregá '$BIN_DIR' al PATH (por ejemplo, añadilo a ~/.profile):"
-        echo "      export PATH=\"$BIN_DIR:\$PATH\""
-        ;;
-esac
-echo
-"$BIN_DIR/forja" --version 2>/dev/null || "$PREFIX/forja" --version 2>/dev/null || true
-echo "🎉 ¡Listo! Probá: forja run ejemplos/fundamentos/01_hola.fa"
+# Si el script vino por pipe, la terminal real suele estar en /dev/tty.
+if [ -r /dev/tty ]; then
+    "$TMP/$SETUP" </dev/tty
+else
+    "$TMP/$SETUP"
+fi
