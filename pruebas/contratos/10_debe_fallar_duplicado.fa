@@ -1,0 +1,4 @@
+// DEBE fallar: variable duplicada en el mismo ámbito.
+variable x = 1
+variable x = 2
+escribir(x)

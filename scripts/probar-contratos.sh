@@ -28,7 +28,7 @@ echo "==> suite de contratos Forja"
 for archivo in pruebas/contratos/*.fa; do
     nombre="$(basename "$archivo" .fa)"
     case "$nombre" in
-        ayuda_modulo|07_contrato_debe_fallar) continue ;;
+        ayuda_modulo|*_debe_fallar*) continue ;;
     esac
     total=$((total + 1))
     if grep -q '^@test' "$archivo"; then
@@ -59,16 +59,23 @@ if [ $total -eq 0 ]; then
     exit 2
 fi
 
-echo "==> la violación de contrato debe fallar"
-salida="$("$FORJA" ejecutar pruebas/contratos/07_contrato_debe_fallar.fa 2>&1)"
-estado=$?
-if [ $estado -eq 0 ] || ! echo "$salida" | grep -q "contrato violado"; then
-    fallos=$((fallos + 1))
-    echo "❌ 07_contrato_debe_fallar.fa no fue detectado (exit $estado)"
-    echo "$salida" | sed 's/^/   /'
-else
-    echo "✅ 07_contrato_debe_fallar.fa detectado"
-fi
+echo "==> los casos negativos deben fallar"
+for archivo in pruebas/contratos/*_debe_fallar*.fa; do
+    nombre="$(basename "$archivo" .fa)"
+    salida="$("$FORJA" ejecutar "$archivo" 2>&1)"
+    estado=$?
+    if [ $estado -eq 0 ] || [ -z "$salida" ]; then
+        fallos=$((fallos + 1))
+        echo "❌ $nombre no fue detectado (exit $estado)"
+        echo "$salida" | sed 's/^/   /'
+    elif [ "$nombre" = "07_contrato_debe_fallar" ] && ! echo "$salida" | grep -q "contrato violado"; then
+        fallos=$((fallos + 1))
+        echo "❌ $nombre no informó contrato violado"
+        echo "$salida" | sed 's/^/   /'
+    else
+        echo "✅ $nombre detectado"
+    fi
+done
 
 echo "==> ejemplos con @test"
 for archivo in ejemplos/stdlib/711_prueba.fa ejemplos/avanzado/73_atributos.fa ejemplos/avanzado/125_atributos_personalizados.fa; do

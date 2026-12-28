@@ -1,0 +1,107 @@
+// Contratos de sintaxis restante: desestructuración, struct-literal, `?`,
+// async/await, try_recibir, Exacto y doc comments.
+// Se ejecuta con `forja ejecutar pruebas/contratos/09_sintaxis_restante.fa`.
+
+clase Punto3D {
+    x
+    y
+    z
+}
+
+/// Documentación de una función con contrato.
+/// @param n valor no negativo
+/// @retorna el doble de n
+funcion doble_documentado(n: Entero) -> Entero
+    requiere n >= 0, "n no negativo"
+    asegura resultado == n * 2, "doble exacto"
+{
+    retornar n * 2
+}
+
+funcion dividir(a: Entero, b: Entero) -> Resultado<Entero, Texto> {
+    si (b == 0) { retornar Error("cero") }
+    retornar Ok(a / b)
+}
+
+funcion sumar_uno_al_cociente(a: Entero, b: Entero) -> Resultado<Entero, Texto> {
+    variable r = dividir(a, b)?
+    retornar Ok(r + 1)
+}
+
+funcion asincrona tarea_async(x: Entero) -> Entero {
+    retornar x + 1
+}
+
+funcion caso_desestructuracion() -> Booleano
+    asegura resultado == verdadero, "desestructuración de arreglos y tuplas"
+{
+    variable a, b = [7, 8]
+    variable [c, d] = [9, 10]
+    variable (e, f) = (11, 12)
+    variable tx, rx = canal()
+    tx.enviar(3)
+    variable v = rx.recibir()
+    retornar a == 7 y b == 8 y c == 9 y d == 10 y e == 11 y f == 12 y v == 3
+}
+
+funcion caso_struct_literal() -> Booleano
+    asegura resultado == verdadero, "inicialización struct-literal"
+{
+    variable p = nuevo Punto3D { x: 1, y: 2, z: 3 }
+    retornar p.x == 1 y p.y == 2 y p.z == 3
+}
+
+funcion caso_operador_propagacion() -> Booleano
+    asegura resultado == verdadero, "operador ? en Resultado"
+{
+    variable ok = falso
+    coincidir (sumar_uno_al_cociente(10, 2)) {
+        caso Ok(x) -> { ok = x == 6 }
+        caso Error(e) -> { ok = falso }
+    }
+    coincidir (sumar_uno_al_cociente(10, 0)) {
+        caso Error(e) -> { ok = ok y (e == "cero") }
+        caso Ok(x) -> { ok = falso }
+    }
+    retornar ok
+}
+
+funcion caso_try_recibir_vacio() -> Booleano
+    asegura resultado == verdadero, "try_recibir devuelve nulo sin datos"
+{
+    variable tx, rx = canal()
+    variable v = rx.try_recibir()
+    tx.enviar(5)
+    variable v2 = rx.try_recibir()
+    retornar v == nulo y v2 == 5
+}
+
+funcion caso_async_await() -> Entero
+    asegura resultado == 77, "función asincrónica con unir"
+{
+    variable h = tarea_async(76)
+    retornar h.unir()
+}
+
+func caso_doc_comments() -> Entero
+    asegura resultado == 8, "función documentada"
+{
+    retornar doble_documentado(4)
+}
+
+funcion caso_exacto() -> Booleano
+    asegura resultado == verdadero, "tipo Exacto con decimales"
+{
+    variable x: Exacto = 1.5
+    variable y: Exacto = 2.5
+    retornar x + y == 4.0
+}
+
+caso_desestructuracion()
+caso_struct_literal()
+caso_operador_propagacion()
+caso_try_recibir_vacio()
+caso_async_await()
+caso_doc_comments()
+caso_exacto()
+escribir("CONTRATOS OK: 09_sintaxis_restante")

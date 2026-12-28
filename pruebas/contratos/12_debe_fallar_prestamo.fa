@@ -1,0 +1,6 @@
+// DEBE fallar: leer el original mientras hay un préstamo mutable activo.
+variable x = 1
+variable r = &mut x
+si (verdadero) {
+    escribir(x)
+}

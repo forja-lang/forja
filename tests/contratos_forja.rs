@@ -46,7 +46,7 @@ fn suite_de_contratos_tiene_contratos_reales() {
     let mut archivos = Vec::new();
     archivos_fa(&dir, &mut archivos);
     assert!(
-        archivos.len() >= 9,
+        archivos.len() >= 13,
         "faltan archivos de contrato en pruebas/contratos (hay {})",
         archivos.len()
     );
@@ -54,7 +54,7 @@ fn suite_de_contratos_tiene_contratos_reales() {
     let mut fallos = Vec::new();
     for ruta in &archivos {
         let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
-        if nombre == "ayuda_modulo.fa" || nombre == "07_contrato_debe_fallar.fa" {
+        if nombre == "ayuda_modulo.fa" || nombre.contains("_debe_fallar") {
             continue;
         }
         let fuente = leer(ruta);
@@ -131,6 +131,10 @@ fn suite_de_contratos_cubre_la_sintaxis() {
         "<T>",
         "Resultado<",
         "Opcion<",
+        "asincrona ",
+        "variable (",
+        "variable [",
+        "Exacto",
     ];
     let faltan: Vec<&str> = requeridos
         .iter()

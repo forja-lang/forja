@@ -1,0 +1,4 @@
+// DEBE fallar: reasignación de una constante.
+constante x = 1
+x = 2
+escribir(x)
