@@ -37,6 +37,7 @@ pub enum BuiltinFast {
     RepetirArreglo,
     Unir,
     Esperar,
+    VerificarSalida,
 }
 
 pub fn resolver_builtin_fast(m: &str) -> Option<BuiltinFast> {
@@ -69,6 +70,7 @@ pub fn resolver_builtin_fast(m: &str) -> Option<BuiltinFast> {
         "repetir_arreglo" | "arreglo_relleno" => Some(BuiltinFast::RepetirArreglo),
         "unir_elementos" => Some(BuiltinFast::Unir),
         "esperar" => Some(BuiltinFast::Esperar),
+        "asegurar_salida" => Some(BuiltinFast::VerificarSalida),
         _ => None,
     }
 }
@@ -107,6 +109,7 @@ pub const NOMBRES_BUILTINS: &[&str] = &[
     "arreglo_relleno",
     "unir_elementos",
     "esperar",
+    "asegurar_salida",
 ];
 
 impl ForjaFast {
@@ -543,6 +546,22 @@ impl ForjaFast {
                     }
                 }
                 self.empujar_valor(ValorFast::nulo());
+            }
+            BuiltinFast::VerificarSalida => {
+                let esperado = self.desapilar_valor()?;
+                let esperado_s = if esperado.es_texto() {
+                    self.obtener_texto(esperado.indice_texto()).to_string()
+                } else {
+                    self.mostrar_valor(&esperado)
+                };
+                let actual = self.salida.lock().unwrap().join("\n");
+                if actual != esperado_s {
+                    return Err(ErrFast::Contrato(format!(
+                        "salida esperada:\n{}\n--- salida obtenida ---\n{}",
+                        esperado_s, actual
+                    )));
+                }
+                self.empujar_valor(ValorFast::booleano(true));
             }
         }
         Ok(())

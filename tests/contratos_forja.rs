@@ -215,3 +215,63 @@ fn tests_de_stdlib_usan_arnes_con_contratos() {
         fallos.join("\n")
     );
 }
+
+fn escapar_literal_forja(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '$' => out.push_str("\\$"),
+            otro => out.push(otro),
+        }
+    }
+    out
+}
+
+#[test]
+fn todos_los_ejemplos_con_golden_tienen_contrato_de_salida() {
+    let goldens: Vec<PathBuf> = std::fs::read_dir(raiz().join("tests/golden"))
+        .expect("leer tests/golden")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("out"))
+        .collect();
+    let mut ejemplos = Vec::new();
+    archivos_fa(&raiz().join("ejemplos"), &mut ejemplos);
+    let por_stem: std::collections::HashMap<String, PathBuf> = ejemplos
+        .into_iter()
+        .filter_map(|p| Some((p.file_stem()?.to_string_lossy().to_string(), p)))
+        .collect();
+
+    let mut fallos = Vec::new();
+    let mut revisados = 0;
+    for golden in goldens {
+        let stem = golden.file_stem().unwrap().to_string_lossy().to_string();
+        let Some(ejemplo) = por_stem.get(&stem) else {
+            continue;
+        };
+        revisados += 1;
+        let fuente = leer(ejemplo);
+        let esperado = leer(&golden);
+        let literal = format!("asegurar_salida(\"{}\")", escapar_literal_forja(&esperado));
+        if !fuente.contains(&literal) {
+            fallos.push(format!(
+                "{}: no contiene el contrato de salida exacto del golden {}",
+                ejemplo.display(),
+                golden.display()
+            ));
+        }
+    }
+    assert!(
+        revisados >= 190,
+        "se esperaban 190+ ejemplos con golden, hay {revisados}"
+    );
+    assert!(
+        fallos.is_empty(),
+        "ejemplos sin contrato de salida:\n{}",
+        fallos.join("\n")
+    );
+}
