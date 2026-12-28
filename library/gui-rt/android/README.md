@@ -157,8 +157,11 @@ persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
   `clipboard_*`, batería, `permiso_verificar`, y las llamadas de toast/vibración/
   orientación/notificación sin excepciones; estos efectos visuales no se
   inspeccionaron en pantalla.
-- El escalado por densidad dibuja en resolución lógica y deja que
-  SurfaceFlinger escale (texto levemente suavizado en densidad muy alta).
+- El render usa la resolución nativa de la pantalla (p. ej. 1080×2400) y
+  mantiene el layout en dp multiplicando medidas, formas y fuentes por la
+  densidad; ya no se dibuja a ~384×853 para que SurfaceFlinger estire (eso
+  causaba el texto borroso). `FORJA_UI_ESCALA` permite probar ese escalado en
+  headless/CI.
 - En emulador API 30 con cámara `virtualscene`, el preview muestra un QR
   generado en la escena, pero Camera2 se cuelga al capturar
   (`Camera3-Stream: timestamp ... is not increasing`). En teléfono físico la

@@ -202,4 +202,42 @@ ui.cerrar()
     );
     forja_gui_rt::hot_reload::reiniciar_senal();
     assert!(!forja_gui_rt::hot_reload::debe_interrumpir());
+
+    // Escala tipo Android (densidad): el framebuffer debe ser nativo, no
+    // lógico estirado por el compositor. Se prueba el binario en un proceso
+    // hijo para que las variables de entorno lleguen al runtime C también en
+    // Windows (UCRT no ve `std::env::set_var` en el mismo proceso).
+    let dir = std::env::temp_dir();
+    let fuente_path = dir.join(format!("forja_ui_escala_{}.fa", std::process::id()));
+    let captura = dir.join(format!("forja_ui_escala_{}.bmp", std::process::id()));
+    let fuente3 = r#"
+importar "std/ui"
+si (ui.iniciar("escala", 400, 200)) {
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.titulo_ventana("Forja nitida 1080p")
+        ui.etiqueta("Texto chico de prueba: ya no se estira")
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
+"#;
+    std::fs::write(&fuente_path, fuente3).expect("escribir fuente escala");
+    let estado = std::process::Command::new(env!("CARGO_BIN_EXE_forja-rt-gui"))
+        .arg(&fuente_path)
+        .env("FORJA_UI_HEADLESS", "1")
+        .env("FORJA_UI_FRAMES", "1")
+        .env("FORJA_UI_ESCALA", "2.8")
+        .env("FORJA_UI_CAPTURA", &captura)
+        .status()
+        .expect("ejecutar forja-rt-gui escala");
+    assert!(estado.success(), "forja-rt-gui terminó con error");
+    let bmp = std::fs::read(&captura).expect("captura BMP con escala");
+    assert_eq!(&bmp[0..2], b"BM");
+    let ancho = i32::from_le_bytes(bmp[18..22].try_into().unwrap());
+    let alto = i32::from_le_bytes(bmp[22..26].try_into().unwrap());
+    assert_eq!(ancho, 1120, "ancho físico = 400 * 2.8");
+    assert_eq!(alto.abs(), 560, "alto físico = 200 * 2.8");
+    let _ = std::fs::remove_file(&captura);
+    let _ = std::fs::remove_file(&fuente_path);
 }

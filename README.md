@@ -325,9 +325,10 @@ La misma UI se puede ejecutar sin compilar con **`forja-rt-gui`**
 El runtime incluye:
 
 - `std/ui` embebido en `forja-registry`; scroll táctil/rueda con
-  `ui.desplazable()`/`ui.fin_desplazable()`, escalado por densidad, pausa sin
-  CPU, teclado virtual, copia recursiva de `assets/`, pantalla de error nativa
-  y logs en vivo.
+  `ui.desplazable()`/`ui.fin_desplazable()`, render Android a **resolución
+  nativa** con layout en dp (medidas, formas y fuentes escaladas por densidad,
+  sin estirar un búfer lógico), pausa sin CPU, teclado virtual, copia recursiva
+  de `assets/`, pantalla de error nativa y logs en vivo.
 - **CLI**: `forja ejecutar app.fa` detecta `std/ui` y lanza `forja-rt-gui`;
   `forja compilar` puede empaquetar un stub `forja-rt-gui` + bytecode FBC como
   fallback; `forja-rt --features gui` ejecuta el FBC embebido con el runtime de

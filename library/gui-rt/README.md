@@ -64,8 +64,11 @@ bash scripts/build-aar.sh                    # + dist/forja-gui-rt-<version>.aar
 
 Incluye:
 
-- Render software en `ANativeWindow`, escalado por densidad (dp lógicos), modo
-  inmersivo, pausa/reanudación sin CPU y presentación por frame.
+- Render software en `ANativeWindow` a **resolución nativa** (1080×2400 en el
+  teléfono de prueba) con layout en dp: medidas, formas y fuentes se multiplican
+  por la densidad en el rasterizado, sin estirar un búfer lógico con
+  SurfaceFlinger. Modo inmersivo, pausa/reanudación sin CPU y presentación por
+  frame. `FORJA_UI_ESCALA` (p. ej. `2.8`) prueba el escalado en headless/CI.
 - Táctil, teclas físicas, teclado virtual al enfocar campos, scroll táctil
   (`ui.desplazable()`) y espera a que la `Activity` esté resumida y con foco
   antes de correr el script (para diálogos del sistema).
@@ -104,8 +107,9 @@ Clases `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult`,
 ## Tests y validación
 
 - `cargo test -p forja-gui-rt --locked` (headless): widgets, texto, arreglos,
-  `ui.desplazable()`/scroll y protocolo `FHR1` de hot reload; en Linux/WSL
-  también pasa con rustc `1.100.1`.
+  `ui.desplazable()`/scroll, protocolo `FHR1` de hot reload y framebuffer
+  escalado 2.8× (1120×560 para 400×200 lógicos); en Linux/WSL también pasa con
+  rustc `1.100.1`.
 - Android emulador API 30 x86_64: UI con densidad/táctil, hot reload con
   `forja transmitir` + `adb forward`, foto real guardada en `files/fotos/`,
   decodificación QR con bitmap real (`hola qr desde camara real forja`),

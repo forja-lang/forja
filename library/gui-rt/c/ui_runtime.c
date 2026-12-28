@@ -769,9 +769,10 @@ static int32_t forja_android_on_input(struct android_app *app, AInputEvent *ev) 
         int32_t accion = AMotionEvent_getAction(ev) & AMOTION_EVENT_ACTION_MASK;
         float rx = AMotionEvent_getX(ev, 0);
         float ry = AMotionEvent_getY(ev, 0);
-        double esc = forja_android_escala > 0.0 ? forja_android_escala : 1.0;
-        forja_ui.mx = (double)rx / esc;
-        forja_ui.my = (double)ry / esc;
+        double esx = forja_ui.escala_x > 0.0 ? forja_ui.escala_x : 1.0;
+        double esy = forja_ui.escala_y > 0.0 ? forja_ui.escala_y : 1.0;
+        forja_ui.mx = (double)rx / esx;
+        forja_ui.my = (double)ry / esy;
         if (accion == AMOTION_EVENT_ACTION_DOWN) {
             forja_ui.pulsado = 1;
             forja_ui.recien_pulsado = 1;
@@ -900,15 +901,9 @@ static int forja_android_crear_ventana_impl(void) {
     int ph = (int)ANativeWindow_getHeight(forja_android_win);
     if (pw < 1) pw = (int)(forja_ui.ancho * escala);
     if (ph < 1) ph = (int)(forja_ui.alto * escala);
-    int64_t lw = (int64_t)((double)pw / escala + 0.5);
-    int64_t lh = (int64_t)((double)ph / escala + 0.5);
-    if (lw < 1) lw = 1;
-    if (lh < 1) lh = 1;
-    ANativeWindow_setBuffersGeometry(forja_android_win, (int32_t)lw, (int32_t)lh,
-                                     WINDOW_FORMAT_RGBA_8888);
-    if (lw != forja_ui.ancho || lh != forja_ui.alto) {
-        forja_ui_redimensionar(lw, lh);
-    }
+    /* Render a resolución nativa exacta (pw x ph) y dejar que el layout siga
+     * trabajando en unidades lógicas/dp. */
+    forja_ui_redimensionar_android(pw, ph, escala);
     forja_ui.con_ventana = 1;
     forja_ui.ventana = forja_android_win;
     (void)act;
@@ -958,11 +953,10 @@ static void forja_android_bombear_impl(void) {
     if (forja_android_win) {
         int pw = (int)ANativeWindow_getWidth(forja_android_win);
         int ph = (int)ANativeWindow_getHeight(forja_android_win);
-        double esc = forja_android_escala > 0.0 ? forja_android_escala : 1.0;
-        int64_t lw = (int64_t)((double)pw / esc + 0.5);
-        int64_t lh = (int64_t)((double)ph / esc + 0.5);
-        if (lw > 0 && lh > 0 && (lw != forja_ui.ancho || lh != forja_ui.alto)) {
-            forja_ui_redimensionar(lw, lh);
+        if (pw > 0 && ph > 0
+            && (pw != forja_ui.ancho_px || ph != forja_ui.alto_px)) {
+            double esc = forja_android_escala > 0.0 ? forja_android_escala : 1.0;
+            forja_ui_redimensionar_android(pw, ph, esc);
         }
     }
     /* Teclado virtual: al enfocar un campo se pide el IME. */
@@ -980,7 +974,7 @@ static void forja_android_presentar_impl(int x0, int y0, int x1, int y1) {
     ANativeWindow_Buffer buf;
     if (ANativeWindow_lock(forja_android_win, &buf, NULL) != 0) return;
     if (buf.format == WINDOW_FORMAT_RGBA_8888 && buf.bits && buf.width > 0 && buf.height > 0) {
-        int sw = (int)forja_ui.ancho, sh = (int)forja_ui.alto;
+        int sw = (int)forja_ui.ancho_px, sh = (int)forja_ui.alto_px;
         double sx = (double)buf.width / (double)(sw > 0 ? sw : 1);
         double sy = (double)buf.height / (double)(sh > 0 ? sh : 1);
         uint32_t *src = (uint32_t *)forja_ui.datos;

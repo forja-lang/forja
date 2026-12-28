@@ -151,6 +151,8 @@ typedef struct {
     int cerrada;
     int headless;
     int64_t ancho, alto;
+    double escala_x, escala_y; /* lógico -> píxel (1 escritorio, densidad Android) */
+    int64_t ancho_px, alto_px; /* framebuffer real en píxeles */
     /* dibujo */
     void *dc;        /* HDC */
     void *bmp;       /* HBITMAP */
@@ -338,7 +340,7 @@ static void forja_ui_span(int x0, int x1, int py, uint32_t s) {
     if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
     if (x1 > forja_ui.clip_x1) x1 = forja_ui.clip_x1;
     if (x0 >= x1) return;
-    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho + x0;
+    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho_px + x0;
     int n = x1 - x0;
     if (n >= 8) {
         if ((uintptr_t)p & 4u) { *p++ = s; n--; }
@@ -357,7 +359,7 @@ static void forja_ui_px(int px, int py, uint32_t s, double a) {
     if (px < forja_ui.clip_x0 || px >= forja_ui.clip_x1
         || py < forja_ui.clip_y0 || py >= forja_ui.clip_y1) return;
     if (a <= 0.0) return;
-    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho + px;
+    uint32_t *p = forja_ui_bits() + (size_t)py * (size_t)forja_ui.ancho_px + px;
     if (a >= 0.999) { *p = s; return; }
     unsigned ia = (unsigned)(a * 256.0 + 0.5);
     if (ia == 0) return;
@@ -470,12 +472,14 @@ static void forja_ui_borde_px(int px, int py, double cx, double cy, double hw,
     forja_ui_px(px, py, s, cov);
 }
 
-static void forja_ui_borde_r(double x, double y, double w, double h, double r, ForjaUiColor c) {
+static void forja_ui_borde_r(double x, double y, double w, double h, double r, ForjaUiColor c, double grosor) {
     if (!forja_ui.datos || w <= 0.0 || h <= 0.0) return;
-    int entero = x == floor(x) && y == floor(y) && w == floor(w) && h == floor(h) && r == floor(r);
+    if (grosor <= 0.0) grosor = 1.0;
+    int entero = grosor == 1.0 && x == floor(x) && y == floor(y)
+        && w == floor(w) && h == floor(h) && r == floor(r);
     int ix = (int)x, iy = (int)y, iw = (int)w, ih = (int)h, ir = (int)r;
     if (!entero || iw < 1 || ih < 1) {
-        forja_ui_forma_sdf(x, y, w, h, r, c, 1.0);
+        forja_ui_forma_sdf(x, y, w, h, r, c, grosor);
         return;
     }
     if (ir > iw / 2) ir = iw / 2;
@@ -515,12 +519,12 @@ static void forja_ui_borde_r(double x, double y, double w, double h, double r, F
     }
 }
 
-static void forja_ui_linea_r(double x1, double y1, double x2, double y2, ForjaUiColor c) {
+static void forja_ui_linea_r(double x1, double y1, double x2, double y2, ForjaUiColor c, double grosor) {
     if (!forja_ui.datos) return;
     uint32_t s = forja_ui_color32(c);
     double dx = x2 - x1, dy = y2 - y1;
     double largo2 = dx * dx + dy * dy;
-    double radio = 1.1;
+    double radio = grosor > 0.0 ? grosor : 1.1;
     int x0 = (int)floor(x1 < x2 ? x1 : x2) - 2, x1i = (int)ceil(x1 > x2 ? x1 : x2) + 2;
     int y0 = (int)floor(y1 < y2 ? y1 : y2) - 2, y1i = (int)ceil(y1 > y2 ? y1 : y2) + 2;
     if (x0 < forja_ui.clip_x0) x0 = forja_ui.clip_x0;
@@ -657,7 +661,7 @@ static void forja_ui_texto_raster(double x, double y, double w, double h, const 
             for (int py = oy0; py < oy1; py++) {
                 const unsigned char *src = f->mapa
                     + (size_t)(gy + (py - yd + 1)) * (size_t)f->atlas_w + (size_t)gx;
-                uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho + dx0;
+                uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho_px + dx0;
                 for (int px = dx0; px < dx1; px++, dst++) {
                     unsigned a = src[px - pen + 1];
                     if (!a) continue;
@@ -1074,7 +1078,7 @@ static void forja_ui_imagen_r(double x, double y, double w, double h, const char
         int ty0 = 256 - ty;
         const uint32_t *f0 = im->px + (size_t)ya * (size_t)iw;
         const uint32_t *f1 = im->px + (size_t)yb * (size_t)iw;
-        uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho + x0;
+        uint32_t *dst = bits + (size_t)py * (size_t)forja_ui.ancho_px + x0;
         for (int i = 0; i < ancho_span; i++, dst++) {
             int xa = forja_ui.img_xa[i];
             int xb = xa + 1 < iw ? xa + 1 : xa;
@@ -1266,40 +1270,53 @@ static void forja_ui_bbox_op(const ForjaUiOp *op, int *x0, int *y0, int *x1, int
 
 static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
     const ForjaUiOp *op = &l->ops[i];
+    double sx = forja_ui.escala_x > 0.0 ? forja_ui.escala_x : 1.0;
+    double sy = forja_ui.escala_y > 0.0 ? forja_ui.escala_y : 1.0;
+    double avg = (sx + sy) * 0.5;
     int sx0 = forja_ui.clip_x0, sy0 = forja_ui.clip_y0;
     int sx1 = forja_ui.clip_x1, sy1 = forja_ui.clip_y1;
-    if (op->cx0 > forja_ui.clip_x0) forja_ui.clip_x0 = op->cx0;
-    if (op->cy0 > forja_ui.clip_y0) forja_ui.clip_y0 = op->cy0;
-    if (op->cx1 < forja_ui.clip_x1) forja_ui.clip_x1 = op->cx1;
-    if (op->cy1 < forja_ui.clip_y1) forja_ui.clip_y1 = op->cy1;
+    int ox0 = (int)floor((double)op->cx0 * sx);
+    int oy0 = (int)floor((double)op->cy0 * sy);
+    int ox1 = (int)ceil((double)op->cx1 * sx);
+    int oy1 = (int)ceil((double)op->cy1 * sy);
+    if (ox0 > forja_ui.clip_x0) forja_ui.clip_x0 = ox0;
+    if (oy0 > forja_ui.clip_y0) forja_ui.clip_y0 = oy0;
+    if (ox1 < forja_ui.clip_x1) forja_ui.clip_x1 = ox1;
+    if (oy1 < forja_ui.clip_y1) forja_ui.clip_y1 = oy1;
     if (forja_ui.clip_x0 >= forja_ui.clip_x1 || forja_ui.clip_y0 >= forja_ui.clip_y1) {
         forja_ui.clip_x0 = sx0; forja_ui.clip_y0 = sy0;
         forja_ui.clip_x1 = sx1; forja_ui.clip_y1 = sy1;
         return;
     }
+    double x = op->x * sx, y = op->y * sy, w = op->w * sx, h = op->h * sy;
     switch (op->tipo) {
         case OP_LLENAR:
-            forja_ui_rect_lleno(op->x, op->y, op->w, op->h, op->c);
+            forja_ui_rect_lleno(x, y, w, h, op->c);
             break;
         case OP_REDONDO:
-            forja_ui_redondo_r(op->x, op->y, op->w, op->h, op->r, op->c);
+            forja_ui_redondo_r(x, y, w, h, op->r * avg, op->c);
             break;
         case OP_BORDE:
-            forja_ui_borde_r(op->x, op->y, op->w, op->h, op->r, op->c);
+            forja_ui_borde_r(x, y, w, h, op->r * avg, op->c, avg);
             break;
         case OP_LINEA:
-            forja_ui_linea_r(op->x, op->y, op->x2, op->y2, op->c);
+            forja_ui_linea_r(x, y, op->x2 * sx, op->y2 * sy, op->c, 1.1 * avg);
             break;
         case OP_ANILLO:
-            forja_ui_anillo_r(op->x, op->y, op->r, op->grosor, op->desde, op->hasta, op->c);
+            forja_ui_anillo_r(x, y, op->r * avg, op->grosor * avg,
+                              op->desde, op->hasta, op->c);
             break;
-        case OP_TEXTO:
-            forja_ui_texto_raster(op->x, op->y, op->w, op->h,
-                                  op->txt_len > 0 ? l->pool + op->txt_off : "",
-                                  op->ancho, op->c, op->tam, op->alineacion, op->peso);
+        case OP_TEXTO: {
+            const char *txt = op->txt_len > 0 ? l->pool + op->txt_off : "";
+            int64_t tam_px = (int64_t)((double)op->tam * sy + 0.5);
+            if (tam_px < 1) tam_px = 1;
+            double ancho_px = forja_ui_texto_ancho_peso(txt, tam_px, op->peso);
+            forja_ui_texto_raster(x, y, w, h, txt, ancho_px, op->c,
+                                  tam_px, op->alineacion, op->peso);
             break;
+        }
         case OP_IMAGEN:
-            forja_ui_imagen_r(op->x, op->y, op->w, op->h,
+            forja_ui_imagen_r(x, y, w, h,
                               op->txt_len > 0 ? l->pool + op->txt_off : "");
             break;
     }
@@ -1308,10 +1325,20 @@ static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
 }
 
 static void forja_ui_pintar_rect(const ForjaUiRect *r) {
-    forja_ui.clip_x0 = r->x0;
-    forja_ui.clip_y0 = r->y0;
-    forja_ui.clip_x1 = r->x1;
-    forja_ui.clip_y1 = r->y1;
+    double sx = forja_ui.escala_x > 0.0 ? forja_ui.escala_x : 1.0;
+    double sy = forja_ui.escala_y > 0.0 ? forja_ui.escala_y : 1.0;
+    int cx0 = (int)floor((double)r->x0 * sx);
+    int cy0 = (int)floor((double)r->y0 * sy);
+    int cx1 = (int)ceil((double)r->x1 * sx);
+    int cy1 = (int)ceil((double)r->y1 * sy);
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 > (int)forja_ui.ancho_px) cx1 = (int)forja_ui.ancho_px;
+    if (cy1 > (int)forja_ui.alto_px) cy1 = (int)forja_ui.alto_px;
+    forja_ui.clip_x0 = cx0;
+    forja_ui.clip_y0 = cy0;
+    forja_ui.clip_x1 = cx1;
+    forja_ui.clip_y1 = cy1;
     const ForjaUiLista *l = &forja_ui.lista;
     for (int i = 0; i < l->n; i++) {
         int a, b, c, d;
@@ -1321,8 +1348,8 @@ static void forja_ui_pintar_rect(const ForjaUiRect *r) {
     }
     forja_ui.clip_x0 = 0;
     forja_ui.clip_y0 = 0;
-    forja_ui.clip_x1 = (int)forja_ui.ancho;
-    forja_ui.clip_y1 = (int)forja_ui.alto;
+    forja_ui.clip_x1 = (int)forja_ui.ancho_px;
+    forja_ui.clip_y1 = (int)forja_ui.alto_px;
 }
 
 static void forja_ui_presentar_cambios(void) {
@@ -1492,8 +1519,8 @@ static int forja_ui_crear_dib(void) {
     BITMAPINFO bi;
     memset(&bi, 0, sizeof bi);
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = (LONG)forja_ui.ancho;
-    bi.bmiHeader.biHeight = -(LONG)forja_ui.alto; /* top-down */
+    bi.bmiHeader.biWidth = (LONG)forja_ui.ancho_px;
+    bi.bmiHeader.biHeight = -(LONG)forja_ui.alto_px; /* top-down */
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
@@ -1514,6 +1541,8 @@ static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
     if (nw == forja_ui.ancho && nh == forja_ui.alto) return;
     forja_ui.ancho = nw;
     forja_ui.alto = nh;
+    forja_ui.ancho_px = nw;
+    forja_ui.alto_px = nh;
     if (!forja_ui.dc) return;
     HDC dc = (HDC)forja_ui.dc;
     SelectObject(dc, (HGDIOBJ)forja_ui.bmp_previo);
@@ -1561,7 +1590,7 @@ static void forja_android_cerrar_impl(void);
 
 static int forja_ui_crear_dib(void) {
     if (!forja_ui.datos) {
-        forja_ui.datos = calloc((size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, 1);
+        forja_ui.datos = calloc((size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, 1);
     }
     return forja_ui.datos ? 1 : 0;
 }
@@ -1571,16 +1600,28 @@ static int forja_ui_crear_ventana(const char *titulo) {
     return forja_android_crear_ventana_impl();
 }
 
-static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
-    if (nw == forja_ui.ancho && nh == forja_ui.alto) return;
-    if (nw < 1) nw = 1;
-    if (nh < 1) nh = 1;
-    forja_ui.ancho = nw;
-    forja_ui.alto = nh;
+/* Ajusta el búfer al tamaño real de la superficie (pw x ph) manteniendo el
+ * layout en dp: la escala x/y sale de la densidad redondeada a píxeles. */
+static void forja_ui_redimensionar_android(int64_t pw, int64_t ph, double densidad) {
+    if (pw < 1) pw = 1;
+    if (ph < 1) ph = 1;
+    if (densidad < 1.0) densidad = 1.0;
+    int64_t lw = (int64_t)((double)pw / densidad + 0.5);
+    int64_t lh = (int64_t)((double)ph / densidad + 0.5);
+    if (lw < 1) lw = 1;
+    if (lh < 1) lh = 1;
+    if (lw == forja_ui.ancho && lh == forja_ui.alto
+        && pw == forja_ui.ancho_px && ph == forja_ui.alto_px) return;
+    forja_ui.ancho = lw;
+    forja_ui.alto = lh;
+    forja_ui.ancho_px = pw;
+    forja_ui.alto_px = ph;
+    forja_ui.escala_x = (double)pw / (double)lw;
+    forja_ui.escala_y = (double)ph / (double)lh;
     free(forja_ui.datos);
-    forja_ui.datos = calloc((size_t)nw * (size_t)nh * 4u, 1);
+    forja_ui.datos = calloc((size_t)pw * (size_t)ph * 4u, 1);
     forja_ui.prev_valido = 0;
-    forja_android_redimensionar_impl(nw, nh);
+    forja_android_redimensionar_impl(pw, ph);
 }
 
 static void forja_ui_bombear(void) { forja_android_bombear_impl(); }
@@ -1690,7 +1731,7 @@ static XCursor x11_cursor_flecha = 0, x11_cursor_texto = 0;
 
 static int forja_ui_crear_dib(void) {
     if (!forja_ui.datos) {
-        forja_ui.datos = calloc((size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, 1);
+        forja_ui.datos = calloc((size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, 1);
     }
     return forja_ui.datos ? 1 : 0;
 }
@@ -1718,8 +1759,8 @@ static int forja_ui_crear_ventana(const char *titulo) {
     if (forja_ui.datos) {
         x11_img = XCreateImage(x11_dpy, XDefaultVisual(x11_dpy, scr),
             (unsigned)XDefaultDepth(x11_dpy, scr), 2 /* ZPixmap */, 0,
-            (char *)forja_ui.datos, (unsigned)forja_ui.ancho, (unsigned)forja_ui.alto,
-            32, (int)(forja_ui.ancho * 4));
+            (char *)forja_ui.datos, (unsigned)forja_ui.ancho_px, (unsigned)forja_ui.alto_px,
+            32, (int)(forja_ui.ancho_px * 4));
     }
     XMapWindow(x11_dpy, x11_win);
     if (x11_cursor_flecha) XDefineCursor(x11_dpy, x11_win, x11_cursor_flecha);
@@ -1734,6 +1775,8 @@ static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
     if (nw == forja_ui.ancho && nh == forja_ui.alto) return;
     forja_ui.ancho = nw;
     forja_ui.alto = nh;
+    forja_ui.ancho_px = nw;
+    forja_ui.alto_px = nh;
     if (x11_img) {
         XDestroyImage(x11_img);
         x11_img = NULL;
@@ -1910,12 +1953,12 @@ static void forja_mac_mouse(NSEvent *e, int tipo) {
 static void forja_mac_actualizar_img(void) {
     if (g_mac_img) { CGImageRelease(g_mac_img); g_mac_img = NULL; }
     forja_mac_vista.imagen = NULL;
-    if (!forja_ui.datos || forja_ui.ancho <= 0 || forja_ui.alto <= 0) return;
+    if (!forja_ui.datos || forja_ui.ancho_px <= 0 || forja_ui.alto_px <= 0) return;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, forja_ui.datos,
-        (size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, NULL);
-    g_mac_img = CGImageCreate((size_t)forja_ui.ancho, (size_t)forja_ui.alto, 8, 32,
-        (size_t)forja_ui.ancho * 4u, cs,
+        (size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, NULL);
+    g_mac_img = CGImageCreate((size_t)forja_ui.ancho_px, (size_t)forja_ui.alto_px, 8, 32,
+        (size_t)forja_ui.ancho_px * 4u, cs,
         kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
         prov, NULL, false, kCGRenderingIntentDefault);
     CGDataProviderRelease(prov);
@@ -1926,7 +1969,7 @@ static void forja_mac_actualizar_img(void) {
 
 static int forja_ui_crear_dib(void) {
     if (!forja_ui.datos) {
-        forja_ui.datos = calloc((size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, 1);
+        forja_ui.datos = calloc((size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, 1);
     }
     return forja_ui.datos ? 1 : 0;
 }
@@ -1967,10 +2010,12 @@ static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
     if (nw == forja_ui.ancho && nh == forja_ui.alto) return;
     forja_ui.ancho = nw;
     forja_ui.alto = nh;
+    forja_ui.ancho_px = nw;
+    forja_ui.alto_px = nh;
     if (g_mac_img) { CGImageRelease(g_mac_img); g_mac_img = NULL; }
     forja_mac_vista.imagen = NULL;
     free(forja_ui.datos);
-    forja_ui.datos = calloc((size_t)nw * (size_t)nh * 4u, 1);
+    forja_ui.datos = calloc((size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, 1);
     forja_mac_actualizar_img();
     forja_ui.prev_valido = 0;
 }
@@ -2024,7 +2069,7 @@ static void forja_ui_mac_cerrar(void) {
 /* Plataforma sin ventana nativa: sólo headless (capturas/BMP y pruebas). */
 static int forja_ui_crear_dib(void) {
     if (!forja_ui.datos) {
-        forja_ui.datos = calloc((size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, 1);
+        forja_ui.datos = calloc((size_t)forja_ui.ancho_px * (size_t)forja_ui.alto_px * 4u, 1);
     }
     return forja_ui.datos ? 1 : 0;
 }
@@ -2180,6 +2225,22 @@ int64_t forja_ui_iniciar(const char *titulo, int64_t ancho, int64_t alto) {
     memset(&forja_ui, 0, sizeof forja_ui);
     forja_ui.ancho = ancho > 0 ? ancho : 800;
     forja_ui.alto = alto > 0 ? alto : 600;
+    forja_ui.escala_x = 1.0;
+    forja_ui.escala_y = 1.0;
+    forja_ui.ancho_px = forja_ui.ancho;
+    forja_ui.alto_px = forja_ui.alto;
+    const char *esc_env = getenv("FORJA_UI_ESCALA");
+    if (esc_env && esc_env[0]) {
+        double f = atof(esc_env);
+        if (f >= 0.25 && f <= 8.0) {
+            forja_ui.escala_x = f;
+            forja_ui.escala_y = f;
+            forja_ui.ancho_px = (int64_t)((double)forja_ui.ancho * f + 0.5);
+            forja_ui.alto_px = (int64_t)((double)forja_ui.alto * f + 0.5);
+            if (forja_ui.ancho_px < 1) forja_ui.ancho_px = 1;
+            if (forja_ui.alto_px < 1) forja_ui.alto_px = 1;
+        }
+    }
     forja_ui.estilos_n = 1;
     forja_ui_estilo_base(&forja_ui.estilos[0]);
     const char *hl = getenv("FORJA_UI_HEADLESS");
@@ -2481,7 +2542,7 @@ static void forja_ui_capturar(const char *ruta) {
     if (!ruta || !ruta[0] || !forja_ui.datos) return;
     FILE *f = fopen(ruta, "wb");
     if (!f) return;
-    int64_t ancho = forja_ui.ancho, alto = forja_ui.alto;
+    int64_t ancho = forja_ui.ancho_px, alto = forja_ui.alto_px;
     uint32_t tam_imagen = (uint32_t)(ancho * alto * 4);
     unsigned char cabecera[54];
     memset(cabecera, 0, sizeof cabecera);

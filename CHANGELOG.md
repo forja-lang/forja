@@ -27,9 +27,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `forja-rt-gui`, ejecución de FBC embebido y `forja compilar` con fallback a
   stub `forja-rt-gui` para apps `std/ui`.
 - **Android (`forja-gui-rt` cdylib + `ForjaActivity`)**: NativeActivity con
-  `ANativeWindow`, escalado por densidad, inmersivo, pausa/reanudación sin CPU,
-  teclado virtual al enfocar campos, copia recursiva de `assets/`, pantalla de
-  error nativa, logs en vivo y `ui.desplazable()` (scroll táctil).
+  `ANativeWindow`, inmersivo, pausa/reanudación sin CPU, teclado virtual al
+  enfocar campos, copia recursiva de `assets/`, pantalla de error nativa, logs
+  en vivo y `ui.desplazable()` (scroll táctil).
+- **GUI Android nítida a resolución nativa**: el búfer ya no se dibuja a
+  resolución lógica (~384×853) para que SurfaceFlinger lo estire; ahora se
+  rasteriza al tamaño real de la pantalla (1080×2400) manteniendo el layout en
+  dp, escalando medidas/formas/fuentes por densidad (escala_x/escala_y) y
+  tocando en coordenadas lógicas. Test headless con `FORJA_UI_ESCALA=2.8`
+  verificando el framebuffer físico.
 - **`std/android` operativo**: toast, vibración/háptica, pantalla encendida,
   orientación, notificaciones/canales, almacenamiento, permisos, compartir, URL,
   portapapeles, batería, sensores, GPS (`getLastKnownLocation`), biometría
