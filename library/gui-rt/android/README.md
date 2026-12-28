@@ -128,6 +128,14 @@ persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
 - `cargo test -p forja-gui-rt --locked` en Windows y Linux/WSL (headless, scroll
   y protocolo FHR1); jobs de CI `android-check` (4 ABIs), `gui-macos` y
   `build-android-aar` en CD.
+- **Teléfono físico POCO M7 Pro 5G (Android 16 / API 36, arm64)**: GPS con fix
+  real (~12.7 m), sensores, batería, notificaciones, KeyStore AES/GCM y
+  almacenamiento/portapapeles persistentes, biometría real (`bio=verdadero`),
+  UI táctil, scroll con 100 filas, hot reload por `forja transmitir`, foto de
+  cámara 3072×4096 y decodificación de la foto real del QR
+  (`hola qr desde camara real forja`). El decoder ahora reduce por promedio de
+  área y prueba 1200/800/1400 px porque las fotos 12MP de pantalla fallaban con
+  `createScaledBitmap` (moiré).
 
 ## Limitaciones conocidas
 
@@ -153,6 +161,7 @@ persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
   SurfaceFlinger escale (texto levemente suavizado en densidad muy alta).
 - En emulador API 30 con cámara `virtualscene`, el preview muestra un QR
   generado en la escena, pero Camera2 se cuelga al capturar
-  (`Camera3-Stream: timestamp ... is not increasing`); el escaneo cámara→QR
-  real queda para un teléfono físico (el decodificador ZXing con bitmap sí está
-  verificado).
+  (`Camera3-Stream: timestamp ... is not increasing`). En teléfono físico la
+  foto real del QR se decodifica correctamente (ZXing con reducción por promedio
+  de área); para QR en pantalla conviene mantener el foco y evitar demasiado
+  moiré.

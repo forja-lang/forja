@@ -115,6 +115,14 @@ Clases `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult`,
   persistentes entre reinicios (`seguro=secreto_forja`), almacenamiento,
   portapapeles, batería, `permiso_verificar`, y toast/vibración/orientación/
   notificación sin excepciones.
+- **Teléfono físico POCO M7 Pro 5G (Android 16 / API 36, arm64)**: validados
+  GPS con fix real (~12.7 m de precisión), sensores reales, batería,
+  notificaciones (canal + `dumpsys`), KeyStore AES/GCM y almacenamiento/
+  portapapeles persistentes entre reinicios, biometría real (`bio=verdadero`),
+  UI táctil con botones, scroll táctil con 100 filas, hot reload por
+  `forja transmitir` + `adb forward`, foto de cámara 3072×4096 y decodificación
+  de una foto real de QR (`hola qr desde camara real forja`) con reducción por
+  promedio de área (fotos 12MP con moiré fallaban con `createScaledBitmap`).
 - CI: jobs `android-check` (4 ABIs), `gui-macos` (compila/prueba en macOS) y
   `build-android-aar` en CD; `scripts/validate-release-workflow.sh` valida los
   workflows.
@@ -123,11 +131,12 @@ Clases `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult`,
 
 - `ui.imagen()` lee rutas del filesystem (los assets se copian al directorio
   interno, así que una ruta relativa al asset copiado sí funciona).
-- En hardware físico quedan por validar: GPS con fix real, biometría con
-  huella/rostro real y escaneo de un QR impreso/en pantalla (el decoder con
-  bitmap real sí está verificado). El emulador API 30 no entregó fix GPS y su
-  cámara `virtualscene` se cuelga al capturar (`Camera3-Stream timestamp ...
-  is not increasing`), aunque el preview muestra el QR.
+- El emulador API 30 no entregó fix GPS y su cámara `virtualscene` se cuelga al
+  capturar (`Camera3-Stream timestamp ... is not increasing`), aunque el preview
+  muestra el QR; en el teléfono físico GPS, cámara, biometría y QR ya se
+  validaron. El escaneo QR en pantalla depende del enfoque/moiré: el
+  decodificador prueba varios tamaños con promedio de área y requiere que la
+  foto capture el QR enfocado.
 - macOS/Cocoa está cubierto por el job `gui-macos` y por compilación
   Objective-C en `build.rs` (`Cocoa`, `CoreGraphics`, `CoreFoundation`), pero no
   se ejecutó en un host macOS local.

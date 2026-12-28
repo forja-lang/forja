@@ -673,20 +673,8 @@ public final class ForjaPuente {
         return ruta;
     }
 
-    private static String decodificarQrBitmap(Bitmap bmp) {
-        if (bmp == null) return "";
+    private static String decodificarQrPixeles(int w, int h, int[] pix) {
         try {
-            int w = bmp.getWidth(), h = bmp.getHeight();
-            int max = 1800;
-            if (w > max || h > max) {
-                float f = Math.min((float)max / w, (float)max / h);
-                Bitmap esc = Bitmap.createScaledBitmap(bmp, Math.max(1, (int)(w * f)),
-                        Math.max(1, (int)(h * f)), true);
-                if (esc != bmp) bmp = esc;
-                w = bmp.getWidth(); h = bmp.getHeight();
-            }
-            int[] pix = new int[w * h];
-            bmp.getPixels(pix, 0, w, 0, 0, w, h);
             Class<?> srcCls = Class.forName("com.google.zxing.RGBLuminanceSource");
             Object source = srcCls.getConstructor(int.class, int.class, int[].class)
                     .newInstance(w, h, pix);
@@ -712,6 +700,73 @@ public final class ForjaPuente {
         } catch (Throwable t) {
             return "";
         }
+    }
+
+    private static String decodificarQrEscalado(Bitmap bmp) {
+        if (bmp == null) return "";
+        try {
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int[] pix = new int[w * h];
+            bmp.getPixels(pix, 0, w, 0, 0, w, h);
+            return decodificarQrPixeles(w, h, pix);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static int[] reducirPixeles(int[] src, int sw, int sh, int dw, int dh) {
+        int[] out = new int[dw * dh];
+        for (int y = 0; y < dh; y++) {
+            int sy0 = (int)((long)y * sh / dh);
+            int sy1 = Math.max(sy0 + 1, (int)((long)(y + 1) * sh / dh));
+            for (int x = 0; x < dw; x++) {
+                int sx0 = (int)((long)x * sw / dw);
+                int sx1 = Math.max(sx0 + 1, (int)((long)(x + 1) * sw / dw));
+                long r = 0, g = 0, b = 0;
+                int n = 0;
+                for (int sy = sy0; sy < sy1; sy++) {
+                    int fila = sy * sw;
+                    for (int sx = sx0; sx < sx1; sx++) {
+                        int p = src[fila + sx];
+                        r += (p >> 16) & 255;
+                        g += (p >> 8) & 255;
+                        b += p & 255;
+                        n++;
+                    }
+                }
+                out[y * dw + x] = 0xFF000000
+                        | ((int)(r / n) << 16)
+                        | ((int)(g / n) << 8)
+                        | (int)(b / n);
+            }
+        }
+        return out;
+    }
+
+    private static String decodificarQrBitmap(Bitmap bmp) {
+        if (bmp == null) return "";
+        try {
+            int sw = bmp.getWidth(), sh = bmp.getHeight();
+            int[] src = new int[sw * sh];
+            bmp.getPixels(src, 0, sw, 0, 0, sw, sh);
+            // Fotos de cámara 12MP tienen moiré de pantalla: bajar con promedio
+            // de área (no createScaledBitmap) y probar varios tamaños.
+            for (int max : new int[] {1200, 800, 1400}) {
+                int dw = sw, dh = sh;
+                if (sw > max || sh > max) {
+                    float f = Math.min((float)max / sw, (float)max / sh);
+                    dw = Math.max(1, (int)(sw * f));
+                    dh = Math.max(1, (int)(sh * f));
+                }
+                int[] pix = (dw == sw && dh == sh)
+                        ? src : reducirPixeles(src, sw, sh, dw, dh);
+                String r = decodificarQrPixeles(dw, dh, pix);
+                if (!r.isEmpty()) return r;
+            }
+        } catch (Throwable t) {
+            return "";
+        }
+        return "";
     }
 
     public static String escanearQr(final Activity act) {
