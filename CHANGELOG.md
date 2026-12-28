@@ -49,8 +49,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `camara_tomar_foto()` (archivo guardado en `files/fotos/`), flujo de
   `camara_escanear_qr()` sin colgarse y decodificación QR de un bitmap real con
   ZXing por reflexión (`hola qr desde forja`). Sensores leídos con el emulador
-  (`[1,2,3]`); GPS registra request puntual (el emulador no entregó fix). Se
-  corrigió el deadlock del hilo principal de `NativeActivity` bombeando el
+  (`[1,2,3]`); GPS registra request puntual (el emulador no entregó fix);
+  biometría con credencial del dispositivo (PIN) validada en emulador
+  (`bio=verdadero`) gracias a `USE_BIOMETRIC` declarado en el manifiesto del AAR
+  y de la plantilla, junto con ubicación, `VIBRATE` y `POST_NOTIFICATIONS`. El
+  script espera a que la `Activity` esté resumida y enfocada antes de correr.
+  Se corrigió el deadlock del hilo principal de `NativeActivity` bombeando el
   looper desde `ForjaPuente` y el `System.loadLibrary` de `ForjaPuente`;
   timeout de 8 s si no llega ventana.
 - **CI**: job `gui-macos` para compilar/probar `forja-gui-rt` en macOS

@@ -172,6 +172,8 @@ static pthread_t forja_android_hilo_principal;
 static jobject forja_input_supplier = NULL;
 static jobject forja_output_consumer = NULL;
 static int forja_android_pausado = 0;
+static int forja_android_resumido = 0;
+static int forja_android_con_foco = 0;
 static double forja_android_escala = 1.0;
 static int64_t forja_android_foco_prev = 0;
 
@@ -745,8 +747,16 @@ static void forja_android_on_cmd(struct android_app *app, int32_t cmd) {
         forja_android_win = NULL;
     } else if (cmd == APP_CMD_PAUSE || cmd == APP_CMD_STOP) {
         forja_android_pausado = 1;
-    } else if (cmd == APP_CMD_RESUME || cmd == APP_CMD_START) {
+        forja_android_resumido = 0;
+    } else if (cmd == APP_CMD_RESUME) {
         forja_android_pausado = 0;
+        forja_android_resumido = 1;
+    } else if (cmd == APP_CMD_START) {
+        forja_android_pausado = 0;
+    } else if (cmd == APP_CMD_GAINED_FOCUS) {
+        forja_android_con_foco = 1;
+    } else if (cmd == APP_CMD_LOST_FOCUS) {
+        forja_android_con_foco = 0;
     } else if (cmd == APP_CMD_DESTROY) {
         forja_ui.cerrada = 1;
     }
@@ -833,7 +843,8 @@ void forja_android_procesar_inicio(void) {
     if (!forja_android_app) return;
     int intentos = 0;
     while (!forja_android_app->destroyRequested
-           && (!forja_android_app->window || !forja_android_app->inputQueue)
+           && (!forja_android_app->window || !forja_android_app->inputQueue
+               || !forja_android_resumido || !forja_android_con_foco)
            && intentos < 50) {
         int events = 0;
         void *datos = NULL;

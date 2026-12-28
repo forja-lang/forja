@@ -35,8 +35,11 @@ el AAR no la incluye (si no está, intenta el Barcode Scanner instalado).
 - Nativas `std/android` (vía `ForjaPuente.java`): toast, vibración/háptica,
   mantener pantalla, orientación, notificaciones/canales, almacenamiento,
   permisos, compartir, abrir URL, portapapeles, batería, sensores
-  (`SensorManager`), GPS (`getLastKnownLocation`), biometría
-  (`BiometricPrompt`, API 28+) y `guardar_seguro` con Android KeyStore AES/GCM.
+  (`SensorManager`), GPS (`getLastKnownLocation` + `requestSingleUpdate` puntual),
+  biometría (`BiometricPrompt`, API 28+, con credencial del dispositivo como
+  alternativa) y `guardar_seguro` con Android KeyStore AES/GCM. El manifiesto
+  del AAR y de la plantilla declara `USE_BIOMETRIC`, ubicación, `VIBRATE`,
+  `POST_NOTIFICATIONS` e `INTERNET`.
 - Cámara/QR vía `ForjaActivity`: `camara_tomar_foto()` (MediaStore/Intent) y
   `camara_escanear_qr()` (Barcode Scanner o ZXing por reflexión sobre la foto).
 - API Java `com.forja.ForjaRuntime` / `ForjaSession`: sesiones con **VM
@@ -61,9 +64,13 @@ Editá `app/src/main/assets/main.fa`. Es código Forja normal que importa
   real impreso/en pantalla.
 - `ForjaPuente` bombea el looper de NativeActivity mientras espera resultados
   de Activity (cámara/QR) para evitar ANR del hilo principal.
-- GPS devuelve la última ubicación conocida (sin fix si no hay permisos/fix);
-  sensores esperan hasta 700 ms y caen a valores por defecto; biometría devuelve
-  falso sin hardware/inscripción o si se cancela. No probados con hardware real.
+- GPS devuelve la última ubicación conocida o pide un fix puntual de 3 s; el
+  emulador API 30 registró el request pero no entregó fix, así que falta probar
+  en un teléfono real. Sensores esperan hasta 700 ms y caen a valores por
+  defecto. Biometría usa `BiometricPrompt` con credencial del dispositivo como
+  alternativa: validada en emulador con PIN (`bio=verdadero`), pero no con
+  huella/rostro real. El script espera a que la `Activity` esté resumida y con
+  foco antes de ejecutarse para que los diálogos del sistema funcionen.
 - El escalado por densidad dibuja en resolución lógica y deja que
   SurfaceFlinger escale (texto levemente suavizado en densidad muy alta).
 - En el dispositivo Android 11 de prueba, las llamadas al `Handler` principal

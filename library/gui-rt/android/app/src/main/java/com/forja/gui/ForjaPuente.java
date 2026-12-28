@@ -502,12 +502,15 @@ public final class ForjaPuente {
                     BiometricPrompt.Builder b = new BiometricPrompt.Builder(act)
                             .setTitle(titulo == null || titulo.isEmpty()
                                     ? "Autenticación" : titulo);
-                    b.setNegativeButton("Cancelar", ex,
-                            new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface d, int w) {
-                                    latch.countDown();
-                                }
-                            });
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        b.setAllowedAuthenticators(
+                                android.hardware.biometrics.BiometricManager.Authenticators
+                                        .BIOMETRIC_STRONG
+                                | android.hardware.biometrics.BiometricManager.Authenticators
+                                        .DEVICE_CREDENTIAL);
+                    } else {
+                        b.setDeviceCredentialAllowed(true);
+                    }
                     BiometricPrompt bp = b.build();
                     bp.authenticate(new CancellationSignal(), ex,
                             new BiometricPrompt.AuthenticationCallback() {
@@ -522,7 +525,7 @@ public final class ForjaPuente {
                                 public void onAuthenticationFailed() {
                                 }
                             });
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     latch.countDown();
                 }
             }
