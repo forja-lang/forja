@@ -56,7 +56,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   script espera a que la `Activity` esté resumida y enfocada antes de correr.
   Se corrigió el deadlock del hilo principal de `NativeActivity` bombeando el
   looper desde `ForjaPuente` y el `System.loadLibrary` de `ForjaPuente`;
-  timeout de 8 s si no llega ventana.
+  timeout de 8 s si no llega ventana. En emulador arm64 API 30 (Tinydroid) se
+  validaron `guardar_seguro`/`leer_seguro` con Android KeyStore AES/GCM
+  persistiendo entre reinicios (`seguro=secreto_forja`), almacenamiento,
+  portapapeles, batería y `permiso_verificar`; toast/vibración/orientación/
+  notificación se ejecutaron sin excepciones.
 - **CI**: job `gui-macos` para compilar/probar `forja-gui-rt` en macOS
   (Cocoa/Objective-C) y test automático del protocolo `FHR1` de hot reload.
 

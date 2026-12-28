@@ -71,6 +71,11 @@ Editá `app/src/main/assets/main.fa`. Es código Forja normal que importa
   alternativa: validada en emulador con PIN (`bio=verdadero`), pero no con
   huella/rostro real. El script espera a que la `Activity` esté resumida y con
   foco antes de ejecutarse para que los diálogos del sistema funcionen.
+- En emulador arm64 API 30 (Tinydroid) se validaron `guardar_seguro`/`leer_seguro`
+  (Android KeyStore AES/GCM, persiste entre reinicios), `almacenamiento_*`,
+  `clipboard_*`, batería, `permiso_verificar`, y las llamadas de toast/vibración/
+  orientación/notificación sin excepciones; estos efectos visuales no se
+  inspeccionaron en pantalla.
 - El escalado por densidad dibuja en resolución lógica y deja que
   SurfaceFlinger escale (texto levemente suavizado en densidad muy alta).
 - En el dispositivo Android 11 de prueba, las llamadas al `Handler` principal
