@@ -15,6 +15,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Vibrator;
@@ -30,6 +31,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.CancellationSignal;
@@ -413,9 +415,15 @@ public final class ForjaPuente {
         return out[0] == null ? new double[0] : out[0];
     }
 
+    private static double[] ubicacionDe(Location l) {
+        if (l == null) return null;
+        return new double[] {
+                l.getLatitude(), l.getLongitude(), l.getAltitude(), l.getAccuracy()};
+    }
+
     public static double[] ubicacion(final Context ctx) {
         try {
-            LocationManager lm = (LocationManager) ctx.getSystemService(
+            final LocationManager lm = (LocationManager) ctx.getSystemService(
                     Context.LOCATION_SERVICE);
             if (lm == null) return new double[] {0, 0, 0, 10};
             Location mejor = null;
@@ -425,10 +433,54 @@ public final class ForjaPuente {
                     mejor = l;
                 }
             }
-            if (mejor == null) return new double[] {0, 0, 0, 10};
-            return new double[] {
-                    mejor.getLatitude(), mejor.getLongitude(),
-                    mejor.getAltitude(), mejor.getAccuracy()};
+            if (mejor != null) return ubicacionDe(mejor);
+            // Sin última conocida: pedir un fix puntual y esperar hasta 3 s.
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return new double[] {0, 0, 0, 10};
+            }
+            final double[][] res = new double[1][];
+            final CountDownLatch latch = new CountDownLatch(1);
+            final LocationListener[] holder = new LocationListener[1];
+            enUi(new Runnable() {
+                public void run() {
+                    try {
+                        String prov = "gps";
+                        if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                                && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                            prov = LocationManager.NETWORK_PROVIDER;
+                        }
+                        LocationListener l = new LocationListener() {
+                            public void onLocationChanged(Location loc) {
+                                if (res[0] == null) {
+                                    res[0] = ubicacionDe(loc);
+                                    latch.countDown();
+                                }
+                            }
+                            public void onStatusChanged(String p, int s, Bundle b) {
+                            }
+                            public void onProviderEnabled(String p) {
+                            }
+                            public void onProviderDisabled(String p) {
+                            }
+                        };
+                        holder[0] = l;
+                        lm.requestSingleUpdate(prov, l, Looper.getMainLooper());
+                    } catch (Exception e) {
+                        latch.countDown();
+                    }
+                }
+            });
+            esperar(latch, 3000);
+            if (holder[0] != null) {
+                final LocationListener l = holder[0];
+                enUi(new Runnable() {
+                    public void run() {
+                        try { lm.removeUpdates(l); } catch (Exception ignored) {}
+                    }
+                });
+            }
+            if (res[0] != null) return res[0];
+            return new double[] {0, 0, 0, 10};
         } catch (Exception e) {
             return new double[] {0, 0, 0, 10};
         }
