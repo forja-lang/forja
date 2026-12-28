@@ -271,6 +271,15 @@ fn test_texto_contiene_false() {
 }
 
 #[test]
+fn test_mapa_contiene_clave() {
+    let salida = ejecutar(
+        "variable m = {\"x\": 1}\nescribir(contiene(m, \"x\"))\nescribir(contiene(m, \"y\"))",
+    )
+    .unwrap();
+    assert_eq!(salida, vec!["verdadero", "falso"]);
+}
+
+#[test]
 fn test_texto_invertir() {
     let salida = ejecutar("escribir(\"rust\".invertir())").unwrap();
     assert_eq!(salida, vec!["tsur"]);

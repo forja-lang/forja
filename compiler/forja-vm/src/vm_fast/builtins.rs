@@ -151,14 +151,16 @@ impl ForjaFast {
             BuiltinFast::Contiene => {
                 let sub = self.desapilar_valor()?;
                 let v = self.desapilar_valor()?;
-                if v.es_texto() && sub.es_texto() {
-                    self.empujar_valor(ValorFast::booleano(
-                        self.obtener_texto(v.indice_texto())
-                            .contains(self.obtener_texto(sub.indice_texto()).as_ref()),
-                    ));
+                let resultado = if v.es_texto() && sub.es_texto() {
+                    self.obtener_texto(v.indice_texto())
+                        .contains(self.obtener_texto(sub.indice_texto()).as_ref())
+                } else if v.es_mapa() && sub.es_texto() {
+                    self.obtener_mapa(v.indice_mapa())
+                        .contains_key(self.obtener_texto(sub.indice_texto()).as_ref())
                 } else {
-                    self.empujar_valor(ValorFast::booleano(false));
-                }
+                    false
+                };
+                self.empujar_valor(ValorFast::booleano(resultado));
             }
             BuiltinFast::Dividir => {
                 let sep = self.desapilar_valor()?;
