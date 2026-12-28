@@ -26,7 +26,8 @@ pub(crate) fn cmd_ayuda(tema: &str) {
 pub(crate) fn mostrar_ayuda() {
     println!("Forja (fa) — Lenguaje educativo con VM propia\n");
     println!("COMANDOS (sin flags: todo se pide por entorno, ver abajo):");
-    println!("  ejecutar <archivo>         Ejecutar .fa en la VM o JIT");
+    println!("  ejecutar <archivo>         Ejecutar .fa en la VM/JIT o forja-rt-gui (std/ui)");
+    println!("  transmitir <archivo> [addr] Enviar parche de hot reload (TCP 7355)");
     println!("  test [archivo]             Ejecutar tests (funciones con @test)");
     println!("  repl [archivo.fa]          Modo interactivo (historial por archivo)");
     println!("  diagrama <archivo> [salida]  Generar diagrama Mermaid");

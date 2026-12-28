@@ -121,6 +121,8 @@ fn main() {
         "medir" | "bench" | "medicion" | "benchmark" => cmd_bench(&args[2..]),
         // Ejecutar en VM
         "run" | "ejecutar" | "correr" => cmd_ejecutar(&args[2..]),
+        // Enviar parche de hot reload a una app std/ui en ejecución
+        "transmitir" | "hot-reload" | "recargar" => cmd_transmitir(&args[2..]),
         // REPL interactivo (motor en `forja.yaml`)
         "repl" | "interactivo" => cmd_repl(&args[2..]),
         // Generar diagram HTML

@@ -30,7 +30,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   conectados también al `leer()` de la VM.
 - **Hot reload TCP (puerto 7355)**: protocolo `FHR1` + largo BE + fuente; corta
   `ui.abierta()` y reejecuta la app; activo en Android y en escritorio con
-  `FORJA_HOT_RELOAD=1`.
+  `FORJA_HOT_RELOAD=1`. Comando `forja transmitir`/`hot-reload`/`recargar`
+  para enviar el parche desde la CLI (destino `host:puerto` o
+  `FORJA_HOT_RELOAD_ADDR`).
 - **CLI empaquetado**: `forja ejecutar` detecta `std/ui` y lanza
   `forja-rt-gui`; `forja-rt --features gui` usa el mismo motor; dependencias
   pesadas innecesarias (`rusqlite`/`crossterm`/`rustyline`/`winapi`/`libc`)

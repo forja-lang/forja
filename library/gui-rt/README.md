@@ -49,7 +49,8 @@ foto con ZXing por reflexión (la plantilla agrega `com.google.zxing:core`).
 Hot-Reload: servidor TCP en el puerto 7355 (`FHR1` + longitud BE + fuente);
 en Android arranca siempre y en escritorio con `FORJA_HOT_RELOAD=1`. Al
 recibir un parche, `ui.abierta()` corta el bucle, se cierra la ventana y el
-runtime reejecuta la fuente nueva.
+runtime reejecuta la fuente nueva. Se envía con
+`forja transmitir <archivo.fa> [host:puerto]` (o `FORJA_HOT_RELOAD_ADDR`).
 
 Limitaciones conocidas: `ui.imagen()` lee rutas del filesystem (los assets se
 copian al directorio interno, así que una ruta relativa al asset copiado sí

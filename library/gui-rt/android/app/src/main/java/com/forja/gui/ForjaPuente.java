@@ -61,16 +61,13 @@ public final class ForjaPuente {
     }
 
     private static void enUi(final Runnable r) {
+        // Fire-and-forget cuando ya estamos fuera del hilo principal: evita
+        // bloquear el hilo nativo si el Looper principal está ocupado/lento.
         if (Looper.myLooper() == Looper.getMainLooper()) {
             r.run();
             return;
         }
-        FutureTask<Void> t = new FutureTask<Void>(r, null);
-        principal().post(t);
-        try {
-            t.get(3, TimeUnit.SECONDS);
-        } catch (Exception ignored) {
-        }
+        principal().post(r);
     }
 
     private static <T> T enUiGet(final Callable<T> c, T fallback) {

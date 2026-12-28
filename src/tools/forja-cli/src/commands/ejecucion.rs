@@ -519,6 +519,62 @@ fn ejecutar_llvm_nativo(fuente: &str, path: &str) -> Result<Vec<String>, String>
         .collect())
 }
 
+/// `forja transmitir <archivo.fa> [host:puerto]` — envía un parche al servidor
+/// de hot reload (`FHR1` + largo u32 BE + fuente UTF-8). Default: 127.0.0.1:7355
+/// (o `FORJA_HOT_RELOAD_ADDR`).
+pub(crate) fn cmd_transmitir(args: &[String]) {
+    rechazar_flags(args);
+    let Some(ruta) = args.first() else {
+        eprintln!("Uso: forja transmitir <archivo.fa> [host:puerto]");
+        process::exit(1);
+    };
+    let destino = args
+        .get(1)
+        .cloned()
+        .or_else(|| std::env::var("FORJA_HOT_RELOAD_ADDR").ok())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "127.0.0.1:7355".to_string());
+    let fuente = match std::fs::read(ruta) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("❌ No se pudo leer '{ruta}': {e}");
+            process::exit(1);
+        }
+    };
+    if fuente.is_empty() || fuente.len() > 10_000_000 {
+        eprintln!("❌ El archivo debe pesar entre 1 byte y 10 MB");
+        process::exit(1);
+    }
+    use std::io::{Read, Write};
+    let mut stream = match std::net::TcpStream::connect(&destino) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("❌ No se pudo conectar a {destino}: {e}");
+            process::exit(1);
+        }
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    let mut paquete = Vec::with_capacity(8 + fuente.len());
+    paquete.extend_from_slice(b"FHR1");
+    paquete.extend_from_slice(&(fuente.len() as u32).to_be_bytes());
+    paquete.extend_from_slice(&fuente);
+    if let Err(e) = stream.write_all(&paquete).and_then(|_| stream.flush()) {
+        eprintln!("❌ Error enviando a {destino}: {e}");
+        process::exit(1);
+    }
+    let mut resp = [0u8; 64];
+    let n = stream.read(&mut resp).unwrap_or(0);
+    let resp = String::from_utf8_lossy(&resp[..n]);
+    if resp.trim() == "OK" {
+        println!("✅ Parche enviado a {destino} ({} bytes)", fuente.len());
+    } else if resp.is_empty() {
+        println!("⚠️  Parche enviado a {destino}, sin respuesta del servidor");
+    } else {
+        eprintln!("❌ El servidor rechazó el parche: {}", resp.trim());
+        process::exit(1);
+    }
+}
+
 /// forja ejecutar <archivo.fa>
 /// Ejecuta un archivo .fa en la VM seleccionada (default: ForjaFast)
 /// Motor y destino: `motor` (rapido|vm|jit) y `destino` (maquina|ensamblador|nativo).

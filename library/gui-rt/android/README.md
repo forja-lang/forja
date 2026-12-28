@@ -45,6 +45,7 @@ el AAR no la incluye (si no está, intenta el Barcode Scanner instalado).
   `setOutputCallback(Consumer<String>)` / `setInputCallback(Supplier<String>)`.
 - Hot reload TCP en el puerto `7355`: `FHR1` + `u32` BE con largo + fuente UTF-8;
   reinicia la app sin matar el proceso (en escritorio con `FORJA_HOT_RELOAD=1`).
+  Enviar con `forja transmitir app.fa` (con `adb forward tcp:7355 tcp:7355`).
 - `FORJA_HOT_RELOAD_PORT` permite cambiar el puerto de hot reload.
 
 ## Escribir la app

@@ -294,6 +294,21 @@ bash scripts/build-aar.sh
 # abrir library/gui-rt/android/ en Android Studio
 ```
 
+### `forja transmitir|hot-reload|recargar <archivo.fa> [host:puerto]`
+
+Envía un parche de código al servidor de hot reload de `forja-rt-gui` (TCP
+7355, protocolo `FHR1` + largo `u32` BE + fuente UTF-8). Requiere que la app
+esté corriendo con hot reload activo (Android siempre; escritorio con
+`FORJA_HOT_RELOAD=1`). El destino por defecto es `127.0.0.1:7355` o
+`FORJA_HOT_RELOAD_ADDR`.
+
+```bash
+FORJA_HOT_RELOAD=1 ./target/debug/forja-rt-gui mi_app.fa &
+forja transmitir mi_app.fa
+# ✅ Parche enviado a 127.0.0.1:7355 (1234 bytes)
+# adb: forja transmitir mi_app.fa 127.0.0.1:7355
+```
+
 ### `forja transpile|t|transpilar|transpilador <archivo> [directorio]` — Transpilar a Rust
 
 ```bash
