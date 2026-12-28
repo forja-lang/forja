@@ -178,6 +178,7 @@ mod android_runtime {
 
     extern "C" {
         fn forja_android_copiar_activos() -> c_int;
+        fn forja_android_procesar_inicio();
         fn forja_android_ruta_datos() -> *const c_char;
         fn forja_android_registrar_texto(texto: *const c_char);
         fn forja_native_onCreate(activity: *mut c_void, saved: *mut c_void, size: usize);
@@ -199,6 +200,7 @@ mod android_runtime {
 
     #[no_mangle]
     pub extern "C" fn forja_gui_rt_android_ejecutar() {
+        unsafe { forja_android_procesar_inicio() };
         unsafe { forja_android_copiar_activos() };
         let ruta = unsafe {
             let p = forja_android_ruta_datos();
@@ -484,6 +486,7 @@ mod jni_api {
     }
 
     extern "C" {
+        fn forja_jni_bombear_nativo();
         fn forja_jni_nuevo_string(env: *mut c_void, s: *const std::ffi::c_char) -> *mut c_void;
         fn forja_gui_rt_liberar_texto(p: *mut std::ffi::c_char);
         fn forja_jni_crear_sesion(env: *mut c_void) -> i64;
@@ -612,6 +615,14 @@ mod jni_api {
     ) -> *mut c_void {
         let p = unsafe { forja_jni_ejecutar_bytecode_sesion(env, h, datos) };
         cstring_a_jstring(env, p)
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaPuente_bombearNativo(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+    ) {
+        unsafe { forja_jni_bombear_nativo() };
     }
 }
 

@@ -170,4 +170,36 @@ ui.cerrar()
         .expect("bytecode");
     let o4 = sesion.ejecutar_bytecode(&bc).expect("ejecutar bytecode");
     assert_eq!(o4, vec!["42".to_string()]);
+
+    // Hot reload: protocolo FHR1 en un puerto libre.
+    let sonda = std::net::TcpListener::bind("127.0.0.1:0").expect("puerto libre");
+    let puerto = sonda.local_addr().expect("addr").port();
+    drop(sonda);
+    forja_gui_rt::hot_reload::reiniciar_senal();
+    forja_gui_rt::hot_reload::iniciar(puerto);
+    let datos = b"escribir(\"recarga\")";
+    let mut paquete = Vec::new();
+    paquete.extend_from_slice(b"FHR1");
+    paquete.extend_from_slice(&(datos.len() as u32).to_be_bytes());
+    paquete.extend_from_slice(datos);
+    let mut respuesta = String::new();
+    for _ in 0..40 {
+        if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", puerto)) {
+            use std::io::{Read, Write};
+            stream.write_all(&paquete).expect("enviar FHR1");
+            let mut buf = [0u8; 16];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            respuesta = String::from_utf8_lossy(&buf[..n]).into_owned();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(respuesta, "OK");
+    assert!(forja_gui_rt::hot_reload::debe_interrumpir());
+    assert_eq!(
+        forja_gui_rt::hot_reload::tomar_pendiente().as_deref(),
+        Some("escribir(\"recarga\")")
+    );
+    forja_gui_rt::hot_reload::reiniciar_senal();
+    assert!(!forja_gui_rt::hot_reload::debe_interrumpir());
 }

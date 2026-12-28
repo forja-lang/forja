@@ -55,8 +55,12 @@ Editá `app/src/main/assets/main.fa`. Es código Forja normal que importa
 
 ## Limitaciones conocidas
 
-- Cámara/QR no se probaron con hardware real/cámara del dispositivo; el
-  escaneo QR desde foto requiere ZXing en el classpath o Barcode Scanner.
+- Cámara: probada en emulador API 30 con cámara2 (foto guardada en
+  `files/fotos/`). QR: el flujo abre cámara y decodifica con ZXing por reflexión
+  (requiere ZXing en el classpath o Barcode Scanner); no se probó con un QR
+  real impreso/en pantalla.
+- `ForjaPuente` bombea el looper de NativeActivity mientras espera resultados
+  de Activity (cámara/QR) para evitar ANR del hilo principal.
 - GPS devuelve la última ubicación conocida (sin fix si no hay permisos/fix);
   sensores esperan hasta 700 ms y caen a valores por defecto; biometría devuelve
   falso sin hardware/inscripción o si se cancela. No probados con hardware real.

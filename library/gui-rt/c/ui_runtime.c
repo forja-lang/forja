@@ -26,6 +26,7 @@
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android/log.h>
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -167,6 +168,7 @@ void forja_ui_grafico_barras_rs(const double *valores, int64_t n, double maximo)
 static struct android_app *forja_android_app = NULL;
 static ANativeWindow *forja_android_win = NULL;
 static JavaVM *forja_jvm_global = NULL;
+static pthread_t forja_android_hilo_principal;
 static jobject forja_input_supplier = NULL;
 static jobject forja_output_consumer = NULL;
 static int forja_android_pausado = 0;
@@ -802,6 +804,58 @@ static int32_t forja_android_on_input(struct android_app *app, AInputEvent *ev) 
     return 0;
 }
 
+/* Atiende eventos pendientes del looper (APP_CMD_PAUSE/RESUME, etc.) sin
+ * bloquear. Se llama desde el hilo de android_main mientras Java espera un
+ * resultado de Activity (cámara/QR) para que el hilo principal no se quede
+ * bloqueado en el glue de NativeActivity. */
+void forja_android_bombear_rapido(void) {
+    if (!forja_android_app) return;
+    if (!pthread_equal(pthread_self(), forja_android_hilo_principal)) return;
+    for (;;) {
+        int events = 0;
+        void *datos = NULL;
+        int ident = ALooper_pollOnce(0, NULL, &events, &datos);
+        if (ident < 0) break;
+        if (datos) {
+            struct android_poll_source *src = (struct android_poll_source *)datos;
+            if (src->process) src->process(forja_android_app, src);
+        }
+    }
+}
+
+void forja_jni_bombear_nativo(void) { forja_android_bombear_rapido(); }
+
+/* Procesa los comandos iniciales de NativeActivity antes de ejecutar el
+ * script: el hilo principal queda bloqueado en set_window/set_input_queue del
+ * glue esperando que android_main los atienda; sin esto, los Handler.post de
+ * Java (ForjaPuente) nunca corren si el script no llama a ui.iniciar(). */
+void forja_android_procesar_inicio(void) {
+    if (!forja_android_app) return;
+    int intentos = 0;
+    while (!forja_android_app->destroyRequested
+           && (!forja_android_app->window || !forja_android_app->inputQueue)
+           && intentos < 50) {
+        int events = 0;
+        void *datos = NULL;
+        int ident = ALooper_pollOnce(100, NULL, &events, &datos);
+        if (ident >= 0 && datos) {
+            struct android_poll_source *src = (struct android_poll_source *)datos;
+            if (src->process) src->process(forja_android_app, src);
+        }
+        intentos++;
+    }
+    for (;;) {
+        int events = 0;
+        void *datos = NULL;
+        int ident = ALooper_pollOnce(0, NULL, &events, &datos);
+        if (ident < 0) break;
+        if (datos) {
+            struct android_poll_source *src = (struct android_poll_source *)datos;
+            if (src->process) src->process(forja_android_app, src);
+        }
+    }
+}
+
 static int forja_android_crear_ventana_impl(void) {
     if (!forja_android_app) return 0;
     int intentos = 0;
@@ -961,6 +1015,7 @@ static void forja_android_cerrar_impl(void) {
 extern void forja_gui_rt_android_ejecutar(void);
 
 void android_main(struct android_app *app) {
+    forja_android_hilo_principal = pthread_self();
     forja_android_app = app;
     app->userData = NULL;
     app->onAppCmd = forja_android_on_cmd;

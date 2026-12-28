@@ -56,6 +56,15 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Puente Java de forja-gui-rt: ejecuta APIs de Android en el hilo principal. */
 public final class ForjaPuente {
+    static {
+        try {
+            System.loadLibrary("forja_gui_rt");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static native void bombearNativo();
+
     private static Handler principal() {
         return new Handler(Looper.getMainLooper());
     }
@@ -574,9 +583,21 @@ public final class ForjaPuente {
     }
 
     private static void esperar(CountDownLatch latch, long ms) {
+        long fin = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < fin) {
+            try {
+                if (latch.await(40, TimeUnit.MILLISECONDS)) break;
+            } catch (InterruptedException e) {
+                break;
+            }
+            try {
+                bombearNativo();
+            } catch (Throwable ignored) {
+            }
+        }
         try {
-            latch.await(ms, TimeUnit.MILLISECONDS);
-        } catch (Exception ignored) {
+            bombearNativo();
+        } catch (Throwable ignored) {
         }
     }
 

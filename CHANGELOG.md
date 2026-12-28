@@ -44,6 +44,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   winget/MSI.
 - **Fixes**: `std/ui` embebido en `forja-registry`; scroll/clipping por op en
   `ui.c`; `leer()` con proveedor de entrada externo en `forja-vm`.
+- **Android en emulador real (API 30 x86_64 + cámara2)**: probada la UI con
+  densidad y táctil, hot reload desde la CLI con `adb forward`, foto real vía
+  `camara_tomar_foto()` (archivo guardado en `files/fotos/`) y flujo de
+  `camara_escanear_qr()` sin colgarse. Se corrigió el deadlock del hilo
+  principal de `NativeActivity` bombeando el looper desde `ForjaPuente` y el
+  `System.loadLibrary` de `ForjaPuente`; timeout de 8 s si no llega ventana.
+- **CI**: job `gui-macos` para compilar/probar `forja-gui-rt` en macOS
+  (Cocoa/Objective-C) y test automático del protocolo `FHR1` de hot reload.
 
 ## [Sin publicar] - 2026-12-24 (64)
 

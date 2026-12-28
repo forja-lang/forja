@@ -445,6 +445,24 @@ jobs:
             -p forja-wasm \
             --target wasm32-unknown-unknown
 
+  gui-macos:
+    name: forja-gui-rt (macOS)
+    needs: [cambios]
+    if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: gui-macos
+          cache-on-failure: true
+      - name: Tests de forja-gui-rt (Cocoa/Objective-C)
+        run: cargo test -p forja-gui-rt --locked --verbose
+
   android-check:
     name: Android (${{ matrix.target }})
     needs: [cambios, elige-runner]
