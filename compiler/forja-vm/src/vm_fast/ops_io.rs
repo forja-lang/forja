@@ -64,10 +64,12 @@ impl ForjaFast {
                 self.ip += 1;
             }
             Opcode::TiempoActual => {
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
+                let ts = self.tiempo_simulado.unwrap_or_else(|| {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64
+                });
                 self.empujar_valor(ValorFast::entero(ts));
                 self.ip += 1;
             }
@@ -77,13 +79,17 @@ impl ForjaFast {
                 self.ip += 1;
             }
             Opcode::LeerLinea => {
-                let externa = crate::entrada::leer_linea_externa();
-                let linea: Option<String> = match externa {
-                    Some(v) => v.map(|s| s.trim().to_string()),
-                    None => {
-                        let mut crudo = String::new();
-                        let leidos = std::io::stdin().read_line(&mut crudo).unwrap_or(0);
-                        texto_de_lectura(leidos, &crudo).map(|s| s.to_string())
+                let linea: Option<String> = if let Some(t) = self.entrada_simulada.pop_front() {
+                    Some(t)
+                } else {
+                    let externa = crate::entrada::leer_linea_externa();
+                    match externa {
+                        Some(v) => v.map(|s| s.trim().to_string()),
+                        None => {
+                            let mut crudo = String::new();
+                            let leidos = std::io::stdin().read_line(&mut crudo).unwrap_or(0);
+                            texto_de_lectura(leidos, &crudo).map(|s| s.to_string())
+                        }
                     }
                 };
                 match linea {

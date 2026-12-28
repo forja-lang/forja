@@ -38,6 +38,8 @@ pub enum BuiltinFast {
     Unir,
     Esperar,
     VerificarSalida,
+    ProveerEntrada,
+    FijarTiempo,
 }
 
 pub fn resolver_builtin_fast(m: &str) -> Option<BuiltinFast> {
@@ -71,6 +73,8 @@ pub fn resolver_builtin_fast(m: &str) -> Option<BuiltinFast> {
         "unir_elementos" => Some(BuiltinFast::Unir),
         "esperar" => Some(BuiltinFast::Esperar),
         "asegurar_salida" => Some(BuiltinFast::VerificarSalida),
+        "proveer_entrada" => Some(BuiltinFast::ProveerEntrada),
+        "fijar_tiempo" => Some(BuiltinFast::FijarTiempo),
         _ => None,
     }
 }
@@ -110,6 +114,8 @@ pub const NOMBRES_BUILTINS: &[&str] = &[
     "unir_elementos",
     "esperar",
     "asegurar_salida",
+    "proveer_entrada",
+    "fijar_tiempo",
 ];
 
 impl ForjaFast {
@@ -561,6 +567,26 @@ impl ForjaFast {
                         esperado_s, actual
                     )));
                 }
+                self.empujar_valor(ValorFast::booleano(true));
+            }
+            BuiltinFast::ProveerEntrada => {
+                let texto = self.desapilar_valor()?;
+                let s = if texto.es_texto() {
+                    self.obtener_texto(texto.indice_texto()).to_string()
+                } else {
+                    self.mostrar_valor(&texto)
+                };
+                self.entrada_simulada.clear();
+                if !s.is_empty() {
+                    for linea in s.split('\n') {
+                        self.entrada_simulada.push_back(linea.trim().to_string());
+                    }
+                }
+                self.empujar_valor(ValorFast::booleano(true));
+            }
+            BuiltinFast::FijarTiempo => {
+                let v = self.desapilar_valor()?;
+                self.tiempo_simulado = Some(v.a_entero());
                 self.empujar_valor(ValorFast::booleano(true));
             }
         }

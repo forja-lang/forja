@@ -157,6 +157,10 @@ pub struct ForjaFast {
     funcion_params: HashMap<IdSimbolo, Vec<String>>,
     pub bytecode: Vec<Opcode>,
     pub salida: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Entrada simulada por `proveer_entrada(...)` (se consume antes de stdin).
+    pub(crate) entrada_simulada: std::collections::VecDeque<String>,
+    /// Tiempo fijo para contratos (`fijar_tiempo(segundos)`).
+    pub(crate) tiempo_simulado: Option<i64>,
 
     // ─── Hot Reload: Function Table (indirección) ──────────────────────────
     pub tabla_funciones: FuncionTabla, // Tabla de indirección
@@ -321,6 +325,8 @@ impl ForjaFast {
             funcion_params: HashMap::new(),
             bytecode: Vec::new(),
             salida: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            entrada_simulada: std::collections::VecDeque::new(),
+            tiempo_simulado: None,
             max_inst: usize::MAX,
             ejecutadas: 0,
             fast_math: false,
