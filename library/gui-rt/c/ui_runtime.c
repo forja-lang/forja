@@ -175,7 +175,37 @@ static int forja_android_pausado = 0;
 static int forja_android_resumido = 0;
 static int forja_android_con_foco = 0;
 static double forja_android_escala = 1.0;
+static int forja_android_reconfigurar = 0;
 static int64_t forja_android_foco_prev = 0;
+
+/* Densidad actual desde el AssetManager (se actualiza en CONFIG_CHANGED). */
+static double forja_android_densidad_actual(void) {
+    int32_t dens = 160;
+    if (forja_android_app && forja_android_app->activity
+        && forja_android_app->activity->assetManager) {
+        AConfiguration *c = AConfiguration_new();
+        if (c) {
+            AConfiguration_fromAssetManager(c,
+                forja_android_app->activity->assetManager);
+            int32_t d = AConfiguration_getDensity(c);
+            if (d > 0 && d != ACONFIGURATION_DENSITY_ANY
+                && d != ACONFIGURATION_DENSITY_NONE) {
+                dens = d;
+            }
+            AConfiguration_delete(c);
+        }
+    } else if (forja_android_app && forja_android_app->config) {
+        int32_t d = AConfiguration_getDensity(forja_android_app->config);
+        if (d > 0 && d != ACONFIGURATION_DENSITY_ANY
+            && d != ACONFIGURATION_DENSITY_NONE) {
+            dens = d;
+        }
+    }
+    double escala = (double)dens / 160.0;
+    if (escala < 1.0) escala = 1.0;
+    if (escala > 4.0) escala = 4.0;
+    return escala;
+}
 
 static void forja_android_log(const char *texto) {
     __android_log_print(ANDROID_LOG_INFO, "Forja", "%s", texto ? texto : "");
@@ -757,6 +787,9 @@ static void forja_android_on_cmd(struct android_app *app, int32_t cmd) {
         forja_android_con_foco = 1;
     } else if (cmd == APP_CMD_LOST_FOCUS) {
         forja_android_con_foco = 0;
+    } else if (cmd == APP_CMD_CONFIG_CHANGED) {
+        forja_android_escala = forja_android_densidad_actual();
+        forja_android_reconfigurar = 1;
     } else if (cmd == APP_CMD_DESTROY) {
         forja_ui.cerrada = 1;
     }
@@ -887,14 +920,7 @@ static int forja_android_crear_ventana_impl(void) {
     }
     if (!forja_android_app->window || forja_android_app->destroyRequested) return 0;
     ANativeActivity *act = forja_android_app->activity;
-    int32_t dens = 160;
-    if (forja_android_app->config) {
-        int32_t d = AConfiguration_getDensity(forja_android_app->config);
-        if (d > 0 && d != ACONFIGURATION_DENSITY_ANY && d != ACONFIGURATION_DENSITY_NONE) dens = d;
-    }
-    double escala = (double)dens / 160.0;
-    if (escala < 1.0) escala = 1.0;
-    if (escala > 4.0) escala = 4.0;
+    double escala = forja_android_densidad_actual();
     forja_android_escala = escala;
     forja_android_win = forja_android_app->window;
     int pw = (int)ANativeWindow_getWidth(forja_android_win);
@@ -954,7 +980,12 @@ static void forja_android_bombear_impl(void) {
         int pw = (int)ANativeWindow_getWidth(forja_android_win);
         int ph = (int)ANativeWindow_getHeight(forja_android_win);
         if (pw > 0 && ph > 0
-            && (pw != forja_ui.ancho_px || ph != forja_ui.alto_px)) {
+            && (forja_android_reconfigurar
+                || pw != forja_ui.ancho_px || ph != forja_ui.alto_px)) {
+            if (forja_android_reconfigurar) {
+                forja_android_escala = forja_android_densidad_actual();
+                forja_android_reconfigurar = 0;
+            }
             double esc = forja_android_escala > 0.0 ? forja_android_escala : 1.0;
             forja_ui_redimensionar_android(pw, ph, esc);
         }
