@@ -20,6 +20,9 @@ ok "firma cosign y atestación configuradas"
 # El par glue/wasm del playground tiene que salir del MISMO wasm-bindgen que
 # compiló el .wasm. wasm-pack traía el suyo y el par quedó desalineado: la init
 # moría en el navegador y el playground se publicaba sin VM ni GUI (v0.9.5).
+grep -q "probar-contratos.sh" "$WF" || fail "el release no ejecuta la puerta de contratos Forja"
+ok "el release ejecuta la puerta de contratos Forja"
+
 grep -q "check-wasm-playground.mjs" "$WF" || fail "el release no valida el WASM del playground"
 if grep -q "wasm-pack build" "$WF"; then
     fail "el release usa wasm-pack: genera el par con wasm-bindgen pinneado desde Cargo.lock"

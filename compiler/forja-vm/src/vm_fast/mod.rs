@@ -742,70 +742,90 @@ impl ForjaFast {
                 Uop::Igual => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let igual = if a.es_entero() && b.es_entero() {
                         a.a_entero() == b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() == b.a_flotante()
                     } else if a.es_booleano() && b.es_booleano() {
                         a.a_booleano() == b.a_booleano()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) == self.obtener_texto(b.indice_texto())
                     } else {
                         false
-                    }));
+                    };
+                    pila.push(ValorFast::booleano(igual));
                 }
                 Uop::Diferente => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let distinto = if a.es_entero() && b.es_entero() {
                         a.a_entero() != b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() != b.a_flotante()
+                    } else if a.es_booleano() && b.es_booleano() {
+                        a.a_booleano() != b.a_booleano()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) != self.obtener_texto(b.indice_texto())
                     } else {
-                        true // Diferentes tipos → diferentes
-                    }));
+                        true
+                    };
+                    pila.push(ValorFast::booleano(distinto));
                 }
                 Uop::Menor => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let cumple = if a.es_entero() && b.es_entero() {
                         a.a_entero() < b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() < b.a_flotante()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) < self.obtener_texto(b.indice_texto())
                     } else {
                         false
-                    }));
+                    };
+                    pila.push(ValorFast::booleano(cumple));
                 }
                 Uop::Mayor => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let cumple = if a.es_entero() && b.es_entero() {
                         a.a_entero() > b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() > b.a_flotante()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) > self.obtener_texto(b.indice_texto())
                     } else {
                         false
-                    }));
+                    };
+                    pila.push(ValorFast::booleano(cumple));
                 }
                 Uop::MenorIgual => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let cumple = if a.es_entero() && b.es_entero() {
                         a.a_entero() <= b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() <= b.a_flotante()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) <= self.obtener_texto(b.indice_texto())
                     } else {
                         false
-                    }));
+                    };
+                    pila.push(ValorFast::booleano(cumple));
                 }
                 Uop::MayorIgual => {
                     let b = pila.pop().unwrap_or_default();
                     let a = pila.pop().unwrap_or_default();
-                    pila.push(ValorFast::booleano(if a.es_entero() && b.es_entero() {
+                    let cumple = if a.es_entero() && b.es_entero() {
                         a.a_entero() >= b.a_entero()
                     } else if a.es_flotante() && b.es_flotante() {
                         a.a_flotante() >= b.a_flotante()
+                    } else if a.es_texto() && b.es_texto() {
+                        self.obtener_texto(a.indice_texto()) >= self.obtener_texto(b.indice_texto())
                     } else {
                         false
-                    }));
+                    };
+                    pila.push(ValorFast::booleano(cumple));
                 }
                 Uop::No => {
                     let a = pila.pop().unwrap_or_default();

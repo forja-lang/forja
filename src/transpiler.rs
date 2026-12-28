@@ -296,6 +296,11 @@ impl Transpiler {
         for decl in &programa.declaraciones {
             match decl {
                 Declaracion::Funcion { externa: true, .. } => {} // ya declaradas en extern "C"
+                Declaracion::Funcion { nombre, .. }
+                    if self.saltar_principal && nombre == "main" =>
+                {
+                    // En `forja test` el arnés genera su propio `fn main`.
+                }
                 Declaracion::Funcion { .. } => {
                     self.transpilar_declaracion(decl);
                     self.emitir_linea("");

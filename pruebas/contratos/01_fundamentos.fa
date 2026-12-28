@@ -1,0 +1,174 @@
+// Contratos de sintaxis base: variables, tipos, operadores, control y funciones.
+// Se ejecuta con `forja ejecutar tests/contratos/01_fundamentos.fa`.
+// Cada función `caso_*` tiene una postcondición con el resultado esperado:
+// si el lenguaje devuelve otra cosa, la ejecución falla por contrato violado.
+
+funcion sumar(a: Entero, b: Entero) -> Entero
+    requiere a >= 0, "a debe ser no negativo"
+    requiere b >= 0, "b debe ser no negativo"
+    asegura resultado == a + b, "sumar debe devolver la suma"
+{
+    retornar a + b
+}
+
+funcion factorial(n: Entero) -> Entero
+    requiere n >= 0, "factorial no admite negativos"
+    asegura resultado >= 1, "factorial positivo"
+{
+    si (n <= 1) { retornar 1 }
+    retornar n * factorial(n - 1)
+}
+
+funcion clasificar_nota(nota: Entero) -> Texto
+    requiere nota >= 0, "nota no negativa"
+    requiere nota <= 10, "nota máxima 10"
+    asegura resultado != "", "descripción no vacía"
+{
+    si (nota >= 9) {
+        retornar "muy bueno"
+    } sino si (nota >= 6) {
+        retornar "bueno"
+    } sino {
+        retornar "insuficiente"
+    }
+}
+
+funcion caso_variables_y_tipos() -> Booleano
+    asegura resultado == verdadero, "variables y tipos"
+{
+    variable entero: Entero = 42
+    constante pi: Decimal = 3.14
+    variable texto: Texto = "Forja"
+    variable flag: Booleano = verdadero
+    retornar entero == 42 y pi == 3.14 y (texto == "Forja") y flag y no falso
+}
+
+funcion caso_operadores() -> Booleano
+    asegura resultado == verdadero, "operadores aritméticos, relacionales y lógicos"
+{
+    variable ok = 2 + 3 == 5 y 10 - 4 == 6 y 6 * 7 == 42 y 20 / 4 == 5
+    ok = ok y 17 % 5 == 2 y 5 == 5 y 5 != 3 y 3 < 10 y 10 >= 10
+    ok = ok y (verdadero y no falso) y (falso o verdadero) y (-5 == 0 - 5)
+    retornar ok
+}
+
+funcion caso_texto_e_interpolacion() -> Booleano
+    asegura resultado == verdadero, "texto, interpolación y métodos"
+{
+    variable nombre = "Ana"
+    variable ok = ("Hola, " + nombre == "Hola, Ana")
+    ok = ok y ("Hola, ${nombre}!" == "Hola, Ana!")
+    ok = ok y ("2 + 3 = ${2 + 3}" == "2 + 3 = 5")
+    ok = ok y (longitud("Forja") == 5)
+    ok = ok y ("Forja"[0] == "F")
+    ok = ok y (a_mayusculas("hola") == "HOLA")
+    ok = ok y (a_minusculas("HOLA") == "hola")
+    ok = ok y ("hola".a_mayusculas() == "HOLA")
+    ok = ok y contiene("me gusta forja", "forja")
+    ok = ok y (reemplazar("me gusta forja", "forja", "fa") == "me gusta fa")
+    retornar ok
+}
+
+funcion caso_condicionales() -> Booleano
+    asegura resultado == verdadero, "si / sino si / sino"
+{
+    variable ok = (clasificar_nota(9) == "muy bueno")
+    ok = ok y (clasificar_nota(7) == "bueno")
+    ok = ok y (clasificar_nota(2) == "insuficiente")
+    retornar ok
+}
+
+funcion caso_mientras() -> Entero
+    asegura resultado == 3, "suma con mientras"
+{
+    variable suma = 0
+    variable i = 0
+    mientras (i < 3) {
+        suma = suma + i
+        i = i + 1
+    }
+    retornar suma
+}
+
+funcion caso_para() -> Entero
+    asegura resultado == 6, "suma con para"
+{
+    variable suma = 0
+    para (variable j = 1; j < 4; j = j + 1) {
+        suma = suma + j
+    }
+    retornar suma
+}
+
+funcion caso_romper_continuar() -> Entero
+    asegura resultado == 2, "romper y continuar"
+{
+    variable pasos = 0
+    para (variable k = 1; k < 10; k = k + 1) {
+        si (k == 5) { romper }
+        si (k % 2 == 0) { continuar }
+        pasos = pasos + 1
+    }
+    retornar pasos
+}
+
+funcion caso_repetir_cuando() -> Entero
+    asegura resultado == 4, "repetir y cuando"
+{
+    variable cuenta = 0
+    repetir (3) {
+        cuenta = cuenta + 1
+    }
+    cuando (cuenta == 3) {
+        cuenta = cuenta + 1
+    }
+    retornar cuenta
+}
+
+funcion caso_funciones_y_cierre() -> Booleano
+    asegura resultado == verdadero, "funciones, recursión y closure"
+{
+    variable base = 10
+    variable sumar_base = func(x) { retornar x + base }
+    retornar sumar(2, 3) == 5 y factorial(5) == 120 y sumar_base(5) == 15
+}
+
+funcion caso_arreglos_y_mapas() -> Booleano
+    asegura resultado == verdadero, "arreglos, mapas y contiene"
+{
+    variable nums = [10, 20, 30]
+    variable ok = nums[0] == 10 y nums[2] == 30 y longitud(nums) == 3
+    nums[1] = 99
+    ok = ok y nums[1] == 99
+    nums.empujar(40)
+    ok = ok y nums[3] == 40
+
+    variable persona = {"nombre": "Ana", "edad": 30}
+    variable nombre_p = persona["nombre"]
+    variable edad_p = persona["edad"]
+    ok = ok y (nombre_p == "Ana") y edad_p == 30
+    persona["edad"] = 31
+    variable edad_nueva = persona["edad"]
+    ok = ok y edad_nueva == 31
+    ok = ok y contiene(persona, "nombre") y no contiene(persona, "apellido")
+    retornar ok
+}
+
+funcion caso_conversiones() -> Booleano
+    asegura resultado == verdadero, "a_entero y a_texto"
+{
+    retornar a_entero("31") == 31 y a_texto(3.14) == "3.14"
+}
+
+caso_variables_y_tipos()
+caso_operadores()
+caso_texto_e_interpolacion()
+caso_condicionales()
+caso_mientras()
+caso_para()
+caso_romper_continuar()
+caso_repetir_cuando()
+caso_funciones_y_cierre()
+caso_arreglos_y_mapas()
+caso_conversiones()
+escribir("CONTRATOS OK: 01_fundamentos")

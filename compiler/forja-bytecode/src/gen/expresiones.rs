@@ -62,14 +62,20 @@ impl GeneradorBytecode {
                 match nombre.as_str() {
                     "verdadero" => self.emitir(Opcode::EmpujarBooleano(true)),
                     "falso" => self.emitir(Opcode::EmpujarBooleano(false)),
-                    "None" => {
-                        // None es Opcion con tipo="none": creamos NewObject y dejamos como resultado
+                    "None" | "Ninguno" | "Nada" => {
+                        // None/Ninguno/Nada es Opcion con tipo="none": creamos NewObject y dejamos como resultado
                         let nombre_temporal: Arc<str> =
                             Arc::from(format!("__none_{}", self.contador_etiquetas).as_str());
                         self.contador_etiquetas += 1;
                         // Declarar temp var para el objeto
                         self.emitir(Opcode::NuevoObjeto(Arc::from("Opcion")));
                         self.emitir(Opcode::Declarar(nombre_temporal.clone(), true));
+                        // valor = nulo (misma forma que Ninguno()/Nada())
+                        self.emitir(Opcode::EmpujarNulo);
+                        self.emitir(Opcode::Duplicar);
+                        self.emitir(Opcode::Cargar(nombre_temporal.clone()));
+                        self.emitir(Opcode::FijarCampo(Arc::from("valor")));
+                        self.emitir(Opcode::Descartar);
                         // Establecer tipo="none": push "none", Dup, Load obj, SetField
                         self.emitir(Opcode::EmpujarTexto(Arc::from("none")));
                         self.emitir(Opcode::Duplicar);

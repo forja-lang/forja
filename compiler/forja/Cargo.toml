@@ -116,6 +116,10 @@ name = "contratos_tests"
 path = "../../tests/contratos_tests.rs"
 
 [[test]]
+name = "contratos_forja"
+path = "../../tests/contratos_forja.rs"
+
+[[test]]
 name = "corpus"
 path = "../../tests/corpus.rs"
 

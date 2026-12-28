@@ -1,0 +1,64 @@
+// Contratos de módulos/importar, referencias, préstamos y ámbito.
+// Se ejecuta con `forja ejecutar tests/contratos/05_modulos_ownership.fa`.
+importar "pruebas/contratos/ayuda_modulo"
+
+funcion longitud_total(lista) -> Entero
+    asegura resultado >= 0, "longitud no negativa"
+{
+    retornar longitud(lista)
+}
+
+funcion duplicar_prestado(prestado mut valor: Entero) -> Entero
+    requiere valor >= 0, "valor no negativo"
+    asegura resultado == anterior(valor) * 2, "duplica"
+{
+    valor = valor * 2
+    retornar valor
+}
+
+funcion caso_importar() -> Booleano
+    asegura resultado == verdadero, "importar módulo con contratos"
+{
+    variable ok = (saludar("Ana") == "Hola, Ana")
+    ok = ok y sumar_modulo(5, 2) == 7
+    retornar ok
+}
+
+funcion caso_referencia() -> Booleano
+    asegura resultado == verdadero, "referencias & y &mut"
+{
+    variable x = 42
+    variable ref = &x
+    variable ok = x == 42
+    ok = ok y ref == 42
+    variable datos = [1, 2, 3]
+    ok = ok y longitud_total(&datos) == 3
+    ok = ok y datos[0] == 1
+    retornar ok
+}
+
+funcion caso_prestado_mut() -> Booleano
+    asegura resultado == verdadero, "parámetro prestado mut"
+{
+    variable x = 5
+    variable r = duplicar_prestado(&mut x)
+    retornar r == 10 y x == 5
+}
+
+func caso_ambito() -> Entero
+    asegura resultado == 10, "ámbito de bloque"
+{
+    variable a = 4
+    variable b = 6
+    si (verdadero) {
+        variable interno = a + b
+        retornar interno
+    }
+    retornar 0
+}
+
+caso_importar()
+caso_referencia()
+caso_prestado_mut()
+caso_ambito()
+escribir("CONTRATOS OK: 05_modulos_ownership")

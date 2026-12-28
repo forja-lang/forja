@@ -1,0 +1,75 @@
+// Pruebas ejecutadas por `forja test` (transpilador a Rust).
+// Cada @test verifica valores esperados con asegurar().
+
+funcion sumar(a: Entero, b: Entero) -> Entero
+    requiere a >= 0, "a no negativo"
+    requiere b >= 0, "b no negativo"
+    asegura resultado == a + b, "suma correcta"
+{
+    retornar a + b
+}
+
+funcion factorial(n: Entero) -> Entero
+    requiere n >= 0, "n no negativo"
+    asegura resultado >= 1, "factorial positivo"
+{
+    si (n <= 1) { retornar 1 }
+    retornar n * factorial(n - 1)
+}
+
+funcion clasificar(n: Entero) -> Texto {
+    si (n < 0) { retornar "negativo" }
+    si (n == 0) { retornar "cero" }
+    retornar "positivo"
+}
+
+@test
+funcion prueba_operadores() {
+    asegurar(2 + 3 == 5)
+    asegurar(10 - 4 == 6)
+    asegurar(6 * 7 == 42)
+    asegurar(20 / 4 == 5)
+    asegurar(17 % 5 == 2)
+    asegurar(5 == 5)
+    asegurar(5 != 3)
+    asegurar(3 < 10)
+    asegurar(10 >= 10)
+    asegurar(verdadero y no falso)
+    asegurar(falso o verdadero)
+}
+
+@test
+funcion prueba_variables_condicionales() {
+    variable x = 1
+    x = x + 2
+    asegurar(x == 3)
+    asegurar(clasificar(-1) == "negativo")
+    asegurar(clasificar(0) == "cero")
+    asegurar(clasificar(4) == "positivo")
+}
+
+@test
+funcion prueba_bucles_funciones() {
+    variable suma = 0
+    mientras (suma < 3) {
+        suma = suma + 1
+    }
+    asegurar(suma == 3)
+
+    variable total = 0
+    para (variable i = 1; i < 4; i = i + 1) {
+        total = total + i
+    }
+    asegurar(total == 6)
+    asegurar(sumar(2, 3) == 5)
+    asegurar(factorial(5) == 120)
+}
+
+@test
+funcion prueba_arreglos_basicos() {
+    variable a = [1, 2, 3]
+    asegurar(a[0] == 1)
+    asegurar(a[2] == 3)
+    a[1] = 9
+    asegurar(a[1] == 9)
+}

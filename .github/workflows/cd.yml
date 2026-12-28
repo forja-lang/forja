@@ -120,6 +120,16 @@ jobs:
         run: cargo build --locked --verbose
       - name: Run tests
         run: cargo test --locked --verbose
+      # Puerta de contratos: ningún ejemplo/test Forja se publica si no devuelve
+      # el resultado esperado según sus contratos/aseguraciones.
+      - name: Contratos Forja
+        env:
+          FORJA: target/debug/forja
+        run: bash scripts/probar-contratos.sh
+      - name: Tests de la stdlib (VM)
+        env:
+          FORJA: target/debug/forja
+        run: bash scripts/probar-stdlib.sh
 
   # y el WASM del playground.
 

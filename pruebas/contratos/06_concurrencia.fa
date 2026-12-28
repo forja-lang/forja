@@ -1,0 +1,70 @@
+// Contratos de hilos, canales, unir y seleccionar.
+// Se ejecuta con `forja ejecutar pruebas/contratos/06_concurrencia.fa`.
+
+funcion caso_hilo_retorno() -> Entero
+    asegura resultado == 42, "el hilo devuelve 42"
+{
+    variable h = hilo {
+        retornar 42
+    }
+    retornar h.unir()
+}
+
+funcion caso_hilo_canal() -> Entero
+    asegura resultado == 42, "canal entre hilo principal y trabajador"
+{
+    variable tx, rx = canal()
+    variable h = hilo {
+        tx.enviar(42)
+        retornar 0
+    }
+    variable valor = rx.recibir()
+    h.unir()
+    retornar valor
+}
+
+funcion caso_canal_capacidad() -> Booleano
+    asegura resultado == verdadero, "canal con capacidad"
+{
+    variable tx, rx = canal(4)
+    tx.enviar(1)
+    tx.enviar(2)
+    variable a = rx.recibir()
+    variable b = rx.recibir()
+    retornar a == 1 y b == 2
+}
+
+funcion caso_hilo_contrato() -> Entero
+    asegura resultado == 7, "suma en hilo con contrato"
+{
+    variable h = hilo {
+        variable x = 3
+        variable y = 4
+        retornar x + y
+    }
+    retornar h.unir()
+}
+
+func caso_seleccionar() -> Booleano
+    asegura resultado == verdadero, "seleccionar elige el canal con datos"
+{
+    variable tx, rx = canal()
+    tx.enviar(9)
+    variable recibido = 0
+    seleccionar {
+        caso valor = rx.recibir() {
+            recibido = valor
+        }
+        otro {
+            recibido = -1
+        }
+    }
+    retornar recibido == 9
+}
+
+caso_hilo_retorno()
+caso_hilo_canal()
+caso_canal_capacidad()
+caso_hilo_contrato()
+caso_seleccionar()
+escribir("CONTRATOS OK: 06_concurrencia")

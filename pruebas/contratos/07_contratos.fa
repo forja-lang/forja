@@ -1,0 +1,97 @@
+// Contratos de diseño: requiere, asegura, resultado, anterior e invariantes.
+// Se ejecuta con `forja ejecutar` y `forja contratos`.
+
+funcion dividir(a: Entero, b: Entero) -> Entero
+    requiere b != 0, "No se puede dividir por cero"
+    requiere a >= 0, "dividendo no negativo"
+    requiere b > 0, "divisor positivo"
+    asegura resultado >= 0, "cociente no negativo"
+    asegura resultado <= a, "el cociente no supera al dividendo"
+{
+    retornar a / b
+}
+
+funcion raiz_cuadrada_entera(n: Entero) -> Entero
+    requiere n >= 0, "No se puede calcular raíz de un número negativo"
+    requiere n < 1000000, "El número es demasiado grande"
+    asegura resultado >= 0, "raíz no negativa"
+    asegura resultado * resultado <= n, "raíz inferior o igual"
+    asegura (resultado + 1) * (resultado + 1) > n, "raíz máxima"
+{
+    variable i = 0
+    mientras (i * i <= n) {
+        i = i + 1
+    }
+    retornar i - 1
+}
+
+funcion duplicar(x: Entero) -> Entero
+    requiere x > 0, "x positivo"
+    asegura resultado == anterior(x) * 2, "el resultado debe ser el doble del original"
+{
+    retornar x * 2
+}
+
+clase Contador
+    siempre valor >= 0, "El contador nunca es negativo"
+    siempre valor <= 100, "El contador no excede el máximo"
+{
+    valor: Entero
+    constructor() {
+        este.valor = 0
+    }
+    funcion incrementar()
+        requiere este.valor < 100, "El contador está al máximo"
+        asegura este.valor == anterior(este.valor) + 1, "incrementa uno"
+    {
+        este.valor = este.valor + 1
+    }
+    funcion decrementar()
+        requiere este.valor > 0, "El contador está en cero"
+        asegura este.valor == anterior(este.valor) - 1, "decrementa uno"
+    {
+        este.valor = este.valor - 1
+    }
+}
+
+funcion caso_dividir() -> Booleano
+    asegura resultado == verdadero, "precondiciones y postcondiciones de dividir"
+{
+    variable ok = dividir(10, 2) == 5
+    ok = ok y dividir(0, 3) == 0
+    retornar ok
+}
+
+funcion caso_raiz() -> Booleano
+    asegura resultado == verdadero, "raíz entera con contrato"
+{
+    variable ok = raiz_cuadrada_entera(25) == 5
+    ok = ok y raiz_cuadrada_entera(0) == 0
+    ok = ok y raiz_cuadrada_entera(1) == 1
+    ok = ok y raiz_cuadrada_entera(2) == 1
+    retornar ok
+}
+
+funcion caso_anterior() -> Entero
+    asegura resultado == 14, "duplicar(7)"
+{
+    retornar duplicar(7)
+}
+
+funcion caso_invariante() -> Entero
+    asegura resultado == 3, "contador con invariante"
+{
+    variable c = nuevo Contador()
+    c.incrementar()
+    c.incrementar()
+    c.incrementar()
+    c.decrementar()
+    c.incrementar()
+    retornar c.valor
+}
+
+caso_dividir()
+caso_raiz()
+caso_anterior()
+caso_invariante()
+escribir("CONTRATOS OK: 07_contratos")

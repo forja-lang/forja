@@ -1,0 +1,141 @@
+// Contratos de la biblioteca estándar y ejemplos de código: colecciones, matemática,
+// JSON, archivo y SQLite. Se ejecuta con `forja ejecutar tests/contratos/04_biblioteca_std.fa`.
+importar "std/colecciones"
+importar "std/matematica"
+importar "std/json"
+importar "std/archivo"
+importar "std/sqlite"
+
+funcion duplicar(x) { retornar x * 2 }
+funcion es_par_contrato(x) { retornar x % 2 == 0 }
+funcion sumar(acc, x) { retornar acc + x }
+
+funcion caso_colecciones() -> Booleano
+    asegura resultado == verdadero, "colecciones: iteradores y consultas"
+{
+    variable nums = [1, 2, 3, 4, 5]
+    variable dobles = mapa(nums, &duplicar)
+    variable pares = filtrar(nums, &es_par_contrato)
+    variable total = reducir(nums, &sumar, 0)
+    variable ok = contiene_valor(nums, 3) y no contiene_valor(nums, 9)
+    ok = ok y (dobles[4] == 10) y (longitud(pares) == 2) y (pares[0] == 2) y (pares[1] == 4)
+    ok = ok y total == 15
+    variable reducido = reducir(pares, &sumar, 0)
+    ok = ok y reducido == 6
+    retornar ok
+}
+
+funcion caso_colecciones_mapa() -> Booleano
+    asegura resultado == verdadero, "mapas: claves, valores, pares, fusionar y filtros"
+{
+    variable m = {"b": 2, "a": 1, "c": 3}
+    variable c = claves(m)
+    variable v = valores(m)
+    variable p = pares(m)
+    variable ok = (c[0] == "a") y (c[1] == "b") y (c[2] == "c")
+    ok = ok y (v[0] == 1) y (v[1] == 2) y (v[2] == 3)
+    ok = ok y (p[0][0] == "a") y (p[0][1] == 1)
+    variable f = fusionar({"a": 1}, {"a": 9, "b": 2})
+    variable fa = f["a"]
+    variable fb = f["b"]
+    ok = ok y (fa == 9) y (fb == 2)
+    ok = ok y (primero([7, 8]) == 7) y (ultimo([7, 8]) == 8)
+    ok = ok y (primero_o([], 9) == 9) y (ultimo_o([], 9) == 9)
+    ok = ok y (indice_de_valor([5, 6, 5], 5) == 0) y (indice_de_valor([1], 3) == -1)
+    variable u = unico([1, 1, 2, 3, 3])
+    ok = ok y (u[0] == 1) y (u[1] == 2) y (u[2] == 3) y (longitud(u) == 3)
+    variable a = aplanar([[1, 2], [3]])
+    ok = ok y (a[0] == 1) y (a[1] == 2) y (a[2] == 3)
+    variable seg = segmento([1, 2, 3, 4], 1, 3)
+    ok = ok y (seg[0] == 2) y (seg[1] == 3) y (longitud(seg) == 2)
+    retornar ok
+}
+
+funcion caso_matematica() -> Booleano
+    asegura resultado == verdadero, "matemática: raíz, potencia y comparaciones"
+{
+    variable ok = matematica.raiz_cuadrada(16.0) == 4.0
+    ok = ok y matematica.potencia(2, 10) == 1024
+    retornar ok
+}
+
+funcion caso_json() -> Booleano
+    asegura resultado == verdadero, "JSON: parsear y serializar"
+{
+    variable res = json.parsear('{"nombre": "Ana", "edad": 30}')
+    variable ok = falso
+    coincidir (res) {
+        caso Ok(obj) -> {
+            variable n = obj["nombre"]
+            variable e = obj["edad"]
+            ok = (n == "Ana") y (e == 30)
+        }
+        caso Error(e) -> { ok = falso }
+    }
+    variable datos = {"nombre": "Ana", "edad": 30}
+    coincidir (json.serializar(datos)) {
+        caso Ok(texto) -> { ok = ok y contiene(texto, "\"nombre\":\"Ana\"") y contiene(texto, "\"edad\":30") }
+        caso Error(e) -> { ok = falso }
+    }
+    variable invalido = json.parsear("{no es json}")
+    coincidir (invalido) {
+        caso Error(e) -> { ok = ok y verdadero }
+        caso Ok(v) -> { ok = falso }
+    }
+    retornar ok
+}
+
+funcion caso_archivo() -> Booleano
+    asegura resultado == verdadero, "archivo: escribir, leer y eliminar"
+{
+    variable ruta = "target/forja_contrato_archivo.txt"
+    variable ok = falso
+    coincidir (archivo.escribir_archivo(ruta, "Hola desde Forja")) {
+        caso Ok(_) -> {
+            coincidir (archivo.leer_archivo(ruta)) {
+                caso Ok(contenido) -> { ok = contenido == "Hola desde Forja" }
+                caso Error(e) -> { ok = falso }
+            }
+        }
+        caso Error(e) -> { ok = falso }
+    }
+    coincidir (archivo.eliminar_archivo(ruta)) {
+        caso Ok(_) -> { ok = ok y no archivo.existe_archivo(ruta) }
+        caso Error(e) -> { ok = ok y verdadero }
+    }
+    retornar ok
+}
+
+funcion caso_sqlite() -> Booleano
+    asegura resultado == verdadero, "SQLite: abrir, crear, insertar, consultar y cerrar"
+{
+    variable ruta = "target/forja_contrato.db"
+    variable ok = falso
+    coincidir (sqlite.abrir(ruta)) {
+        caso Ok(db) -> {
+            sqlite.ejecutar(db, "DROP TABLE IF EXISTS usuarios")
+            sqlite.ejecutar(db, "CREATE TABLE usuarios (id INTEGER, nombre TEXT)")
+            sqlite.ejecutar(db, "INSERT INTO usuarios VALUES (1, 'Ana')")
+            sqlite.ejecutar(db, "INSERT INTO usuarios VALUES (2, 'Luis')")
+            coincidir (sqlite.consultar(db, "SELECT nombre FROM usuarios ORDER BY id")) {
+                caso Ok(filas) -> {
+                    variable n0 = filas[0]["nombre"]
+                    variable n1 = filas[1]["nombre"]
+                    ok = (longitud(filas) == 2) y (n0 == "Ana") y (n1 == "Luis")
+                }
+                caso Error(e) -> { ok = falso }
+            }
+            sqlite.cerrar(db)
+        }
+        caso Error(e) -> { ok = falso }
+    }
+    retornar ok
+}
+
+caso_colecciones()
+caso_colecciones_mapa()
+caso_matematica()
+caso_json()
+caso_archivo()
+caso_sqlite()
+escribir("CONTRATOS OK: 04_biblioteca_std")

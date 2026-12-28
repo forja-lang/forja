@@ -1,0 +1,135 @@
+// Contratos de arreglos, mapas, texto y conversiones.
+// Se ejecuta con `forja ejecutar tests/contratos/02_colecciones_texto.fa`.
+
+funcion caso_arreglos_basicos() -> Booleano
+    asegura resultado == verdadero, "arreglos: índice, mutación, longitud y empujar"
+{
+    variable a = [10, 20, 30]
+    variable ok = a[0] == 10 y a[1] == 20 y a[2] == 30 y longitud(a) == 3
+    a[1] = 99
+    ok = ok y a[1] == 99
+    a.empujar(40)
+    ok = ok y a[3] == 40 y longitud(a) == 4
+    retornar ok
+}
+
+funcion caso_arreglos_recorrido() -> Entero
+    asegura resultado == 60, "suma de elementos con mientras"
+{
+    variable a = [10, 20, 30]
+    variable i = 0
+    variable suma = 0
+    mientras (i < longitud(a)) {
+        suma = suma + a[i]
+        i = i + 1
+    }
+    retornar suma
+}
+
+funcion caso_arreglos_anidados() -> Entero
+    asegura resultado == 14, "matriz 2x2"
+{
+    variable m = [[1, 2], [3, 4]]
+    variable total = 0
+    para (variable i = 0; i < 2; i = i + 1) {
+        para (variable j = 0; j < 2; j = j + 1) {
+            total = total + m[i][j]
+        }
+    }
+    m[0][0] = 5
+    total = total + m[0][0] - 1
+    retornar total
+}
+
+funcion caso_mapas_basicos() -> Booleano
+    asegura resultado == verdadero, "mapas: acceso, alta, modificación y contiene"
+{
+    variable p = {"nombre": "Ana", "edad": 30}
+    variable nombre = p["nombre"]
+    variable edad = p["edad"]
+    variable ok = (nombre == "Ana") y edad == 30
+    p["edad"] = 31
+    p["ciudad"] = "Rosario"
+    variable edad2 = p["edad"]
+    variable ciudad = p["ciudad"]
+    ok = ok y edad2 == 31 y ciudad == "Rosario"
+    ok = ok y contiene(p, "nombre") y contiene(p, "ciudad") y no contiene(p, "apellido")
+    retornar ok
+}
+
+funcion caso_texto_basico() -> Booleano
+    asegura resultado == verdadero, "longitud, índice y métodos de texto"
+{
+    variable ok = longitud("Forja") == 5
+    ok = ok y ("Forja"[0] == "F") y ("Forja"[4] == "a")
+    ok = ok y (a_mayusculas("hola") == "HOLA")
+    ok = ok y (a_minusculas("HOLA") == "hola")
+    ok = ok y ("hola".a_mayusculas() == "HOLA")
+    ok = ok y ("HOLA".a_minusculas() == "hola")
+    retornar ok
+}
+
+funcion caso_texto_busqueda() -> Booleano
+    asegura resultado == verdadero, "contiene, reemplazar, subcadena, invertir, recortar"
+{
+    variable ok = contiene("me gusta forja", "forja")
+    ok = ok y contiene("0123456789", "7")
+    ok = ok y no contiene("hola", "zz")
+    ok = ok y (reemplazar("me gusta forja", "forja", "fa") == "me gusta fa")
+    ok = ok y (invertir("forja") == "ajrof")
+    ok = ok y (recortar("  hola  ") == "hola")
+    ok = ok y (subcadena("forja", 1, 3) == "orj")
+    ok = ok y empieza_con("forja", "for")
+    ok = ok y termina_con("forja", "ja")
+    ok = ok y no empieza_con("forja", "ja")
+    retornar ok
+}
+
+funcion caso_texto_dividir_unir() -> Booleano
+    asegura resultado == verdadero, "dividir y unir_elementos"
+{
+    variable partes = dividir("a,b,c", ",")
+    variable ok = longitud(partes) == 3
+    ok = ok y (partes[0] == "a") y (partes[1] == "b") y (partes[2] == "c")
+    ok = ok y (unir_elementos(partes, "-") == "a-b-c")
+    retornar ok
+}
+
+funcion caso_texto_operadores() -> Booleano
+    asegura resultado == verdadero, "concatenación e interpolación"
+{
+    variable nombre = "Ana"
+    variable n = 3
+    variable ok = ("Hola, " + nombre == "Hola, Ana")
+    ok = ok y ("Hola, ${nombre}!" == "Hola, Ana!")
+    ok = ok y ("${n} + ${n} = ${n + n}" == "3 + 3 = 6")
+    retornar ok
+}
+
+funcion caso_conversiones() -> Booleano
+    asegura resultado == verdadero, "conversiones entre tipos"
+{
+    variable ok = a_entero("31") == 31
+    ok = ok y (a_texto(3.14) == "3.14")
+    ok = ok y (a_texto(verdadero) == "verdadero")
+    ok = ok y (a_texto(42) == "42")
+    retornar ok
+}
+
+func caso_repetir_texto() -> Texto
+    asegura resultado == "ababab", "repetir texto"
+{
+    retornar repetir("ab", 3)
+}
+
+caso_arreglos_basicos()
+caso_arreglos_recorrido()
+caso_arreglos_anidados()
+caso_mapas_basicos()
+caso_texto_basico()
+caso_texto_busqueda()
+caso_texto_dividir_unir()
+caso_texto_operadores()
+caso_conversiones()
+caso_repetir_texto()
+escribir("CONTRATOS OK: 02_colecciones_texto")

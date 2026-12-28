@@ -53,8 +53,10 @@ echo "==> cargo test --workspace --locked"
 echo "==> tests de la stdlib (VM)"
 if [ -x target/debug/forja ] || [ -f target/debug/forja.exe ]; then
     bash scripts/probar-stdlib.sh
+    bash scripts/probar-contratos.sh
 else
     "$CARGO_BIN" build -q --locked --bin forja && bash scripts/probar-stdlib.sh
+    bash scripts/probar-contratos.sh
 fi
 bash scripts/probar-http.sh
 

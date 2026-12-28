@@ -190,3 +190,55 @@ escribir(c.v)
     );
     assert_eq!(salida, vec!["8"]);
 }
+
+#[test]
+fn contrato_compara_texto_y_booleano() {
+    // Antes el evaluador de contratos no comparaba textos ni booleanos con !=:
+    // `resultado == "bueno"` daba falso y `fallo != verdadero` daba verdadero.
+    let salida = salida(
+        r#"
+funcion etiqueta(n: Entero) -> Texto
+    asegura resultado == "bueno", "texto esperado"
+    asegura resultado != "", "texto no vacío"
+{
+    si (n > 0) { retornar "bueno" }
+    retornar "malo"
+}
+funcion distinto(x: Booleano) -> Booleano
+    asegura resultado != verdadero, "debe ser falso"
+{
+    retornar falso
+}
+escribir(etiqueta(1))
+escribir(distinto(verdadero))
+"#,
+    );
+    assert_eq!(salida, vec!["bueno", "falso"]);
+}
+
+#[test]
+fn ninguno_sin_parentesis_coincide_y_no_corrompe_llamadas() {
+    let salida = salida(
+        r#"
+funcion mitad(n: Entero) -> Opcion<Entero> {
+    si (n % 2 == 0) { retornar Alguno(n / 2) }
+    retornar Ninguno
+}
+variable a = mitad(8)
+variable b = mitad(7)
+variable ok_a = falso
+coincidir (a) {
+    caso Alguno(v) -> { ok_a = v == 4 }
+    caso Ninguno -> { ok_a = falso }
+}
+variable ok_b = falso
+coincidir (b) {
+    caso Ninguno -> { ok_b = verdadero }
+    caso Alguno(v) -> { ok_b = falso }
+}
+escribir(ok_a)
+escribir(ok_b)
+"#,
+    );
+    assert_eq!(salida, vec!["verdadero", "verdadero"]);
+}

@@ -1,0 +1,211 @@
+// Contratos de clases, enums, coincidir, genéricos, rasgos y Resultado/Opcion.
+// Se ejecuta con `forja ejecutar tests/contratos/03_poo_tipos.fa`.
+
+clase Persona {
+    nombre
+    edad
+
+    constructor() {
+        este.nombre = "Ana"
+        este.edad = 30
+    }
+
+    funcion saludar() -> Texto {
+        retornar "Hola, soy ${este.nombre}"
+    }
+}
+
+clase Contador {
+    valor
+
+    constructor() {
+        este.valor = 0
+    }
+
+    funcion incrementar() {
+        este.valor = este.valor + 1
+    }
+
+    funcion actual() -> Entero {
+        retornar este.valor
+    }
+}
+
+@derive(Mostrar, Igual)
+clase Punto {
+    x
+    y
+    constructor(x, y) {
+        este.x = x
+        este.y = y
+    }
+}
+
+tipo Direccion = Norte | Sur | Este | Oeste
+
+tipo Figura = Circulo(Decimal) | Rectangulo(Decimal, Decimal)
+
+funcion describir(dir) -> Texto {
+    coincidir (dir) {
+        caso Norte -> { retornar "Hacia el norte" }
+        caso Sur -> { retornar "Hacia el sur" }
+        caso Este -> { retornar "Hacia el este" }
+        caso Oeste -> { retornar "Hacia el oeste" }
+    }
+}
+
+funcion area(f) -> Decimal {
+    coincidir (f) {
+        caso Circulo(radio) -> { retornar 3.1416 * radio * radio }
+        caso Rectangulo(ancho, alto) -> { retornar ancho * alto }
+    }
+}
+
+funcion clasificar(n: Entero) -> Texto
+    requiere n >= 0, "n no negativo"
+{
+    coincidir (n) {
+        caso 0 -> { retornar "cero" }
+        caso 1 -> { retornar "uno" }
+        caso _ -> { retornar "otro" }
+    }
+}
+
+funcion primero<T>(lista: Arreglo<T>) -> T
+{
+    retornar lista[0]
+}
+
+clase Caja<T> {
+    contenido
+    constructor(valor: T) {
+        este.contenido = valor
+    }
+    funcion obtener() -> T {
+        retornar este.contenido
+    }
+}
+
+rasgo Volador {
+    funcion volar() -> Texto
+    funcion aterrizar() -> Texto
+}
+
+clase Pajaro {
+    nombre
+    constructor() {
+        este.nombre = "Loro"
+    }
+}
+
+implementa Volador para Pajaro {
+    funcion volar() -> Texto {
+        retornar "${este.nombre} está volando..."
+    }
+    funcion aterrizar() -> Texto {
+        retornar "${este.nombre} aterrizó"
+    }
+}
+
+funcion mitad(n: Entero) -> Opcion<Entero> {
+    si (n % 2 == 0) {
+        retornar Alguno(n / 2)
+    }
+    retornar Ninguno
+}
+
+funcion dividir(a: Entero, b: Entero) -> Resultado<Entero, Texto> {
+    si (b == 0) {
+        retornar Error("división por cero")
+    }
+    retornar Ok(a / b)
+}
+
+funcion caso_clases() -> Booleano
+    asegura resultado == verdadero, "clases, métodos y constructor"
+{
+    variable p = nuevo Persona()
+    variable c = nuevo Contador()
+    c.incrementar()
+    c.incrementar()
+    variable ok = c.actual() == 2
+    ok = ok y (p.saludar() == "Hola, soy Ana")
+    retornar ok
+}
+
+funcion caso_derive() -> Booleano
+    asegura resultado == verdadero, "derive Mostrar e Igual"
+{
+    variable a = nuevo Punto(1, 2)
+    variable b = nuevo Punto(1, 2)
+    variable c = nuevo Punto(2, 3)
+    retornar a == b y a != c y a_texto(a) == "Punto { x: 1, y: 2 }"
+}
+
+funcion caso_enums_coincidir() -> Booleano
+    asegura resultado == verdadero, "enums y coincidir"
+{
+    variable ok = (describir(Norte) == "Hacia el norte")
+    ok = ok y (describir(Oeste) == "Hacia el oeste")
+    ok = ok y (area(Rectangulo(3.0, 4.0)) == 12.0)
+    ok = ok y (clasificar(0) == "cero") y (clasificar(1) == "uno") y (clasificar(7) == "otro")
+    retornar ok
+}
+
+funcion caso_genericos() -> Booleano
+    asegura resultado == verdadero, "funciones y clases genéricas"
+{
+    variable n = primero([10, 20, 30])
+    variable s = primero(["a", "b"])
+    variable caja = nuevo Caja(42)
+    retornar n == 10 y (s == "a") y caja.obtener() == 42
+}
+
+funcion caso_rasgos() -> Booleano
+    asegura resultado == verdadero, "rasgos e implementación"
+{
+    variable p = nuevo Pajaro()
+    retornar (p.volar() == "Loro está volando...") y (p.aterrizar() == "Loro aterrizó")
+}
+
+funcion caso_opcion_resultado() -> Booleano
+    asegura resultado == verdadero, "Opcion y Resultado con coincidir"
+{
+    variable ok = falso
+    coincidir (mitad(8)) {
+        caso Alguno(v) -> { ok = v == 4 }
+        caso Ninguno -> { ok = falso }
+    }
+    coincidir (mitad(7)) {
+        caso Ninguno -> { ok = ok y verdadero }
+        caso Alguno(v) -> { ok = falso }
+    }
+    coincidir (dividir(10, 2)) {
+        caso Ok(v) -> { ok = ok y (v == 5) }
+        caso Error(e) -> { ok = falso }
+    }
+    coincidir (dividir(10, 0)) {
+        caso Error(e) -> { ok = ok y (e == "división por cero") }
+        caso Ok(v) -> { ok = falso }
+    }
+    retornar ok
+}
+
+funcion caso_retencion_por_valor() -> Booleano
+    asegura resultado == verdadero, "clase compartida por referencia en runtime"
+{
+    variable a = nuevo Contador()
+    a.incrementar()
+    variable b = a
+    b.incrementar()
+    retornar a.actual() == 2 y b.actual() == 2
+}
+
+caso_clases()
+caso_derive()
+caso_enums_coincidir()
+caso_genericos()
+caso_rasgos()
+caso_opcion_resultado()
+caso_retencion_por_valor()
+escribir("CONTRATOS OK: 03_poo_tipos")

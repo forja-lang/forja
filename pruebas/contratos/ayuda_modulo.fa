@@ -1,0 +1,15 @@
+// Módulo auxiliar para los contratos de importar.
+funcion saludar(nombre: Texto) -> Texto
+    requiere nombre != "", "nombre no vacío"
+    asegura resultado != "", "saludo no vacío"
+{
+    retornar "Hola, ${nombre}"
+}
+
+funcion sumar_modulo(a: Entero, b: Entero) -> Entero
+    requiere a >= 0, "a no negativo"
+    requiere b >= 0, "b no negativo"
+    asegura resultado == a + b, "suma correcta"
+{
+    retornar a + b
+}

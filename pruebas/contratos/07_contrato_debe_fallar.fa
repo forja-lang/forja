@@ -1,0 +1,9 @@
+// Este archivo DEBE fallar: comprueba que una postcondición falsa realmente se detecta.
+// La puerta de release ejecuta `forja ejecutar` y exige código de salida distinto de 0.
+funcion rota(n: Entero) -> Entero
+    asegura resultado == n + 1, "debe fallar: devuelve n, no n+1"
+{
+    retornar n
+}
+
+escribir(rota(1))
