@@ -219,7 +219,7 @@ La CLI **no usa flags** (`--x`). Al arrancar, si el directorio de ejecución no 
 
 ```yaml
 motor: rapido              # rapido | vm | jit | todas
-destino: maquina           # maquina | ensamblador | auto (AOT: forja aot)
+destino: maquina           # maquina | ensamblador | auto (ASM con fallback VM; AOT: forja aot)
 estricto: falso            # modo estricto de tipos y ownership
 contratos: verdadero       # requiere/asegura/invariantes
 pila: falso                # pila de llamadas en errores

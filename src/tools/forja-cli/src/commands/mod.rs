@@ -27,3 +27,5 @@ mod formato;
 pub(crate) use formato::*;
 mod consola;
 pub(crate) use consola::*;
+mod compilador;
+pub(crate) use compilador::*;

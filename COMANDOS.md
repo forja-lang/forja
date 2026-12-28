@@ -54,7 +54,7 @@ Compila y ejecuta con el motor y el destino elegidos en `forja.yaml` (la CLI no 
 | Clave | Valores | Qué hace |
 |---|---|---|
 | `motor` | `rapido` (default) \| `jit` | Motor de ejecución |
-| `destino` | `maquina` (default) \| `ensamblador` \| `auto` | VM, ASM nativo o LLVM automático (`forja aot` para AOT) |
+| `destino` | `maquina` (default) \| `ensamblador` \| `auto` | VM o ASM nativo (con fallback a VM). El AOT LLVM es solo `forja aot` |
 | `matematica_rapida` | `verdadero` \| `falso` | Aritmética sin checks (sólo benchmarks) |
 | `perfil` | `''` \| `recoger` \| `usar` | PGO en VM; en AOT, `usar` habilita memoización guiada por `.forjaprof` para funciones puras calientes |
 | `memoria` | `''`/`gc` \| `sin_gc` \| `arena` | AOT: GC conservador, sin recolección, o GC completo al final de cada solicitud HTTP (`std/servidor_web`) |
@@ -133,6 +133,16 @@ Targets disponibles (clave `arquitectura`):
 | `FORJA_RUNTIME_CACHE` | Directorio de la caché de objetos del runtime |
 
 ### `forja aot|llvm <archivo>` — LLVM IR + ejecutable nativo
+
+Para bajar el LLVM IR y enlazar el ejecutable, Forja busca una herramienta
+compatible con LLVM IR (no `gcc`): primero `clang`, después `zig cc` y al final
+`cc` si es un alias de clang. Cada candidata instalada se prueba compilando un
+`.ll` mínimo; si ninguna pasa, el error explica cuál falló y sugiere instalar
+`clang + lld` o `zig`.
+
+Se puede forzar la elección con `compilador:` en `forja.yaml`
+(`clang`, `zig`, `cc` o una ruta) o con la variable `FORJA_CC` (tiene prioridad).
+
 
 Baja el programa a LLVM IR (`runtime.c` + `clang -O3`) o deja el `.ll`. No hay
 intérprete ni bytecode embebido: cada primitiva de la stdlib que usa el programa

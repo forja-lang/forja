@@ -123,6 +123,10 @@ pub struct Config {
     /// Color en la salida.
     #[serde(with = "bool_es")]
     pub color: bool,
+    /// Compilador para AOT/LLVM: "" (buscar automáticamente), `clang`, `zig`
+    /// (usa `zig cc`) o una ruta ejecutable. Sólo se aceptan compatibles con
+    /// LLVM IR; `gcc` se rechaza al probarlo.
+    pub compilador: String,
     /// Puerto del servidor de registro.
     pub puerto_registry: u16,
 }
@@ -154,6 +158,7 @@ impl Default for Config {
             nivel: String::new(),
             json: false,
             color: true,
+            compilador: String::new(),
             puerto_registry: 8787,
         }
     }
@@ -363,6 +368,11 @@ pub fn escribir(ruta: &Path, cfg: &Config) -> Result<(), String> {
         "Usa colores ANSI en la salida. Valores: verdadero | falso",
         "color",
         booleano(cfg.color)
+    );
+    opcion!(
+        "Compilador para AOT/LLVM: vacío = buscar automáticamente entre clang, zig y cc. Valores: '' | clang | zig | cc | ruta",
+        "compilador",
+        escalar(&cfg.compilador)
     );
     opcion!(
         "Puerto TCP del servidor local del registry de paquetes.",

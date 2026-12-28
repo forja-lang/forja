@@ -21,6 +21,7 @@ fn el_yaml_por_defecto_tiene_todas_las_claves() {
         "permitir_puertos:",
         "max_archivo_mb:",
         "arquitectura:",
+        "compilador:",
         "iteraciones:",
         "verificar_formato:",
         "lint_estricto:",

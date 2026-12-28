@@ -56,38 +56,16 @@ pub(crate) fn compilar_llvm_a_objetivo(
     std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
     let ll = directorio.join("main.ll");
     std::fs::write(&ll, &ir).map_err(|e| e.to_string())?;
-    // Apple Clang con Objective-C + LTO es frágil: en macOS sin -flto.
-    let banderas_opt: &[&str] = if es_macos {
+    // Elegir compilador compatible con LLVM IR. Prioridad: FORJA_CC,
+    // `compilador:` en forja.yaml, o búsqueda automática entre clang/zig/cc
+    // probando cada candidata con un `.ll` real. gcc se rechaza siempre.
+    let herramienta = elegir_compilador()?;
+    // Apple Clang con Objective-C + LTO es frágil: en macOS sin -flto. Zig usa
+    // su propio enlazador/libc y tampoco forzamos LTO.
+    let banderas_opt: &[&str] = if es_macos || herramienta.etiqueta == "zig" {
         &["-O3", "-Wno-override-module"]
     } else {
         &["-O3", "-flto", "-Wno-override-module"]
-    };
-    // Elegir compilador sin lanzar `clang --version` en cada compilación
-    // (~60 ms de proceso): buscar en PATH, con override FORJA_CC.
-    fn ruta_en(nombre: &str) -> bool {
-        let Some(paths) = std::env::var_os("PATH") else {
-            return false;
-        };
-        std::env::split_paths(&paths).any(|directorio| {
-            let p = directorio.join(nombre);
-            p.is_file() || directorio.join(format!("{nombre}.exe")).is_file()
-        })
-    }
-    let override_cc = std::env::var("FORJA_CC")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let compilador_own;
-    let compilador: &str = if let Some(c) = override_cc.as_deref() {
-        compilador_own = c.to_string();
-        &compilador_own
-    } else if ruta_en("clang") {
-        "clang"
-    } else if ruta_en("cc") {
-        "cc"
-    } else if ruta_en("gcc") {
-        "gcc"
-    } else {
-        return Err("no se encontró clang, cc ni gcc en PATH".into());
     };
     let banderas = banderas_opt.to_vec();
     // Runtime de soporte. Sólo incluye UI/stb cuando el programa usa la UI
@@ -205,7 +183,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
     "forja-runtime-cache-v1".hash(&mut h);
     runtime_src.hash(&mut h);
     objetivo.unwrap_or("").hash(&mut h);
-    compilador.hash(&mut h);
+    herramienta.id().hash(&mut h);
     banderas.join(" ").hash(&mut h);
     std::env::consts::OS.hash(&mut h);
     std::env::consts::ARCH.hash(&mut h);
@@ -272,7 +250,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
     };
     let embed_obj = directorio_cache_runtime.join(format!("runtime-embed-{hash_rt}.o"));
     let src_obj = directorio_cache_runtime.join(format!("runtime-src-{hash_rt}.o"));
-    let uso_embed = !embebido.is_empty();
+    let uso_embed = !embebido.is_empty() && herramienta.etiqueta != "zig";
     let rt_obj = if uso_embed {
         embed_obj.clone()
     } else {
@@ -286,7 +264,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         let rt = directorio.join(if es_macos { "forja_rt.m" } else { "forja_rt.c" });
         std::fs::write(&rt, runtime_src).map_err(|e| e.to_string())?;
         let objeto_temporal = directorio.join(format!("runtime-{}.o", std::process::id()));
-        let mut compilar_rt = std::process::Command::new(compilador);
+        let mut compilar_rt = herramienta.comando();
         if let Some(t) = objetivo {
             compilar_rt.arg(format!("--target={t}"));
         }
@@ -301,7 +279,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
             .arg(&objeto_temporal);
         let out_rt = compilar_rt
             .output()
-            .map_err(|e| format!("{compilador} no disponible: {e}"))?;
+            .map_err(|e| format!("{} no disponible: {e}", herramienta.descripcion()))?;
         if !out_rt.status.success() {
             return Err(String::from_utf8_lossy(&out_rt.stderr).into_owned());
         }
@@ -330,7 +308,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         compilar_runtime_fuente()?;
     }
 
-    let mut orden = std::process::Command::new(compilador);
+    let mut orden = herramienta.comando();
     if let Some(t) = objetivo {
         orden.arg(format!("--target={t}"));
     }
@@ -345,7 +323,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         orden.arg("-s");
     }
     orden.arg("-o").arg(salida).arg(&ll).arg(&rt_obj);
-    if es_windows {
+    if es_windows && herramienta.etiqueta != "zig" {
         // `-flto` con el target MSVC de clang exige el enlazador lld.
         orden.arg("-fuse-ld=lld");
         // winsock (`runtime.c`) y GDI/User32 (`ui.c`) no están en la libc de Windows.
@@ -400,7 +378,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
     }
     let out = orden
         .output()
-        .map_err(|e| format!("{compilador} no disponible: {e}"))?;
+        .map_err(|e| format!("{} no disponible: {e}", herramienta.descripcion()))?;
     if out.status.success() {
         if let Some(dest) = &exe_cache_dest {
             if let Some(directorio) = dest.parent() {
@@ -419,7 +397,7 @@ pub(crate) fn compilar_llvm_a_objetivo(
         // compilando el runtime desde fuente (y limpiar la entrada embebida).
         let _ = std::fs::remove_file(&embed_obj);
         compilar_runtime_fuente()?;
-        let mut orden2 = std::process::Command::new(compilador);
+        let mut orden2 = herramienta.comando();
         if let Some(t) = objetivo {
             orden2.arg(format!("--target={t}"));
         }
@@ -429,13 +407,13 @@ pub(crate) fn compilar_llvm_a_objetivo(
         } else if es_windows || es_linux {
             orden2.arg("-s");
         }
-        if es_windows {
+        if es_windows && herramienta.etiqueta != "zig" {
             orden2.arg("-fuse-ld=lld");
         }
         orden2.arg("-o").arg(salida).arg(&ll).arg(&src_obj);
         let out2 = orden2
             .output()
-            .map_err(|e| format!("{compilador} no disponible: {e}"))?;
+            .map_err(|e| format!("{} no disponible: {e}", herramienta.descripcion()))?;
         if out2.status.success() {
             if let Some(dest) = &exe_cache_dest {
                 if let Some(directorio) = dest.parent() {
@@ -454,69 +432,12 @@ pub(crate) fn compilar_llvm_a_objetivo(
     Err(String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
-/// Directorio de caché de ejecutables nativos (`target/forja-cache`).
-fn cache_nativa() -> std::path::PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("target"))
-        .join("forja-cache")
-}
-
-/// Compila con **caché**: mismo fuente + mismo runtime + mismas banderas →
-/// mismo ejecutable. Sin esto, `destino: auto` paga el `clang -O3 -flto` de
-/// ~200 ms en cada corrida.
-pub(crate) fn compilar_llvm_nativo_cache(
-    fuente: &str,
-    variante: &str,
-) -> Result<std::path::PathBuf, String> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    // `env!("CARGO_PKG_VERSION")` es el único lugar del repo que declara la
-    // versión: sin ella, un `forja actualizar` seguía reusando el ejecutable
-    // que dejó el compilador viejo para la misma fuente.
-    env!("CARGO_PKG_VERSION").hash(&mut h);
-    fuente.hash(&mut h);
-    forja::backend_llvm::RUNTIME_C.hash(&mut h);
-    variante.hash(&mut h);
-    let directorio = cache_nativa().join(format!("{:016x}", h.finish()));
-    let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
-    if exe.exists() {
-        return Ok(exe);
-    }
-    std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
-    compilar_llvm_a(fuente, &exe)?;
-    Ok(exe)
-}
-
 pub(crate) fn compilar_llvm_nativo(fuente: &str) -> Result<std::path::PathBuf, String> {
     let directorio = std::env::temp_dir().join(format!("forja_llvm_{}", std::process::id()));
     std::fs::create_dir_all(&directorio).map_err(|e| e.to_string())?;
     let exe = directorio.join(if cfg!(windows) { "main.exe" } else { "main" });
     compilar_llvm_a(fuente, &exe)?;
     Ok(exe)
-}
-
-fn ejecutar_llvm_nativo(fuente: &str, path: &str) -> Result<Vec<String>, String> {
-    let exe = compilar_llvm_nativo_cache(fuente, "auto")?;
-    let padre = std::path::Path::new(path)
-        .parent()
-        .unwrap_or(std::path::Path::new("."));
-    let dirp = if padre.as_os_str().is_empty() {
-        std::path::Path::new(".")
-    } else {
-        padre
-    };
-    let salida = std::process::Command::new(&exe)
-        .current_dir(dirp)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !salida.status.success() {
-        return Err(String::from_utf8_lossy(&salida.stderr).into_owned());
-    }
-    Ok(String::from_utf8_lossy(&salida.stdout)
-        .lines()
-        .map(str::to_string)
-        .collect())
 }
 
 /// `forja transmitir <archivo.fa> [host:puerto]` — envía un parche al servidor
@@ -643,12 +564,10 @@ pub(crate) fn cmd_ejecutar(args: &[String]) {
         process::exit(1);
     }
 
-    // Compilar con clang en cada `forja ejecutar` cuesta ~200 ms (y sólo se
-    // intentaba si el fuente no contiene "importar", un heurístico por
-    // substring). Ahora es opt-in explícito: `destino: auto` en forja.yaml.
-    // Por defecto (`maquina`) se usa la VM, que compila en <1 ms.
-    let auto_asm = destino == "auto"
-        && !asm_mode
+    // `forja ejecutar` no compila con LLVM: eso es exclusivo de `forja aot`.
+    // `destino: ensamblador` usa el backend ASM; `destino: auto` lo intenta con
+    // fallback a la VM. Por defecto (`maquina`) corre la VM, que compila en <1 ms.
+    let auto_asm = (destino == "auto" || asm_mode)
         && !nativo_mode
         && !cfg.estricto
         && !fuente.contains("requiere")
@@ -656,12 +575,6 @@ pub(crate) fn cmd_ejecutar(args: &[String]) {
         && !fuente.contains("importar")
         && !fuente.contains("entrada(");
     if auto_asm {
-        if let Ok(salida) = ejecutar_llvm_nativo(&fuente, path) {
-            for linea in salida {
-                println!("{}", linea);
-            }
-            return;
-        }
         if let Ok(salida) = ejecutar_asm(&fuente, path) {
             for linea in salida {
                 println!("{}", linea);

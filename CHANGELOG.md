@@ -7,6 +7,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-28 (65)
 
+- **Selección y prueba del compilador AOT**: `forja aot` ya no acepta `gcc`/`cc`
+  que no entiendan LLVM IR. Busca `clang`, `zig cc` y `cc` (sólo si es clang),
+  prueba cada candidata con un `.ll` real y, si ninguna sirve, sugiere instalar
+  `clang + lld` o `zig`. Se puede elegir con `compilador:` en `forja.yaml` o
+  `FORJA_CC`.
+- **Separación `forja ejecutar` / `forja aot`**: `forja ejecutar` ya no invoca
+  LLVM (incluso con `destino: auto`); `auto` sólo prueba ASM con fallback a VM.
+  La compilación nativa con LLVM queda exclusiva de `forja aot`.
 - **Instalador nativo de Forja en la terminal**: reemplaza los MSI/WiX y el
   bootstrapper WPF por `forja instalador` y el binario `forja-instalador`
   (`forja-setup-<plataforma>`). Asistente con colores, selección de carpeta y

@@ -73,7 +73,7 @@ pub(crate) fn mostrar_ayuda() {
     println!("  run, build, transpile, build-asm, asm, new, init, add, remove, install, learn, keywords, explain, help, test\n");
     println!("CONFIGURACIÓN — forja.yaml (se crea solo, con estos valores):");
     println!("  motor: rapido                  # rapido (o vm/fast) | jit | todas");
-    println!("  destino: maquina               # maquina (VM) | ensamblador | auto");
+    println!("  destino: maquina               # maquina (VM) | ensamblador | auto (ASM; AOT: forja aot)");
     println!(
         "                                 #   auto: intenta clang nativo antes de la VM (~200 ms); AOT: forja aot"
     );
@@ -90,6 +90,9 @@ pub(crate) fn mostrar_ayuda() {
     println!("  max_archivo_mb: 10             # límite del fuente");
     println!(
         "  arquitectura: ''               # '' | x86_64-windows | x86_64-linux | arm64 | riscv64"
+    );
+    println!(
+        "  compilador: ''                 # '' (auto: clang/zig/cc) | clang | zig | cc | ruta (FORJA_CC)"
     );
     println!("  verificar_formato: falso       # formatear sólo verifica");
     println!("  lint_estricto: falso           # lint: advertencias = errores");
