@@ -54,7 +54,80 @@ el AAR no la incluye (si no está, intenta el Barcode Scanner instalado).
 ## Escribir la app
 
 Editá `app/src/main/assets/main.fa`. Es código Forja normal que importa
-`std/ui` (y opcionalmente `std/android`).
+`std/ui` (y opcionalmente `std/android`):
+
+```fa
+importar "std/ui"
+importar "std/android"
+
+si (ui.iniciar("Hola Android", 900, 600)) {
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.titulo_ventana("Forja en Android")
+        si (ui.boton_clic("Saludar")) {
+            android.toast("Hola desde Forja", falso)
+        }
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
+```
+
+## Probar y depurar
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.forja.gui/com.forja.gui.ForjaActivity
+adb logcat -s Forja:* AndroidRuntime:E
+
+# hot reload: el servidor escucha en 7355 dentro del dispositivo
+adb forward tcp:7355 tcp:7355
+forja transmitir app/src/main/assets/main.fa
+```
+
+La consola de `ForjaPuente` ejecuta las APIs sensibles al hilo principal en el
+looper de Android y espera a que la `Activity` esté resumida y con foco antes
+de ejecutar `main.fa`. El manifiesto del AAR y de la plantilla ya declara
+`INTERNET`, `USE_BIOMETRIC`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`,
+`VIBRATE` y `POST_NOTIFICATIONS`. Los permisos runtime (ubicación,
+notificaciones en Android 13+) se piden desde el script con
+`android.permiso_solicitar(...)`.
+
+## API Java
+
+El AAR expone `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult` y
+`ForjaError`:
+
+```java
+String ver = ForjaRuntime.version();
+ForjaResult r = ForjaRuntime.ejecutar("escribir(1 + 2)");
+ForjaSession s = ForjaRuntime.crearSession();
+s.ejecutar("variable x = 40");
+s.ejecutar("x = x + 2");
+String eval = s.evaluar("a_texto(x)"); // "42"
+byte[] fbc = s.compilarABytecode("escribir("hola")");
+ForjaResult br = s.ejecutarBytecode(fbc);
+s.destruir();
+```
+
+`ForjaSession` conserva globales, funciones y heaps entre llamadas (VM
+persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
+`setInputCallback(Supplier<String>)`, conectados también al `leer()` de la VM.
+
+## Validación realizada
+
+- Emulador API 30 x86_64: UI con densidad/táctil/scroll, hot reload con
+  `forja transmitir` + `adb forward`, foto real guardada en `files/fotos/`,
+  flujo de `camara_escanear_qr()` sin cuelgues, decodificación de un QR real con
+  ZXing (`hola qr desde forja`), sensores (`acel=[1,2,3]`) y biometría con
+  PIN/credencial del dispositivo (`bio=verdadero`).
+- Emulador arm64 API 30 (Tinydroid): `guardar_seguro`/`leer_seguro` con
+  Android KeyStore AES/GCM persistiendo tras reinicio (`seguro=secreto_forja`),
+  `almacenamiento_*`, `clipboard_*`, batería, `permiso_verificar` y llamadas de
+  toast/vibración/orientación/notificación sin excepciones.
+- `cargo test -p forja-gui-rt --locked` en Windows y Linux/WSL (headless, scroll
+  y protocolo FHR1); jobs de CI `android-check` (4 ABIs), `gui-macos` y
+  `build-android-aar` en CD.
 
 ## Limitaciones conocidas
 

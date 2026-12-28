@@ -198,6 +198,7 @@ PS C:\forja> cargo build --release --features all
 | **`explicar <concepto>`** | `explain` | Busca y describe la sintaxis o palabras clave en el glosario. |
 | **`palabras`** | `keywords` | Muestra la lista completa de palabras reservadas del lenguaje. |
 | **`ayuda`** | `help` | Imprime el manual general de la consola de comandos. |
+| **`transmitir <archivo.fa> [host:puerto]`** | `hot-reload`, `recargar` | Envía un parche de hot reload (`FHR1`) al runtime de UI por TCP 7355. |
 
 ---
 
@@ -305,13 +306,63 @@ atlas de glifos, estilos apilables, imágenes jpg/png/bmp y latencia medida en
 ms por cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución.
 
 La misma UI se puede ejecutar sin compilar con **`forja-rt-gui`**
-(`library/gui-rt`, `forja-gui-rt app.fa`) y compilar para **Android** como
-cdylib `NativeActivity` (`bash scripts/build-android.sh`, AAR con
-`bash scripts/build-aar.sh` y plantilla `library/gui-rt/android/`).
-El runtime incluye scroll táctil (`ui.desplazable`), hot reload TCP 7355,
-`std/android` (KeyStore, sensores, GPS, biometría, cámara/QR) y la API Java
-`com.forja.ForjaRuntime`/`ForjaSession` con sesiones persistentes y callbacks.
-`forja ejecutar app.fa` usa `forja-rt-gui` cuando detecta `std/ui`.
+(`cargo build -p forja-gui-rt`, crate `library/gui-rt`) y compilar para
+**Android** como cdylib `NativeActivity` con `bash scripts/build-android.sh`
+(4 ABIs → `dist/android/`), `bash scripts/build-aar.sh` (AAR
+`dist/forja-gui-rt-<version>.aar`) y la plantilla `library/gui-rt/android/`.
+
+El runtime incluye:
+
+- `std/ui` embebido en `forja-registry`; scroll táctil/rueda con
+  `ui.desplazable()`/`ui.fin_desplazable()`, escalado por densidad, pausa sin
+  CPU, teclado virtual, copia recursiva de `assets/`, pantalla de error nativa
+  y logs en vivo.
+- **CLI**: `forja ejecutar app.fa` detecta `std/ui` y lanza `forja-rt-gui`;
+  `forja compilar` puede empaquetar un stub `forja-rt-gui` + bytecode FBC como
+  fallback; `forja-rt --features gui` ejecuta el FBC embebido con el runtime de
+  UI.
+- **Hot reload TCP 7355**: protocolo `FHR1` + largo `u32` BE + fuente UTF-8;
+  corta `ui.abierta()` y reejecuta sin matar el proceso. En Android arranca
+  siempre y en escritorio con `FORJA_HOT_RELOAD=1`; se envía con
+  `forja transmitir app.fa` (o `hot-reload`/`recargar`, `FORJA_HOT_RELOAD_ADDR`;
+  en Android con `adb forward tcp:7355 tcp:7355`).
+- **Android**: `ForjaActivity` (`NativeActivity`) + `ForjaPuente.java` (looper
+  principal, bombeo del looper de NativeActivity para evitar ANR y espera a que
+  la Activity esté resumida/enfocada). El AAR y la plantilla declaran
+  `INTERNET`, `USE_BIOMETRIC`, ubicación, `VIBRATE` y `POST_NOTIFICATIONS`.
+  `std/android` cubre toast, vibración/háptica, mantener pantalla, orientación,
+  notificaciones/canales, almacenamiento, permisos, compartir, abrir URL,
+  portapapeles, batería, sensores, GPS (`getLastKnownLocation` +
+  `requestSingleUpdate` puntual), biometría (`BiometricPrompt` 28+ con
+  credencial del dispositivo como alternativa), cámara/QR (Barcode Scanner o
+  ZXing por reflexión) y `guardar_seguro`/`leer_seguro` con Android KeyStore
+  AES/GCM.
+- **API Java/JNI**: `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult` y
+  `ForjaError` con sesiones de **VM persistente real** (globales/funciones/heaps
+  se conservan), `ejecutar`, `evaluar`, `compilarABytecode`, `ejecutarBytecode`,
+  `reset`, `destruir` y callbacks de salida/entrada conectados al `leer()` de la
+  VM; 13 símbolos JNI por ABI.
+- **Validación**: headless tests de widgets/texto/arreglos/scroll/hot reload
+  (`cargo test -p forja-gui-rt`); en Android API 30 se probaron UI táctil,
+  hot reload vía CLI + `adb forward`, foto real, decodificación QR con bitmap
+  real, sensores, biometría con PIN y KeyStore/almacenamiento/portapapeles
+  persistentes (arm64 Tinydroid). Quedan para hardware físico GPS con fix, QR
+  impreso y biometría real. CI incluye `android-check` (4 ABIs) y `gui-macos`;
+  CD empaqueta el AAR (`build-android-aar`).
+
+```bash
+# Escritorio
+cargo build -p forja-gui-rt --release
+./target/release/forja-rt-gui app.fa
+
+# Hot reload
+FORJA_HOT_RELOAD=1 ./target/release/forja-rt-gui app.fa &
+forja transmitir app.fa
+
+# Android (4 ABIs + AAR; plantilla en library/gui-rt/android/)
+bash scripts/build-android.sh
+bash scripts/build-aar.sh
+```
 
 > **Plataforma (multiplataforma de nacimiento):**
 > - **Windows**: ventana Win32 + GDI para rasterizar glifos una vez (al atlas);
@@ -325,10 +376,17 @@ El runtime incluye scroll táctil (`ui.desplazable`), hot reload TCP 7355,
 > - **macOS**: ventana Cocoa/AppKit con Objective-C (el runtime se escribe como
 >   `forja_rt.m` automáticamente); glifos e imágenes con `stb_truetype` (fuentes
 >   del sistema) y `stb_image`; enlace con los frameworks `Cocoa`,
->   `CoreGraphics` y `CoreFoundation`.
+>   `CoreGraphics` y `CoreFoundation`; el job `gui-macos` compila y prueba el
+>   crate en macOS.
+> - **Android**: `libforja_gui_rt.so` sobre `ANativeWindow` con
+>   `ForjaActivity`/`ForjaPuente`, render software, densidad, inmersivo,
+>   pausa/reanudación, táctil/teclado virtual/scroll, `std/android`, cámara/QR,
+>   hot reload 7355 y API Java/JNI (`com.forja.*`). Build con
+>   `scripts/build-android.sh` (4 ABIs: arm64-v8a, armeabi-v7a, x86, x86_64) y
+>   `scripts/build-aar.sh`.
 > - **Todas**: `FORJA_UI_HEADLESS=1` corre sin ventana y dibuja sobre el buffer
 >   (para capturas BMP y CI); `forja aot` compila programas de consola y de UI
->   en las tres plataformas. En CI, `scripts/probar-ui-x11.sh` prueba la ventana
+>   en Windows/Linux/macOS. En CI, `scripts/probar-ui-x11.sh` prueba la ventana
 >   X11 real bajo Xvfb con entrada de ratón de `xdotool`. Una app con UI nativa pesa **~150–260 KB**
 >   (AOT) y el proyecto tiene 266 paquetes en `Cargo.lock`.
 
@@ -397,9 +455,10 @@ compiler/            crates del compilador (todos miembros del workspace)
 src/                 código del crate `forja`: API pública, backends, AOT, LSP
 ├── tools/           forja-cli, forja-repl, forja-lsp, forja-dap
 └── bootstrap/       xtask (automatización del repo)
-library/             submódulos · runtimes y librería estándar
-├── std/             librería estándar (módulos .fa, incluye `std/ui`)
-├── rt/              runtime de ejecución autónoma (stub de bytecode)
+library/             runtimes y librería estándar (`std`/`rt`/`wasm` vía submódulos)
+├── std/             librería estándar (módulos .fa, incluye `std/ui` y `std/android`)
+├── rt/              runtime de ejecución autónoma (stub de bytecode; feature `gui`)
+├── gui-rt/          runtime de UI (`forja-gui-rt`/`forja-rt-gui`), hot reload, Android/AAR y API Java
 └── wasm/            playground (compilador a WebAssembly)
 tests/ benches/ scripts/ packaging/ vscode/ docs/
 ejemplos/            submódulo · ejemplos del lenguaje
