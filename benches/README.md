@@ -35,7 +35,7 @@ La memoización se controla con `memoizacion: verdadero|falso` en `forja.yaml`
 
 ```bash
 python scripts/bench-producto.py                 # tabla + target/bench-producto/producto.json
-RUSTUP_TOOLCHAIN=1.100.0 python scripts/bench-producto.py --update   # baseline
+RUSTUP_TOOLCHAIN=1.100.1 python scripts/bench-producto.py --update   # baseline
 ```
 
 Mide compilación AOT vs `rustc`, tamaño de binario, arranque y RSS, JSON
