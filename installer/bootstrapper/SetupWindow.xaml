@@ -294,7 +294,7 @@
                                 <CheckBox x:Name="FeatDap" Grid.Row="0" Grid.Column="1"
                                           Style="{StaticResource FeatureCheck}" Content="Depurador (DAP)" />
                                 <CheckBox x:Name="FeatRt" Grid.Row="1" Grid.Column="1"
-                                          Style="{StaticResource FeatureCheck}" Content="Runtime (forja-rt)" />
+                                          Style="{StaticResource FeatureCheck}" Content="Runtimes (forja-rt + forja-rt-gui)" />
                             </Grid>
                         </StackPanel>
                     </Border>

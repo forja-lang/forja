@@ -262,6 +262,38 @@ si (ui.iniciar("Demo", 900, 600)) {
 Los ejemplos que difieren por diseño (azar sin semilla, marcas de tiempo, orden
 de hilos) están en `scripts/paridad-exclusiones`, cada uno con su motivo.
 
+### `forja-rt-gui <archivo.fa>` — Runtime interpretado de `std/ui` y Android
+
+`forja-rt-gui` ejecuta una app `std/ui` sobre la VM con el mismo backend C que
+`forja aot` (sin clang). En escritorio sale del crate `forja-gui-rt`
+(`cargo build -p forja-gui-rt`); `forja ejecutar app.fa` lo usa automáticamente
+si el fuente importa `std/ui`, y `forja compilar app.fa` cae a un ejecutable
+con stub `forja-rt-gui` + bytecode FBC si falla el AOT.
+
+- Scroll táctil: `ui.desplazable()` / `ui.fin_desplazable()`.
+- Hot reload TCP 7355 (en Android siempre; en escritorio con
+  `FORJA_HOT_RELOAD=1`): `FHR1` + longitud `u32` BE + fuente UTF-8; al recibir
+  un parche se corta `ui.abierta()` y se reejecuta la app.
+- Android: `bash scripts/build-android.sh` genera las 4 ABIs en
+  `dist/android/`; `bash scripts/build-aar.sh` empaqueta
+  `dist/forja-gui-rt-<version>.aar`; la plantilla está en
+  `library/gui-rt/android/`. Incluye `std/android` (KeyStore AES/GCM,
+  sensores, GPS, biometría, cámara/QR, notificaciones, permisos, etc.),
+  `ForjaActivity` y la API Java `com.forja.ForjaRuntime`/`ForjaSession`
+  (sesiones persistentes, callbacks de salida/entrada, bytecode).
+
+```bash
+# Escritorio
+cargo build -p forja-gui-rt --release
+./target/release/forja-rt-gui app.fa
+FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=3 ./target/release/forja-rt-gui app.fa
+
+# Android (requiere Android NDK; ver scripts/toolchain-android.sh)
+bash scripts/build-android.sh
+bash scripts/build-aar.sh
+# abrir library/gui-rt/android/ en Android Studio
+```
+
 ### `forja transpile|t|transpilar|transpilador <archivo> [directorio]` — Transpilar a Rust
 
 ```bash

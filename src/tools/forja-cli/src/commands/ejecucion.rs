@@ -7,6 +7,32 @@ pub(crate) fn compilar_llvm_a(fuente: &str, salida: &std::path::Path) -> Result<
     compilar_llvm_a_objetivo(fuente, salida, None)
 }
 
+/// ¿El fuente usa la UI inmediata (`std/ui`)?
+pub(crate) fn usa_ui_inmediata(fuente: &str) -> bool {
+    fuente.contains("std/ui") || fuente.contains("importar \"std/ui\"")
+}
+
+/// Busca `forja-rt-gui(.exe)` junto al ejecutable actual (o `FORJA_GUI_RT`).
+pub(crate) fn ruta_runtime_gui() -> Option<std::path::PathBuf> {
+    if let Ok(p) = std::env::var("FORJA_GUI_RT") {
+        let p = std::path::PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let ruta_propia = std::env::var("FORJA_ORIGINAL_EXE")
+        .map(std::path::PathBuf::from)
+        .ok()
+        .or_else(|| std::env::current_exe().ok())?;
+    let nombre = if cfg!(windows) {
+        "forja-rt-gui.exe"
+    } else {
+        "forja-rt-gui"
+    };
+    let p = ruta_propia.with_file_name(nombre);
+    p.is_file().then_some(p)
+}
+
 /// Como [`compilar_llvm_a`], con `--target <triple>` opcional para clang
 /// (cross-compile; requiere que clang tenga sysroot/headers del target).
 pub(crate) fn compilar_llvm_a_objetivo(
@@ -531,8 +557,32 @@ pub(crate) fn cmd_ejecutar(args: &[String]) {
 
     if nativo_mode {
         eprintln!(
-            "❌ `destino: nativo`/`gui` era la GUI anterior (transpilada a Rust con forja-gui-rt) y ya no existe.\n\
-             Dejá `destino: maquina` para la VM o usá `forja aot <archivo.fa>` para AOT nativo (con std/ui)."
+            "❌ `destino: nativo`/`gui` era la GUI anterior (transpilada a Rust) y ya no existe.\n\
+             Dejá `destino: maquina` para la VM, `forja aot <archivo.fa>` para AOT nativo, \
+             o `forja-rt-gui <archivo.fa>` para ejecutar apps `std/ui`."
+        );
+        process::exit(1);
+    }
+
+    // Apps de la UI inmediata: usar el runtime gráfico (misma UI que AOT, sin
+    // depender de clang). Si no está instalado, avisar claro.
+    if usa_ui_inmediata(&fuente) {
+        if let Some(rt) = ruta_runtime_gui() {
+            let estado = std::process::Command::new(&rt)
+                .arg(path)
+                .status()
+                .map_err(|e| format!("no se pudo ejecutar '{}': {e}", rt.display()));
+            match estado {
+                Ok(s) => process::exit(s.code().unwrap_or(1)),
+                Err(e) => {
+                    eprintln!("❌ {e}");
+                    process::exit(1);
+                }
+            }
+        }
+        eprintln!(
+            "❌ Esta app usa `std/ui` y falta el runtime gráfico `forja-rt-gui`.\n\
+             Compilalo con: cargo build -p forja-gui-rt --bin forja-rt-gui"
         );
         process::exit(1);
     }

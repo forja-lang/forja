@@ -445,6 +445,40 @@ jobs:
             -p forja-wasm \
             --target wasm32-unknown-unknown
 
+  android-check:
+    name: Android (${{ matrix.target }})
+    needs: [cambios, elige-runner]
+    if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
+    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-linux-android
+          - x86_64-linux-android
+          - armv7-linux-androideabi
+          - i686-linux-android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: android-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27
+          add-to-path: false
+      - name: Compilar forja-gui-rt para Android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: bash scripts/build-android.sh "${{ matrix.target }}" release
+
   # auditoría de dependencias (RUSTSEC) sobre `Cargo.lock`.
   # Bloqueante: los avisos de crates "unmaintained" en transitivas de red/DBus
   # los reporta `cargo audit` como warning y no fallan el job.

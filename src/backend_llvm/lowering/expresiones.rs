@@ -333,6 +333,13 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_fin_panel", "forja_ui_fin_panel", &[], T::Nulo),
     ("_ui_fila", "forja_ui_fila", &[], T::Nulo),
     ("_ui_fin_fila", "forja_ui_fin_fila", &[], T::Nulo),
+    ("_ui_desplazable", "forja_ui_desplazable", &[], T::Nulo),
+    (
+        "_ui_fin_desplazable",
+        "forja_ui_fin_desplazable",
+        &[],
+        T::Nulo,
+    ),
     (
         "_ui_color",
         "forja_ui_color",

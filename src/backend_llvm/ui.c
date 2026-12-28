@@ -9,9 +9,10 @@
  * rectángulos redondeados, círculos, anillos y líneas. No se crea pluma ni
  * pincel por widget (antes eran ~2 ms por cuadro y el `RoundRect` de GDI salía
  * escalonado). Sólo el texto usa GDI, con fuentes cacheadas por tamaño y peso.
- * En Windows hay ventana (Win32, con `WM_SIZE` que recrea el backbuffer) o
- * modo headless (`FORJA_UI_HEADLESS=1`). En otras plataformas sólo headless:
- * la lógica, el layout y el cronómetro corren; el dibujo es no-op.
+ * Ventanas nativas: Win32/GDI en Windows, X11 en Linux, Cocoa en macOS y
+ * `ANativeWindow` en Android (el pegamento de la NativeActivity vive en
+ * `library/gui-rt/c/ui_runtime.c`). También corre sin ventana con
+ * `FORJA_UI_HEADLESS=1`: la lógica, el layout y el cronómetro funcionan igual.
  *
  * Layout: columna con borde derecho (`_ui_limitar_ancho`, `_ui_centrar`),
  * filas naturales (`fila`), filas de N celdas iguales (`fila_celdas`) y filas
@@ -47,6 +48,11 @@
 #define FORJA_UI_MAX_IMAGENES 64
 
 static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1);
+#ifdef __ANDROID__
+/* Lo define el runtime Android (library/gui-rt/c/ui_runtime.c): copia el
+ * cuadro completo al ANativeWindow una vez por frame. */
+static void forja_android_presentar_impl(int x0, int y0, int x1, int y1);
+#endif
 
 
 typedef struct {
@@ -104,6 +110,7 @@ typedef struct {
     int32_t txt_off;
     int32_t txt_len;
     int64_t tam;
+    int32_t cx0, cy0, cx1, cy1; /* recorte (scroll) en píxeles */
     double x, y, w, h;
     double r, grosor;
     double x2, y2;
@@ -191,6 +198,20 @@ typedef struct {
     int pila_n;
     int img_xa[8192];
     int img_tx[8192];
+    /* recorte de layout (contenedor desplazable) y estado de scroll */
+    int clip_layout_activo;
+    int clip_layout_x0, clip_layout_y0, clip_layout_x1, clip_layout_y1;
+    int64_t scroll_id_prev;
+    double scroll_offset;
+    double scroll_content_h;
+    double scroll_view_x0, scroll_view_y0, scroll_view_x1, scroll_view_y1;
+    double scroll_press_y, scroll_press_offset;
+    int scroll_candidato, scroll_arrastrando;
+    int scroll_n;
+    double scroll_stack_ly[4], scroll_stack_offset[4], scroll_stack_view_y1[4];
+    int scroll_stack_clip_activo[4];
+    int scroll_stack_clip_x0[4], scroll_stack_clip_y0[4];
+    int scroll_stack_clip_x1[4], scroll_stack_clip_y1[4];
     int64_t id_siguiente;
     int64_t activo_widget;
     int64_t foco_widget;
@@ -828,6 +849,9 @@ static unsigned char *forja_ui_ttf_datos(int peso, long *largo_out) {
         forja_ttf_intentado[idx] = 1;
         const char *env = getenv(idx ? "FORJA_UI_FUENTE_NEGRITA" : "FORJA_UI_FUENTE");
         static const char *reg[] = {
+            "/system/fonts/Roboto-Regular.ttf",
+            "/system/fonts/DroidSans.ttf",
+            "/system/fonts/NotoSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/TTF/DejaVuSans.ttf",
             "/usr/share/fonts/dejavu/DejaVuSans.ttf",
@@ -840,6 +864,9 @@ static unsigned char *forja_ui_ttf_datos(int peso, long *largo_out) {
             NULL
         };
         static const char *neg[] = {
+            "/system/fonts/Roboto-Bold.ttf",
+            "/system/fonts/DroidSans-Bold.ttf",
+            "/system/fonts/NotoSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
@@ -1089,6 +1116,17 @@ static ForjaUiOp *forja_ui_op(int32_t tipo) {
     ForjaUiOp *op = &l->ops[l->n++];
     memset(op, 0, sizeof *op);
     op->tipo = tipo;
+    if (forja_ui.clip_layout_activo) {
+        op->cx0 = forja_ui.clip_layout_x0;
+        op->cy0 = forja_ui.clip_layout_y0;
+        op->cx1 = forja_ui.clip_layout_x1;
+        op->cy1 = forja_ui.clip_layout_y1;
+    } else {
+        op->cx0 = 0;
+        op->cy0 = 0;
+        op->cx1 = (int)forja_ui.ancho;
+        op->cy1 = (int)forja_ui.alto;
+    }
     return op;
 }
 
@@ -1176,6 +1214,7 @@ static int forja_ui_op_igual(const ForjaUiLista *a, int i, const ForjaUiLista *b
         || p->r != q->r || p->grosor != q->grosor || p->x2 != q->x2 || p->y2 != q->y2
         || p->desde != q->desde || p->hasta != q->hasta || p->ancho != q->ancho
         || p->c.r != q->c.r || p->c.g != q->c.g || p->c.b != q->c.b
+        || p->cx0 != q->cx0 || p->cy0 != q->cy0 || p->cx1 != q->cx1 || p->cy1 != q->cy1
         || p->txt_len != q->txt_len) return 0;
     if (p->txt_len > 0
         && memcmp(a->pool + p->txt_off, b->pool + q->txt_off, (size_t)p->txt_len) != 0) return 0;
@@ -1216,11 +1255,28 @@ static void forja_ui_bbox_op(const ForjaUiOp *op, int *x0, int *y0, int *x1, int
     if (b < 0) b = 0;
     if (c > (int)forja_ui.ancho) c = (int)forja_ui.ancho;
     if (d > (int)forja_ui.alto) d = (int)forja_ui.alto;
+    if (a < op->cx0) a = op->cx0;
+    if (b < op->cy0) b = op->cy0;
+    if (c > op->cx1) c = op->cx1;
+    if (d > op->cy1) d = op->cy1;
+    if (c < a) c = a;
+    if (d < b) d = b;
     *x0 = a; *y0 = b; *x1 = c; *y1 = d;
 }
 
 static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
     const ForjaUiOp *op = &l->ops[i];
+    int sx0 = forja_ui.clip_x0, sy0 = forja_ui.clip_y0;
+    int sx1 = forja_ui.clip_x1, sy1 = forja_ui.clip_y1;
+    if (op->cx0 > forja_ui.clip_x0) forja_ui.clip_x0 = op->cx0;
+    if (op->cy0 > forja_ui.clip_y0) forja_ui.clip_y0 = op->cy0;
+    if (op->cx1 < forja_ui.clip_x1) forja_ui.clip_x1 = op->cx1;
+    if (op->cy1 < forja_ui.clip_y1) forja_ui.clip_y1 = op->cy1;
+    if (forja_ui.clip_x0 >= forja_ui.clip_x1 || forja_ui.clip_y0 >= forja_ui.clip_y1) {
+        forja_ui.clip_x0 = sx0; forja_ui.clip_y0 = sy0;
+        forja_ui.clip_x1 = sx1; forja_ui.clip_y1 = sy1;
+        return;
+    }
     switch (op->tipo) {
         case OP_LLENAR:
             forja_ui_rect_lleno(op->x, op->y, op->w, op->h, op->c);
@@ -1247,6 +1303,8 @@ static void forja_ui_pintar_op(const ForjaUiLista *l, int i) {
                               op->txt_len > 0 ? l->pool + op->txt_off : "");
             break;
     }
+    forja_ui.clip_x0 = sx0; forja_ui.clip_y0 = sy0;
+    forja_ui.clip_x1 = sx1; forja_ui.clip_y1 = sy1;
 }
 
 static void forja_ui_pintar_rect(const ForjaUiRect *r) {
@@ -1488,6 +1546,49 @@ static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1) {
         BitBlt(pantalla, x0, y0, x1 - x0, y1 - y0, (HDC)forja_ui.dc, x0, y0, SRCCOPY);
         ReleaseDC((HWND)forja_ui.ventana, pantalla);
     }
+}
+
+#elif defined(__ANDROID__)
+/* Android: el búfer se dibuja igual que en las otras plataformas y se copia a
+ * un ANativeWindow (NativeActivity). El pegamento de eventos y el ciclo de
+ * vida viven en `c/ui_runtime.c`, que incluye este archivo y define las
+ * funciones `_impl` (necesitan el struct android_app del NDK). */
+static int forja_android_crear_ventana_impl(void);
+static void forja_android_bombear_impl(void);
+static void forja_android_presentar_impl(int x0, int y0, int x1, int y1);
+static void forja_android_redimensionar_impl(int64_t nw, int64_t nh);
+static void forja_android_cerrar_impl(void);
+
+static int forja_ui_crear_dib(void) {
+    if (!forja_ui.datos) {
+        forja_ui.datos = calloc((size_t)forja_ui.ancho * (size_t)forja_ui.alto * 4u, 1);
+    }
+    return forja_ui.datos ? 1 : 0;
+}
+
+static int forja_ui_crear_ventana(const char *titulo) {
+    (void)titulo;
+    return forja_android_crear_ventana_impl();
+}
+
+static void forja_ui_redimensionar(int64_t nw, int64_t nh) {
+    if (nw == forja_ui.ancho && nh == forja_ui.alto) return;
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+    forja_ui.ancho = nw;
+    forja_ui.alto = nh;
+    free(forja_ui.datos);
+    forja_ui.datos = calloc((size_t)nw * (size_t)nh * 4u, 1);
+    forja_ui.prev_valido = 0;
+    forja_android_redimensionar_impl(nw, nh);
+}
+
+static void forja_ui_bombear(void) { forja_android_bombear_impl(); }
+
+static void forja_ui_presentar_rect(int x0, int y0, int x1, int y1) {
+    /* La copia real se hace una sola vez al cerrar el cuadro (ver fin_cuadro):
+     * así el búfer del ANativeWindow siempre recibe el frame completo. */
+    (void)x0; (void)y0; (void)x1; (void)y1;
 }
 
 #elif defined(__linux__)
@@ -2036,6 +2137,12 @@ static void forja_ui_avanzar(double alto) {
 }
 
 static int forja_ui_hover(double x, double y, double w, double h) {
+    if (forja_ui.clip_layout_activo) {
+        if (forja_ui.mx < (double)forja_ui.clip_layout_x0
+            || forja_ui.mx >= (double)forja_ui.clip_layout_x1
+            || forja_ui.my < (double)forja_ui.clip_layout_y0
+            || forja_ui.my >= (double)forja_ui.clip_layout_y1) return 0;
+    }
     return forja_ui.mx >= x && forja_ui.mx < x + w && forja_ui.my >= y && forja_ui.my < y + h;
 }
 
@@ -2113,6 +2220,13 @@ void forja_ui_cerrar(void) {
     forja_ui.ast_dc = NULL;
     forja_ui.ast_bmp = NULL;
     forja_ui.ast_bits = NULL;
+#elif defined(__ANDROID__)
+    forja_android_cerrar_impl();
+    if (forja_ui.datos) {
+        free(forja_ui.datos);
+        forja_ui.datos = NULL;
+    }
+    forja_ui.ventana = NULL;
 #elif defined(__linux__)
     if (x11_img) {
         XDestroyImage(x11_img);
@@ -2204,6 +2318,8 @@ void forja_ui_cuadro(void) {
     forja_ui.fila_min = 0.0;
     forja_ui.pila_n = 0;
     forja_ui.tarjeta_contador = 0;
+    forja_ui.clip_layout_activo = 0;
+    forja_ui.scroll_n = 0;
     forja_ui_llenar(0, 0, (double)forja_ui.ancho, (double)forja_ui.alto, e->fondo);
 }
 
@@ -2228,6 +2344,101 @@ void forja_ui_centrar(double ancho) {
     if (ancho > max) ancho = max;
     forja_ui.lx = (double)e->padding + (max - ancho) / 2.0;
     forja_ui.borde_der = forja_ui.lx + ancho;
+}
+
+/* Contenedor con desplazamiento vertical (rueda/táctil): ocupa el alto
+ * restante del cuadro y recorta el contenido a su viewport. */
+void forja_ui_desplazable(void) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    int64_t id = ++forja_ui.id_siguiente;
+    double x = forja_ui.lx;
+    double ancho = forja_ui_ancho_region();
+    double y0 = forja_ui.ly;
+    double y1 = (double)forja_ui.alto - (double)e->padding;
+    if (y1 - y0 < 60.0) y1 = y0 + 60.0;
+    if (forja_ui.scroll_id_prev != id) {
+        forja_ui.scroll_id_prev = id;
+        forja_ui.scroll_offset = 0.0;
+        forja_ui.scroll_content_h = 0.0;
+    }
+    int dentro = forja_ui.mx >= x && forja_ui.mx < x + ancho
+        && forja_ui.my >= y0 && forja_ui.my < y1;
+    if (forja_ui.recien_pulsado && dentro) {
+        forja_ui.scroll_candidato = 1;
+        forja_ui.scroll_arrastrando = 0;
+        forja_ui.scroll_press_y = forja_ui.my;
+        forja_ui.scroll_press_offset = forja_ui.scroll_offset;
+    }
+    if (!forja_ui.pulsado) {
+        forja_ui.scroll_candidato = 0;
+        forja_ui.scroll_arrastrando = 0;
+    }
+    if (forja_ui.scroll_candidato && forja_ui.pulsado && !forja_ui.scroll_arrastrando
+        && fabs(forja_ui.my - forja_ui.scroll_press_y) > 6.0) {
+        forja_ui.scroll_arrastrando = 1;
+        forja_ui.activo_widget = 0;
+        forja_ui.arrastre_widget = 0;
+    }
+    if (forja_ui.scroll_arrastrando && forja_ui.pulsado) {
+        forja_ui.scroll_offset = forja_ui.scroll_press_offset
+            - (forja_ui.my - forja_ui.scroll_press_y);
+    }
+    double maxoff = forja_ui.scroll_content_h - (y1 - y0);
+    if (maxoff < 0.0) maxoff = 0.0;
+    if (forja_ui.scroll_offset > maxoff) forja_ui.scroll_offset = maxoff;
+    if (forja_ui.scroll_offset < 0.0) forja_ui.scroll_offset = 0.0;
+
+    if (forja_ui.scroll_n < 4) {
+        int n = forja_ui.scroll_n++;
+        forja_ui.scroll_stack_ly[n] = forja_ui.ly;
+        forja_ui.scroll_stack_offset[n] = forja_ui.scroll_offset;
+        forja_ui.scroll_stack_view_y1[n] = y1;
+        forja_ui.scroll_stack_clip_activo[n] = forja_ui.clip_layout_activo;
+        forja_ui.scroll_stack_clip_x0[n] = forja_ui.clip_layout_x0;
+        forja_ui.scroll_stack_clip_y0[n] = forja_ui.clip_layout_y0;
+        forja_ui.scroll_stack_clip_x1[n] = forja_ui.clip_layout_x1;
+        forja_ui.scroll_stack_clip_y1[n] = forja_ui.clip_layout_y1;
+    }
+    forja_ui.scroll_view_x0 = x;
+    forja_ui.scroll_view_y0 = y0;
+    forja_ui.scroll_view_x1 = x + ancho;
+    forja_ui.scroll_view_y1 = y1;
+    forja_ui.clip_layout_activo = 1;
+    forja_ui.clip_layout_x0 = (int)floor(x);
+    forja_ui.clip_layout_y0 = (int)floor(y0);
+    forja_ui.clip_layout_x1 = (int)ceil(x + ancho);
+    forja_ui.clip_layout_y1 = (int)ceil(y1);
+    forja_ui.ly = y0 - forja_ui.scroll_offset;
+    forja_ui.en_fila = 0;
+    forja_ui.fila_columnas = 0;
+    forja_ui.fila_min = 0.0;
+}
+
+void forja_ui_fin_desplazable(void) {
+    ForjaUiEstilo *e = forja_ui_estilo();
+    double y0 = forja_ui.scroll_view_y0;
+    double y1 = forja_ui.scroll_view_y1;
+    double contenido = forja_ui.ly - y0 + forja_ui.scroll_offset;
+    if (contenido < 0.0) contenido = 0.0;
+    forja_ui.scroll_content_h = contenido;
+    double maxoff = contenido - (y1 - y0);
+    if (maxoff < 0.0) maxoff = 0.0;
+    if (forja_ui.scroll_offset > maxoff) forja_ui.scroll_offset = maxoff;
+    if (forja_ui.scroll_offset < 0.0) forja_ui.scroll_offset = 0.0;
+    if (forja_ui.scroll_n > 0) {
+        int n = --forja_ui.scroll_n;
+        forja_ui.clip_layout_activo = forja_ui.scroll_stack_clip_activo[n];
+        forja_ui.clip_layout_x0 = forja_ui.scroll_stack_clip_x0[n];
+        forja_ui.clip_layout_y0 = forja_ui.scroll_stack_clip_y0[n];
+        forja_ui.clip_layout_x1 = forja_ui.scroll_stack_clip_x1[n];
+        forja_ui.clip_layout_y1 = forja_ui.scroll_stack_clip_y1[n];
+    } else {
+        forja_ui.clip_layout_activo = 0;
+    }
+    forja_ui.ly = y1 + (double)e->espacio;
+    forja_ui.en_fila = 0;
+    forja_ui.fila_columnas = 0;
+    forja_ui.fila_min = 0.0;
 }
 
 /* Dibuja una imagen (jpg/png/bmp) escalada. `ancho` 0 = ancho de la celda o
@@ -2342,6 +2553,11 @@ static void forja_ui_dibujar_desplegable(void) {
 void forja_ui_fin_cuadro(void) {
     forja_ui_dibujar_desplegable();
     forja_ui_presentar_cambios();
+#ifdef __ANDROID__
+    if (forja_ui.con_ventana) {
+        forja_android_presentar_impl(0, 0, (int)forja_ui.ancho, (int)forja_ui.alto);
+    }
+#endif
     double ahora = forja_ui_ahora_ms();
     forja_ui.ultimo_ms = ahora - forja_ui.inicio_ms;
     forja_ui.total_ms += forja_ui.ultimo_ms;
@@ -2353,6 +2569,10 @@ void forja_ui_fin_cuadro(void) {
     if (forja_ui.cursor_texto != forja_ui.cursor_texto_prev) {
         forja_ui.cursor_texto_prev = forja_ui.cursor_texto;
         SetCursor(LoadCursorA(NULL, forja_ui.cursor_texto ? (LPCSTR)IDC_IBEAM : (LPCSTR)IDC_ARROW));
+    }
+#elif defined(__ANDROID__)
+    if (forja_ui.cursor_texto != forja_ui.cursor_texto_prev) {
+        forja_ui.cursor_texto_prev = forja_ui.cursor_texto;
     }
 #elif defined(__linux__)
     if (forja_ui.cursor_texto != forja_ui.cursor_texto_prev) {

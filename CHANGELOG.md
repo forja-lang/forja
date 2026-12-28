@@ -5,6 +5,44 @@ Todas las versiones notables de **Forja (fa)** serán documentadas en este archi
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Sin publicar] - 2026-12-28 (65)
+
+- **`forja-gui-rt` para la UI nueva (`std/ui`)**: runtime interpretado (VM +
+  `forja-gui-rt`) con el mismo backend C que `forja aot`, binario
+  `forja-rt-gui`, ejecución de FBC embebido y `forja compilar` con fallback a
+  stub `forja-rt-gui` para apps `std/ui`.
+- **Android (`forja-gui-rt` cdylib + `ForjaActivity`)**: NativeActivity con
+  `ANativeWindow`, escalado por densidad, inmersivo, pausa/reanudación sin CPU,
+  teclado virtual al enfocar campos, copia recursiva de `assets/`, pantalla de
+  error nativa, logs en vivo y `ui.desplazable()` (scroll táctil).
+- **`std/android` operativo**: toast, vibración/háptica, pantalla encendida,
+  orientación, notificaciones/canales, almacenamiento, permisos, compartir, URL,
+  portapapeles, batería, sensores, GPS (`getLastKnownLocation`), biometría
+  (`BiometricPrompt`) y `guardar_seguro` con Android KeyStore AES/GCM.
+- **Cámara/QR**: `ForjaActivity` con `onActivityResult`; foto vía MediaStore y
+  QR vía Barcode Scanner o ZXing por reflexión (plantilla con
+  `com.google.zxing:core`).
+- **API Java/JNI `com.forja`**: `ForjaRuntime`, `ForjaSession` con VM
+  persistente real (globales mutados/funciones/heaps; nuevo
+  `compilar_pipeline_completa_desde_sin_poda` para conservar declaraciones),
+  `ForjaResult`, `ForjaError`, `evaluar`, `compilarABytecode`,
+  `ejecutarBytecode` y callbacks de salida/entrada (`Consumer`/`Supplier`)
+  conectados también al `leer()` de la VM.
+- **Hot reload TCP (puerto 7355)**: protocolo `FHR1` + largo BE + fuente; corta
+  `ui.abierta()` y reejecuta la app; activo en Android y en escritorio con
+  `FORJA_HOT_RELOAD=1`.
+- **CLI empaquetado**: `forja ejecutar` detecta `std/ui` y lanza
+  `forja-rt-gui`; `forja-rt --features gui` usa el mismo motor; dependencias
+  pesadas innecesarias (`rusqlite`/`crossterm`/`rustyline`/`winapi`/`libc`)
+  quitadas del crate `forja`.
+- **Build Android y distribución**: `scripts/toolchain-android.sh`,
+  `scripts/build-android.sh` (4 ABIs), `scripts/build-aar.sh` (AAR con
+  `classes.jar` + 4 ABIs), plantilla `library/gui-rt/android/`, jobs de CI
+  Android y AAR en CD, `forja-rt-gui` en paquetes/instaladores/Homebrew/Scoop/
+  winget/MSI.
+- **Fixes**: `std/ui` embebido en `forja-registry`; scroll/clipping por op en
+  `ui.c`; `leer()` con proveedor de entrada externo en `forja-vm`.
+
 ## [Sin publicar] - 2026-12-24 (64)
 
 - **HTTP/2 completo en `std/cliente_h2`**: `WINDOW_UPDATE` al recibir DATA (respuestas > 65 535 bytes), envío de cuerpo en frames DATA <= 16 384 bytes respetando la ventana inicial, `CONTINUATION` con concatenación HPACK (`_h2_b64_unir`), tablas HPACK persistentes por socket/dirección (`_hpack_*_socket`) y API de reutilización (`ClienteH2.pedir_ruta`, `publicar_cuerpo`, `cerrar_h2`). Nativas nuevas en VM y AOT (`_h2_b64_trozo`, `_h2_ventana_incremento`).

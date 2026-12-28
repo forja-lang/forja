@@ -9,6 +9,16 @@ const FBC_MAGIC: &[u8; 4] = b"FBC\0";
 
 /// Arma el ejecutable: `stub` + `payload` + [tamaño u32 LE] + magic `FBC`.
 pub fn generar_ejecutable(payload: &[u8], salida: &str) -> Result<(), String> {
+    generar_ejecutable_con_stub(payload, salida, "forja-rt")
+}
+
+/// Como [`generar_ejecutable`], pero usando otro stub runtime (por ejemplo
+/// `forja-rt-gui` para apps con `std/ui`). El payload sigue siendo FBC.
+pub fn generar_ejecutable_con_stub(
+    payload: &[u8],
+    salida: &str,
+    stub_nombre: &str,
+) -> Result<(), String> {
     // 1. Obtener la ruta del compilador original (antes de shadow copy)
     let ruta_propia = std::env::var("FORJA_ORIGINAL_EXE")
         .map(std::path::PathBuf::from)
@@ -18,18 +28,18 @@ pub fn generar_ejecutable(payload: &[u8], salida: &str) -> Result<(), String> {
         return Err("No se pudo obtener la ruta del ejecutable compilador".to_string());
     }
 
-    // 2. Buscar el stub runtime en el mismo directorio: `forja-rt(.exe)` (VM).
+    // 2. Buscar el stub runtime en el mismo directorio.
     let rt_name = if cfg!(target_os = "windows") {
-        "forja-rt.exe"
+        format!("{stub_nombre}.exe")
     } else {
-        "forja-rt"
+        stub_nombre.to_string()
     };
-    let ruta_rt = ruta_propia.with_file_name(rt_name);
+    let ruta_rt = ruta_propia.with_file_name(&rt_name);
 
     let stub = if ruta_rt.exists() {
         fs::read(&ruta_rt)
             .map_err(|e| format!("Error leyendo stub runtime '{}': {}", ruta_rt.display(), e))?
-    } else {
+    } else if stub_nombre == "forja-rt" {
         // Fallback en desarrollo: usar el ejecutable en ejecución como stub
         fs::read(&ruta_propia).map_err(|e| {
             format!(
@@ -38,6 +48,12 @@ pub fn generar_ejecutable(payload: &[u8], salida: &str) -> Result<(), String> {
                 e
             )
         })?
+    } else {
+        return Err(format!(
+            "No se encontró el stub '{}' junto a '{}'. Compilalo con `cargo build -p forja-gui-rt --bin forja-rt-gui`.",
+            rt_name,
+            ruta_propia.display()
+        ));
     };
 
     // 3. Escribir stub + payload + footer

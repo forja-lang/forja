@@ -74,6 +74,7 @@
   <ComponentGroup Id="RtFiles">
     <Component Id="Runtime" Directory="INSTALLDIR" Guid="$(var.GuidRuntime)">
       <File Id="ForjaRtExe" Source="target\release\forja-rt.exe" KeyPath="yes" />
+      <File Id="ForjaRtGuiExe" Source="target\release\forja-rt-gui.exe" />
     </Component>
   </ComponentGroup>
 

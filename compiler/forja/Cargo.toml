@@ -44,20 +44,8 @@ forja-test-support = { path = "../../tests/harness" }
 proptest = "1"
 criterion = "0.5"
 
-# Hora local del sistema para el historial del REPL (sin crates de zona horaria).
-[target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["minwindef", "minwinbase", "sysinfoapi"] }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 forja-vm = { path = "../../compiler/forja-vm", features = ["sqlite", "h2-tls", "net", "process"] }
-# Configuración `forja.yaml` (no aplica en wasm, que no tiene archivos).
-rusqlite = { version = "0.44", features = ["bundled"] }
-# Menú de configuración del REPL con flechas y Enter.
-crossterm = "0.27"
-rustyline = "14"
 tower-lsp = { version = "0.20", optional = true }
 tokio = { version = "1", features = ["full"], optional = true }
 

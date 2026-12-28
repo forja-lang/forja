@@ -137,7 +137,7 @@ class Forja < Formula
 
   def install
     # Nombres y layout fijados por el paso "Empaquetar (Unix)" del CD.
-    bin.install "forja", "forja-lsp", "forja-dap", "forja-rt"
+    bin.install "forja", "forja-lsp", "forja-dap", "forja-rt", "forja-rt-gui"
     # La stdlib va embebida en el binario; se instala además como referencia.
     prefix.install "stdlib" if Dir.exist?("stdlib")
     doc.install Dir["*.md"]

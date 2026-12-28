@@ -1,0 +1,23 @@
+importar "std/ui"
+
+funcion main() {
+    si (!ui.iniciar("Forja Android", 800, 600)) {
+        escribir("No se pudo iniciar la UI")
+        retornar
+    }
+    variable contador = 0
+    mientras (ui.abierta()) {
+        ui.cuadro()
+        ui.centrar_columna(520.0)
+        ui.titulo_ventana("Forja en Android")
+        ui.etiqueta("Contador: " + a_texto(contador))
+        si (ui.boton_clic("Sumar")) {
+            contador = contador + 1
+        }
+        ui.progreso(contador / 10.0)
+        ui.fin_cuadro()
+    }
+    ui.cerrar()
+}
+
+main()

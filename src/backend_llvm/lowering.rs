@@ -400,6 +400,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_fin_panel", "void ()"),
     ("forja_ui_fila", "void ()"),
     ("forja_ui_fin_fila", "void ()"),
+    ("forja_ui_desplazable", "void ()"),
+    ("forja_ui_fin_desplazable", "void ()"),
     ("forja_ui_color", "void (i64, i64, i64, i64)"),
     ("forja_ui_medida", "void (i64, i64)"),
     ("forja_ui_empujar_estilo", "void ()"),

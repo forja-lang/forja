@@ -441,7 +441,6 @@ name = "forja"
 version = "0.14.0"
 dependencies = [
  "criterion",
- "crossterm",
  "forja-bytecode",
  "forja-driver",
  "forja-fmt",
@@ -455,19 +454,15 @@ dependencies = [
  "forja-test-support",
  "forja-types",
  "forja-vm",
- "libc",
  "proptest",
  "rayon",
- "rusqlite",
  "rustls",
  "rustls-pki-types",
- "rustyline",
  "serde",
  "serde_json",
  "tokio",
  "tower-lsp",
  "webpki-roots 0.26.11",
- "winapi",
 ]
 
 [[package]]
@@ -526,6 +521,14 @@ name = "forja-fmt"
 version = "0.14.0"
 dependencies = [
  "forja-syntax",
+]
+
+[[package]]
+name = "forja-gui-rt"
+version = "0.14.0"
+dependencies = [
+ "cc",
+ "forja",
 ]
 
 [[package]]
@@ -613,6 +616,7 @@ name = "forja-rt"
 version = "0.14.0"
 dependencies = [
  "forja",
+ "forja-gui-rt",
 ]
 
 [[package]]

@@ -304,6 +304,15 @@ Cocoa en macOS), doble buffer de 32 bits, rasterizador propio con antialiasing,
 atlas de glifos, estilos apilables, imágenes jpg/png/bmp y latencia medida en
 ms por cuadro. No necesita Rust, Cargo ni GPU en tiempo de ejecución.
 
+La misma UI se puede ejecutar sin compilar con **`forja-rt-gui`**
+(`library/gui-rt`, `forja-gui-rt app.fa`) y compilar para **Android** como
+cdylib `NativeActivity` (`bash scripts/build-android.sh`, AAR con
+`bash scripts/build-aar.sh` y plantilla `library/gui-rt/android/`).
+El runtime incluye scroll táctil (`ui.desplazable`), hot reload TCP 7355,
+`std/android` (KeyStore, sensores, GPS, biometría, cámara/QR) y la API Java
+`com.forja.ForjaRuntime`/`ForjaSession` con sesiones persistentes y callbacks.
+`forja ejecutar app.fa` usa `forja-rt-gui` cuando detecta `std/ui`.
+
 > **Plataforma (multiplataforma de nacimiento):**
 > - **Windows**: ventana Win32 + GDI para rasterizar glifos una vez (al atlas);
 >   enlace `-lws2_32 -lgdi32`.

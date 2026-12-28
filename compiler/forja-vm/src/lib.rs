@@ -44,3 +44,25 @@ pub use gc_intrinsics::*;
 pub use jit_tiered::*;
 pub use modulo::{IdModulo, ModuloCache, ModuloInformacion, ModuloResolver};
 pub use vm_fast::ForjaFast;
+
+/// Proveedor de entrada externo (para hosts como la API Java de Android).
+pub mod entrada {
+    use std::sync::Mutex;
+
+    type Proveedor = Box<dyn Fn() -> Option<String> + Send + Sync>;
+    static PROVEEDOR: Mutex<Option<Proveedor>> = Mutex::new(None);
+
+    /// Instala o quita un proveedor para `leer()`. Devuelve `Some(valor)` si hay
+    /// proveedor (valor `Some(linea)` o `None` = fin de entrada); `None` si no
+    /// hay proveedor y hay que leer stdin.
+    pub fn leer_linea_externa() -> Option<Option<String>> {
+        let guard = PROVEEDOR.lock().ok()?;
+        guard.as_ref().map(|f| f())
+    }
+
+    pub fn fijar_proveedor(f: Option<Proveedor>) {
+        if let Ok(mut guard) = PROVEEDOR.lock() {
+            *guard = f;
+        }
+    }
+}

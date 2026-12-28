@@ -45,8 +45,9 @@ pub use forja_vm::ModuloCache as ModuleCache;
 #[deprecated(note = "usar `ModuloInformacion`")]
 pub use forja_vm::ModuloInformacion as ModuleInfo;
 pub use forja_vm::{
-    descriptor_clase, ffi, gc_intrinsics, jit_tiered, modulo, native_h2_core, native_registry,
-    paquete_resolver, pgo, registro, registry_remote, registry_server, stdlib_embedded, vm_fast,
+    descriptor_clase, entrada as vm_entrada, ffi, gc_intrinsics, jit_tiered, modulo,
+    native_h2_core, native_registry, paquete_resolver, pgo, registro, registry_remote,
+    registry_server, stdlib_embedded, vm_fast,
 };
 pub use forja_vm::{IdModulo, ModuloCache, ModuloInformacion};
 #[cfg(not(target_arch = "wasm32"))]
@@ -177,10 +178,23 @@ fn nombres_funciones_externas() -> Vec<String> {
 /// [`MotorEmision::Ir`] y [`MotorEmision::SoloAst`] quedan para paridad y
 /// benchmark.
 fn compilar_pipeline_nucleo_emision(
+    programa: ast::Programa,
+    motor: MotorEmision,
+    hay_imports: bool,
+    estricto: bool,
+) -> Result<(Vec<bytecode::Opcode>, Vec<bytecode::ContratoBytecode>), String> {
+    compilar_pipeline_nucleo_emision_con(programa, motor, hay_imports, estricto, false)
+}
+
+/// Variante que conserva declaraciones no usadas (para sesiones persistentes:
+/// las globales previas deben mantener su índice global aunque el código nuevo
+/// no las mencione).
+fn compilar_pipeline_nucleo_emision_con(
     mut programa: ast::Programa,
     motor: MotorEmision,
     hay_imports: bool,
     estricto: bool,
+    conservar_declaraciones: bool,
 ) -> Result<(Vec<bytecode::Opcode>, Vec<bytecode::ContratoBytecode>), String> {
     // FASE: cargar librerías de `importar externa` también en la ruta sin
     // resolución de módulos (`forja::ejecutar`), para que el enlace automático
@@ -238,7 +252,14 @@ fn compilar_pipeline_nucleo_emision(
 
     // FASE: Optimizaciones de AST — punto único (`optimizer_pipeline`).
     // Nivel básico: const-fold → dce → const-prop (mismo orden histórico).
-    let programa = optimizer_pipeline::PipelineAst::basico().ejecutar(programa);
+    let programa = if conservar_declaraciones {
+        optimizer_pipeline::PipelineAst::vacio()
+            .con(Box::new(optimizer::Optimizer::nuevo()))
+            .con(Box::new(optimizer::ConstPropagator::nuevo()))
+            .ejecutar(programa)
+    } else {
+        optimizer_pipeline::PipelineAst::basico().ejecutar(programa)
+    };
 
     // Variables globales (nivel superior) para `postprocesar_globales`.
     let globales: Vec<(String, bool)> = programa
@@ -875,6 +896,25 @@ pub fn compilar_pipeline_completa_desde(
 
     // FASE 3+: núcleo único del pipeline a bytecode (sin lógica duplicada).
     compilar_pipeline_nucleo(programa, tiene_imports(codigo_fuente))
+}
+
+/// Como [`compilar_pipeline_completa_desde`] pero sin DCE de AST: conserva
+/// funciones y variables globales aunque el fragmento no las use. Lo usa la
+/// sesión persistente de `forja-gui-rt` para que los índices globales no se
+/// desplacen entre llamadas.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn compilar_pipeline_completa_desde_sin_poda(
+    codigo_fuente: &str,
+    directorio_raiz: &std::path::Path,
+) -> Result<(Vec<bytecode::Opcode>, Vec<bytecode::ContratoBytecode>), String> {
+    let programa = resolver_imports(codigo_fuente, directorio_raiz)?;
+    compilar_pipeline_nucleo_emision_con(
+        programa,
+        MotorEmision::Auto,
+        tiene_imports(codigo_fuente),
+        crate::config::actual().estricto,
+        true,
+    )
 }
 
 /// Igual que [`compilar_pipeline_completa_desde`], pero con una sesión

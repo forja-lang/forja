@@ -192,6 +192,9 @@ jobs:
       - name: Compilar forja-rt
         shell: bash
         run: cargo build --locked -p forja-rt --release --target ${{ matrix.target }} --verbose
+      - name: Compilar forja-rt-gui (UI std/ui)
+        shell: bash
+        run: cargo build --locked -p forja-gui-rt --bin forja-rt-gui --release --target ${{ matrix.target }} --verbose
       # Instalador: MSI (WiX v5, la última sin el EULA de OSMF de v6+) + bundle
       # de Burn con la UI propia (ForjaBA, WPF sobre .NET Framework 4.8).
       - name: Compilar instalador (Windows x64)
@@ -200,7 +203,7 @@ jobs:
         run: |
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force -Path target/release | Out-Null
-          foreach ($exe in 'forja','forja-lsp','forja-dap','forja-rt') {
+          foreach ($exe in 'forja','forja-lsp','forja-dap','forja-rt','forja-rt-gui') {
             Copy-Item "$bin/$exe.exe" target/release/ -Force
           }
           dotnet tool install --global wix --version 5.0.2
@@ -224,7 +227,7 @@ jobs:
           PKG="forja-${VERSION}-${{ matrix.name }}"
           BIN="target/${{ matrix.target }}/release"
           mkdir -p "pack/$PKG"
-          cp "$BIN/forja" "$BIN/forja-lsp" "$BIN/forja-dap" "$BIN/forja-rt" "pack/$PKG/"
+          cp "$BIN/forja" "$BIN/forja-lsp" "$BIN/forja-dap" "$BIN/forja-rt" "$BIN/forja-rt-gui" "pack/$PKG/"
           cp -r library/std "pack/$PKG/stdlib"
           # Modo portable: config, manifiesto y reportes al lado del ejecutable.
           : > "pack/$PKG/forja.portable"
@@ -242,7 +245,7 @@ jobs:
           $pkg = "forja-$version-${{ matrix.name }}"
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force -Path "pack/$pkg" | Out-Null
-          Copy-Item "$bin/forja.exe","$bin/forja-lsp.exe","$bin/forja-dap.exe","$bin/forja-rt.exe" "pack/$pkg/"
+          Copy-Item "$bin/forja.exe","$bin/forja-lsp.exe","$bin/forja-dap.exe","$bin/forja-rt.exe","$bin/forja-rt-gui.exe" "pack/$pkg/"
           Copy-Item -Recurse library/std "pack/$pkg/stdlib"
           # Modo portable: config, manifiesto y reportes al lado del ejecutable.
           New-Item -ItemType File -Path "pack/$pkg/forja.portable" -Force | Out-Null
@@ -262,6 +265,37 @@ jobs:
           name: forja-${{ matrix.name }}
           path: dist/*
           if-no-files-found: warn
+
+  build-android-aar:
+    name: AAR Android (forja-gui-rt)
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    needs: [gate, version, elige-runner]
+    runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: android-aar
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27
+          add-to-path: false
+      - name: Compilar libs y AAR
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: bash scripts/build-aar.sh
+      - name: Upload AAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: forja-android-aar
+          path: dist/forja-gui-rt-*.aar
+          if-no-files-found: error
 
   build-wasm:
     name: Compilar WASM
@@ -310,7 +344,7 @@ jobs:
   release:
     name: Crear versión
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    needs: [version, build, build-wasm, elige-runner]
+    needs: [version, build, build-android-aar, build-wasm, elige-runner]
     permissions:
       contents: write
       attestations: write
@@ -332,7 +366,7 @@ jobs:
           mkdir -p dist
           # 1) Paquetes precompilados por plataforma
           #    (forja-<version>-<linux-x64|linux-arm64|windows-x64|macos-x64|macos-arm64>.tar.gz|.zip)
-          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-x64.exe' -o -name 'forja-installer-*-x64.msi' \) -exec cp -v {} dist/ \;
+          find artifacts -type f \( -name 'forja-*.tar.gz' -o -name 'forja-*.zip' -o -name 'forja-setup-x64.exe' -o -name 'forja-installer-*-x64.msi' -o -name 'forja-gui-rt-*.aar' \) -exec cp -v {} dist/ \;
           # 2) stdlib portable (actualizaciones manuales)
           if [ -d library/std ]; then
             mkdir -p pack-stdlib/forja-stdlib

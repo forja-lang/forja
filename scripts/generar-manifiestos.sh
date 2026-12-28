@@ -43,7 +43,7 @@ cat > "${DIST}/forja-${VERSION}.scoop.json" <<JSON
       "hash": "${ZIP_HASH}"
     }
   },
-  "bin": ["forja.exe", "forja-lsp.exe", "forja-dap.exe", "forja-rt.exe"],
+  "bin": ["forja.exe", "forja-lsp.exe", "forja-dap.exe", "forja-rt.exe", "forja-rt-gui.exe"],
   "checkver": { "github": "https://github.com/${REPO}" },
   "autoupdate": {
     "architecture": {
@@ -83,6 +83,7 @@ Commands:
   - forja-lsp
   - forja-dap
   - forja-rt
+  - forja-rt-gui
 ReleaseDate: $(date -u +%Y-%m-%d)
 Installers:
   - Architecture: x64

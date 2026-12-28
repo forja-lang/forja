@@ -79,6 +79,31 @@ pub(crate) fn cmd_construir(args: &[String]) {
             println!("✅ AOT nativo: {salida}");
             return;
         }
+        // Fallback para apps std/ui: stub `forja-rt-gui` + bytecode FBC.
+        if crate::commands::usa_ui_inmediata(&fuente) {
+            let directorio = Path::new(&entrada)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            let resultado = forja::compilar_pipeline_completa_desde(&fuente, directorio)
+                .map_err(|e| e.to_string())
+                .and_then(|(codigos, _contratos)| {
+                    let codigos = forja::bytecode::sanitizar_para_serializacion(&codigos);
+                    let fbc = forja::bytecode::serializar_bytecode(&codigos);
+                    forja_driver::aot::generar_ejecutable_con_stub(&fbc, &salida, "forja-rt-gui")?;
+                    Ok(fbc.len())
+                });
+            match resultado {
+                Ok(n) => {
+                    println!("✅ App GUI (runtime): {salida} ({n} bytes de bytecode)");
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("❌ No se pudo empaquetar la app GUI: {e}");
+                    process::exit(1);
+                }
+            }
+        }
     }
 
     // Fallback: ejecutable autónomo con bytecode embebido (stub forja-rt).

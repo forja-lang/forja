@@ -19,6 +19,7 @@ members = [
     "compiler/forja-lint",
     "library/wasm",
     "library/rt",
+    "library/gui-rt",
     "src/bootstrap",
     "src/tools/forja-cli",
     "src/tools/forja-lsp",
@@ -85,6 +86,15 @@ inherits = "release"
 opt-level = "z"
 panic = "abort"
 strip = "symbols"
+
+# Perfil para las libs Android (mismo objetivo de tamaño que `dist`, ThinLTO
+# para no pagar LTO fat en cada ABI).
+[profile.dist-android]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = "symbols"
+lto = "thin"
 
 # perfil de benchmarks. Hereda la optimización de release pero con LTO
 # más ligera y más unidades de código para que `cargo bench` (regresión de

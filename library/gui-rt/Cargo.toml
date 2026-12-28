@@ -1,0 +1,30 @@
+[package]
+name = "forja-gui-rt"
+version.workspace = true
+edition = "2021"
+description = "Runtime de la UI inmediata nativa de Forja (std/ui) con soporte Android"
+authors = ["forja-lang"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/forja-lang/forja"
+publish = false
+
+[lib]
+name = "forja_gui_rt"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["cli"]
+# El binario `forja-rt-gui` sólo aplica a escritorio; Android usa la cdylib.
+cli = []
+
+[[bin]]
+name = "forja-rt-gui"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+forja = { path = "../../compiler/forja", default-features = false }
+
+[build-dependencies]
+cc = "1"

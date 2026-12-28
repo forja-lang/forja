@@ -805,14 +805,22 @@ impl ForjaFast {
                     self.ip += 1;
                 }
                 Uop::LeerLinea => {
-                    let mut crudo = String::new();
-                    // Sin prompt: el programa decide qué escribir (la ruta de
-                    // codigos tampoco lo imprime) y así las dos VM coinciden.
-                    let leidos = std::io::stdin().read_line(&mut crudo).unwrap_or(0);
-                    match crate::vm_fast::ops_io::texto_de_lectura(leidos, &crudo) {
+                    let externa = crate::entrada::leer_linea_externa();
+                    let linea: Option<String> = match externa {
+                        Some(v) => v.map(|s| s.trim().to_string()),
+                        None => {
+                            let mut crudo = String::new();
+                            // Sin prompt: el programa decide qué escribir (la ruta de
+                            // codigos tampoco lo imprime) y así las dos VM coinciden.
+                            let leidos = std::io::stdin().read_line(&mut crudo).unwrap_or(0);
+                            crate::vm_fast::ops_io::texto_de_lectura(leidos, &crudo)
+                                .map(|s| s.to_string())
+                        }
+                    };
+                    match linea {
                         None => self.empujar_valor(ValorFast::nulo()),
                         Some(t) => {
-                            let idx = self.reservar_texto(Arc::from(t));
+                            let idx = self.reservar_texto(Arc::from(t.as_str()));
                             self.empujar_valor(ValorFast::texto(idx));
                         }
                     }

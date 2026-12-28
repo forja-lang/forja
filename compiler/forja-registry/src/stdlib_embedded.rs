@@ -62,6 +62,7 @@ pub const TLS: &str = include_str!("../../../library/std/tls.fa");
 pub const TRABAJOS: &str = include_str!("../../../library/std/trabajos.fa");
 pub const TOML: &str = include_str!("../../../library/std/toml.fa");
 pub const TUI: &str = include_str!("../../../library/std/tui.fa");
+pub const UI: &str = include_str!("../../../library/std/ui.fa");
 pub const URL: &str = include_str!("../../../library/std/url.fa");
 pub const VISTA: &str = include_str!("../../../library/std/vista.fa");
 pub const WEBSOCKET: &str = include_str!("../../../library/std/websocket.fa");
@@ -293,6 +294,10 @@ pub const MODULOS: &[ModuloEmbebido] = &[
     ModuloEmbebido {
         nombre: "std/tui",
         fuente: TUI,
+    },
+    ModuloEmbebido {
+        nombre: "std/ui",
+        fuente: UI,
     },
     ModuloEmbebido {
         nombre: "std/url",
