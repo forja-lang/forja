@@ -1188,9 +1188,10 @@ fn desinstalar_interno() -> Result<(), String> {
 
     if interactivo {
         println!(
-            "  {} {}",
+            "  {} v{} en {}",
             pintar(color::NEGRITA, "Forja"),
-            format!("v{} en {}", manifiesto.version, dir.display())
+            manifiesto.version,
+            dir.display()
         );
         if !confirmar("¿Desinstalar Forja y sus componentes?", false) {
             println!("  Desinstalación cancelada.");
@@ -1236,7 +1237,7 @@ fn desinstalar_interno() -> Result<(), String> {
     #[cfg(windows)]
     {
         let _ = quitar_path_windows(&dir);
-        if env_booleano("FORJA_SIN_ASOCIAR").unwrap_or(false) == false {
+        if !env_booleano("FORJA_SIN_ASOCIAR").unwrap_or(false) {
             quitar_asociacion_fa();
         }
     }
@@ -1405,10 +1406,10 @@ fn ejecutar_cli_interno() -> Result<(), String> {
 
     println!();
     println!(
-        "  {} {} {}",
+        "  {} {} v{version} en {}",
         pintar(color::VERDE, "🎉"),
         pintar(color::NEGRITA, "Forja instalado:"),
-        format!("v{version} en {}", dir.display())
+        dir.display()
     );
     println!(
         "  {} Probá: {}",
