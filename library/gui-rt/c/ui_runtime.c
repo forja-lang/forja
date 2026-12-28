@@ -804,14 +804,19 @@ static int32_t forja_android_on_input(struct android_app *app, AInputEvent *ev) 
 
 static int forja_android_crear_ventana_impl(void) {
     if (!forja_android_app) return 0;
+    int intentos = 0;
     while ((!forja_android_app->window || forja_android_app->destroyRequested)
            && !forja_android_app->destroyRequested) {
         int events = 0;
         void *datos = NULL;
-        int ident = ALooper_pollOnce(-1, NULL, &events, &datos);
+        int ident = ALooper_pollOnce(100, NULL, &events, &datos);
         if (ident >= 0 && datos) {
             struct android_poll_source *src = (struct android_poll_source *)datos;
             if (src->process) src->process(forja_android_app, src);
+        }
+        if (++intentos > 80) { /* 8 s sin superficie: no colgar la app */
+            forja_android_log("sin ventana ANativeWindow tras 8 s");
+            return 0;
         }
     }
     if (!forja_android_app->window || forja_android_app->destroyRequested) return 0;
