@@ -76,6 +76,16 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   persistiendo entre reinicios (`seguro=secreto_forja`), almacenamiento,
   portapapeles, batería y `permiso_verificar`; toast/vibración/orientación/
   notificación se ejecutaron sin excepciones.
+- **Android en teléfono físico (POCO M7 Pro 5G, Android 16 / API 36, arm64)**:
+  validados GPS con fix real (~12.7 m), sensores, batería, notificaciones
+  (canal + `dumpsys`), KeyStore AES/GCM y almacenamiento/portapapeles
+  persistentes, biometría real (`bio=verdadero`), UI táctil, scroll con 100
+  filas, hot reload por `forja transmitir` + `adb forward`, foto 3072×4096 y
+  API Java (`ForjaRuntime`/`ForjaSession`, sesiones persistentes, callbacks,
+  `evaluar`, bytecode). Se corrigió el decoder QR para fotos 12MP con moiré:
+  reduce por promedio de área y prueba 1200/800/1400 px; una foto real del QR
+  devolvió `hola qr desde camara real forja`. El AAR 0.14.2 se reconstruyó con
+  `llvm-ar`/`llvm-ranlib` del NDK para las 4 ABIs.
 - **CI**: job `gui-macos` para compilar/probar `forja-gui-rt` en macOS
   (Cocoa/Objective-C) y test automático del protocolo `FHR1` de hot reload.
 
