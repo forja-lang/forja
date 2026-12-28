@@ -151,5 +151,8 @@ persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
   inspeccionaron en pantalla.
 - El escalado por densidad dibuja en resolución lógica y deja que
   SurfaceFlinger escale (texto levemente suavizado en densidad muy alta).
-- En el dispositivo Android 11 de prueba, las llamadas al `Handler` principal
-  agotaron timeout y cayeron al fallback; validar en un teléfono real.
+- En emulador API 30 con cámara `virtualscene`, el preview muestra un QR
+  generado en la escena, pero Camera2 se cuelga al capturar
+  (`Camera3-Stream: timestamp ... is not increasing`); el escaneo cámara→QR
+  real queda para un teléfono físico (el decodificador ZXing con bitmap sí está
+  verificado).
