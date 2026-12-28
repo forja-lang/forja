@@ -89,6 +89,19 @@ fn main() {
             .join("toolchains/llvm/prebuilt")
             .join(host_tag)
             .join("bin");
+        let exe = if cfg!(target_os = "windows") {
+            ".exe"
+        } else {
+            ""
+        };
+        let ar = bin.join(format!("llvm-ar{exe}"));
+        let ranlib = bin.join(format!("llvm-ranlib{exe}"));
+        if ar.is_file() {
+            build.archiver(ar);
+        }
+        if ranlib.is_file() {
+            build.ranlib(ranlib);
+        }
         let cc_name = format!("CC_{}", target.replace(['-', '.'], "_"));
         let cc_lower = cc_name.to_lowercase();
         if env::var(&cc_name).is_err() && env::var(&cc_lower).is_err() && !clang_target.is_empty() {

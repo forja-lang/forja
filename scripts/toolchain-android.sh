@@ -66,7 +66,13 @@ _export_target() {
         echo "ERROR: falta el compilador $clang" >&2
         return 1
     fi
+    local ar="$_bin/llvm-ar"
+    [ -f "$ar.exe" ] && ar="$ar.exe"
+    local ranlib="$_bin/llvm-ranlib"
+    [ -f "$ranlib.exe" ] && ranlib="$ranlib.exe"
     export "CC_${triple//-/_}=$clang"
+    export "AR_${triple//-/_}=$ar"
+    export "RANLIB_${triple//-/_}=$ranlib"
     export "CARGO_TARGET_${envupper}_LINKER=$clang"
     export "CARGO_TARGET_${envupper}_RUSTFLAGS=-C link-arg=-Wl,--no-undefined"
 }
