@@ -129,6 +129,14 @@ fn motivo_exclusion(nombre: &str, fuente: &str) -> Option<String> {
 fn ejemplos() -> Vec<(String, PathBuf)> {
     forja_test_support::ejemplos_fa()
         .into_iter()
+        // La app Tareas es un proyecto con módulos locales (`db`, `m3`);
+        // se ejecuta desde su carpeta y no tiene golden de ejemplo suelto.
+        .filter(|p| {
+            p.parent()
+                .and_then(|d| d.file_name())
+                .and_then(|n| n.to_str())
+                != Some("tareas")
+        })
         .map(|p| {
             let nombre = p.file_name().unwrap().to_string_lossy().to_string();
             (nombre, p)

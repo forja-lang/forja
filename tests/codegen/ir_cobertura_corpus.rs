@@ -36,6 +36,10 @@ const NO_COMPILAN: &[&str] = &[
     "206_gui_contador.fa",
     "305_feedback.fa",
     "306_navegacion.fa",
+    // App Tareas: importa módulos locales (`db`/`m3`) relativos a su carpeta;
+    // el corpus la compila desde la raíz del repo, donde esos imports no resuelven.
+    "main.fa",
+    "prueba_db.fa",
 ];
 
 /// Ejemplos que dependen de la stdlib de red con FFI de Unix: compilan en
@@ -151,8 +155,8 @@ fn corpus_completo_por_ir_sin_fallback() {
 /// de arreglos por índice (`variable a = []` + `a[i] = v`) y la renumeración
 /// del índice en `Instruccion::FijarElemento`/`FijarValorDeMapa`.
 const DIVERGENCIAS_CONOCIDAS: &[&str] = &[
-    // 167: bug del backend AST con la raíz de Newton en decimales (plan4).
-    "167_estadistica.fa",
+    // 167 ya converge: se corrigió el formato de decimales del formateador y
+    // la raíz de Newton coincide entre AST e IR.
     // 732 ya converge: el tipo estático anotado por `IdValor` se filtraba
     // entre cuerpos (los ids empiezan en 0 en cada uno) y `arr[i]` se emitía
     // como `ObtenerValorDeMapa` → nulo. Ver

@@ -282,6 +282,12 @@ fn todos_los_ejemplos_tienen_contrato_de_salida() {
     archivos_fa(&raiz().join("ejemplos"), &mut ejemplos);
     let mut faltan = Vec::new();
     for ruta in &ejemplos {
+        let rel = ruta.strip_prefix(raiz()).unwrap_or(ruta);
+        // La app Tareas es un proyecto aparte con módulos y pruebas propios
+        // (`prueba_db.fa`); no es un ejemplo de contrato de salida único.
+        if rel.starts_with("ejemplos/tareas") {
+            continue;
+        }
         let fuente = leer(ruta);
         if !fuente.contains("asegurar_salida(") {
             faltan.push(

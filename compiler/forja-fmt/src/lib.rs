@@ -723,7 +723,14 @@ impl Formatter {
     fn expresion_a_texto(&mut self, expr: &Expresion) -> String {
         match expr {
             Expresion::LiteralNumero(n) => n.to_string(),
-            Expresion::LiteralDecimal(d) => d.to_string(),
+            Expresion::LiteralDecimal(d) => {
+                let s = d.to_string();
+                if s.contains('.') || s.contains('e') || s.contains('E') {
+                    s
+                } else {
+                    format!("{s}.0")
+                }
+            }
             Expresion::LiteralExacto(coeff, scale) => {
                 if *scale == 0 {
                     coeff.to_string()
@@ -1064,6 +1071,19 @@ mod tests {
     #[test]
     fn test_idempotencia_constante() {
         assert_idempotente("constante PI: Decimal = 2.5\n");
+    }
+
+    #[test]
+    fn test_decimal_conserva_punto() {
+        let salida = formatear("variable x = 0.0\nvariable y = 1.0\n");
+        assert!(
+            salida.contains("0.0"),
+            "se perdió el decimal 0.0:\n{salida}"
+        );
+        assert!(
+            salida.contains("1.0"),
+            "se perdió el decimal 1.0:\n{salida}"
+        );
     }
 
     #[test]

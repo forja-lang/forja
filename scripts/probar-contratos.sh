@@ -20,6 +20,10 @@ if [ -z "$FORJA" ]; then
     cargo build -q -p forja-cli --bin forja || exit 1
     FORJA="target/debug/forja"
 fi
+case "$FORJA" in
+    /*) ;;
+    *) FORJA="$PWD/$FORJA" ;;
+esac
 
 fallos=0
 total=0
@@ -101,7 +105,12 @@ for archivo in $(find ejemplos -name '*.fa' | sort); do
         continue
     fi
     total=$((total + 1))
-    salida="$(FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$archivo" 2>&1)"
+    if [ "$(dirname "$archivo")" = "ejemplos/tareas" ]; then
+        # App con módulos locales (`db`, `m3`): se ejecuta desde su carpeta.
+        salida="$(cd "$(dirname "$archivo")" && FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$(basename "$archivo")" 2>&1)"
+    else
+        salida="$(FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$archivo" 2>&1)"
+    fi
     estado=$?
     if [ $estado -ne 0 ]; then
         fallos=$((fallos + 1))
@@ -109,6 +118,7 @@ for archivo in $(find ejemplos -name '*.fa' | sort); do
         echo "$salida" | sed 's/^/   /'
     fi
 done
+rm -f demo.xhb demo.xhb.json
 if [ $fallos -eq 0 ]; then echo "✅ ejemplos sin golden ejecutados con sus contratos"; fi
 
 echo

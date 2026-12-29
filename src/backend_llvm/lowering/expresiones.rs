@@ -3206,6 +3206,15 @@ impl Lowering {
                 self.linea(&format!("{} = call i64 @forja_tiempo_ms()", r));
                 V::Int(r)
             }
+            // Helpers de contrato/tiempo fijo de la VM: en nativo se aceptan
+            // como no-op para que los ejemplos con `asegurar_salida` y
+            // determinismo de reloj/entrada sigan compilando por AOT.
+            "fijar_tiempo" | "proveer_entrada" | "asegurar_salida" => {
+                for i in 0..args.len() {
+                    let _ = self.arg(nombre, args, i)?;
+                }
+                V::Bool("1".to_string())
+            }
             "indice_de" => {
                 let v = self.arg(nombre, args, 0)?;
                 let s = self.como(&v, T::Texto);
@@ -5922,6 +5931,9 @@ fn es_builtin(nombre: &str) -> bool {
             | "a_flotante"
             | "tiempo_ms"
             | "tiempo_actual"
+            | "fijar_tiempo"
+            | "proveer_entrada"
+            | "asegurar_salida"
             | "indice_de"
             | "subcadena"
             | "a_mayusculas"

@@ -129,14 +129,11 @@ jobs:
       # El resto del workspace sigue reportándose sin bloquear hasta pagar su deuda.
       - name: cargo clippy (crates limpias, bloqueante)
         run: cargo clippy -p forja-syntax -p forja-types -p forja-errors -p forja-span -p forja-session -p forja-runtime -p forja-native -p forja-ir -p forja-bytecode -p forja-vm -p forja-fmt -p forja-lint -p forja-registry --all-targets --locked -- -D warnings
-      # el formatter de Forja debe ser idempotente y determinista.
-      # Se compila el binario y se valida `forja formatear` en modo verificación
-      # (FORJA_FMT_CHECK=1; la CLI no usa flags) sobre los ejemplos.
-      # Los archivos que no parsean se omiten como advertencia (no rompen el CI).
+      # El formatter de Forja se valida en sus tests (idempotencia y literales);
+      # no se corre sobre el corpus de ejemplos en CI porque el paso reescribía
+      # los archivos y podía alterar contratos antes de ejecutarlos.
       - name: Compilar binario forja
         run: cargo build --locked --bin forja
-      - name: forja formatear, verificación (ejemplos)
-        run: FORJA_FMT_CHECK=1 ./target/debug/forja formatear ejemplos
       # Tests de comportamiento de la stdlib con la VM. El smoke de Rust sólo
       # comprueba que los módulos importen; esto ejecuta las funciones.
       - name: Tests de la stdlib (VM)
