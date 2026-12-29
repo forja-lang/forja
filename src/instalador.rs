@@ -67,15 +67,15 @@ fn pintar(codigo: &str, texto: &str) -> String {
 }
 
 fn paso_correcto(mensaje: &str) {
-    println!("  {} {}", pintar(color::VERDE, "✔"), mensaje);
+    println!("  {} {}", pintar(color::VERDE, "[OK]"), mensaje);
 }
 
 fn paso_informacion(mensaje: &str) {
-    println!("  {} {}", pintar(color::CYAN, "›"), mensaje);
+    println!("  {} {}", pintar(color::CYAN, "[INFO]"), mensaje);
 }
 
 fn paso_aviso(mensaje: &str) {
-    println!("  {} {}", pintar(color::AMARILLO, "!"), mensaje);
+    println!("  {} {}", pintar(color::AMARILLO, "[AVISO]"), mensaje);
 }
 
 fn env_no_vacio(nombre: &str) -> Option<String> {
@@ -96,9 +96,8 @@ fn env_booleano(nombre: &str) -> Option<bool> {
 
 fn pregunta(texto: &str, defecto: &str) -> String {
     print!(
-        "{} {} {}: ",
-        pintar(color::CYAN, "?"),
-        texto,
+        "{} {}: ",
+        pintar(color::CYAN, texto),
         pintar(color::GRIS, &format!("[{defecto}]"))
     );
     let _ = io::stdout().flush();
@@ -373,7 +372,7 @@ fn dibujar_barra(etiqueta: &str, actual: u64, total: u64, inicio: Instant, con_c
     if let Some(p) = pct {
         linea.push_str(&format!("{:>3.0}% ", p));
     } else {
-        linea.push_str("  …  ");
+        linea.push_str("  ...  ");
     }
     linea.push_str(&format!(
         "{} / {}",
@@ -409,7 +408,7 @@ pub(crate) fn descargar_con_progreso(
     let tty = io::stdout().is_terminal();
     if !tty {
         paso_informacion(&format!(
-            "Descargando {etiqueta}{}…",
+            "Descargando {etiqueta}{}...",
             total
                 .map(|t| format!(" ({})", formatear_tamano(t)))
                 .unwrap_or_default()
@@ -477,7 +476,7 @@ pub(crate) fn descargar_con_progreso(
         let n = fs::metadata(destino).map(|m| m.len()).unwrap_or(0);
         println!(
             "  {} {} ({})",
-            pintar(color::VERDE, "✔"),
+            pintar(color::VERDE, "[OK]"),
             etiqueta,
             formatear_tamano(n)
         );
@@ -999,7 +998,7 @@ pub fn instalar(opciones: &Opciones) -> Result<String, String> {
 fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String, String> {
     let plat = plataforma_nombre()?;
     paso_informacion(&format!(
-        "Forja {} · {} · {}",
+        "Forja {} - {} - {}",
         release.version, plat, release.asset.nombre
     ));
 
@@ -1178,7 +1177,7 @@ pub fn desinstalar() -> i32 {
     match desinstalar_interno() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("\n  {} {}", pintar(color::ROJO, "✖"), e);
+            eprintln!("\n  {} {}", pintar(color::ROJO, "[ERROR]"), e);
             1
         }
     }
@@ -1270,7 +1269,7 @@ fn desinstalar_interno() -> Result<(), String> {
 
     println!(
         "  {} Forja se desinstaló de {}",
-        pintar(color::VERDE, "✔"),
+        pintar(color::VERDE, "[OK]"),
         directorio.display()
     );
     Ok(())
@@ -1282,7 +1281,7 @@ pub fn ejecutar_cli() -> i32 {
     match ejecutar_cli_interno() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("\n  {} {}", pintar(color::ROJO, "✖"), e);
+            eprintln!("\n  {} {}", pintar(color::ROJO, "[ERROR]"), e);
             1
         }
     }
@@ -1296,8 +1295,8 @@ fn ejecutar_cli_interno() -> Result<(), String> {
     println!();
     println!(
         "  {} {}",
-        pintar(color::NEGRITA, "🔥 Forja"),
-        pintar(color::GRIS, "· instalador nativo")
+        pintar(color::NEGRITA, "Forja"),
+        pintar(color::GRIS, "- instalador nativo")
     );
 
     let version_pedida = env_no_vacio("FORJA_VERSION").unwrap_or_else(|| "latest".to_string());
@@ -1305,7 +1304,7 @@ fn ejecutar_cli_interno() -> Result<(), String> {
     let plat = plataforma_nombre()?;
     println!(
         "  {} Forja {} para {}",
-        pintar(color::CYAN, "›"),
+        pintar(color::CYAN, ">"),
         pintar(color::NEGRITA, &release.version),
         plat
     );
@@ -1340,16 +1339,16 @@ fn ejecutar_cli_interno() -> Result<(), String> {
 
         println!("  Componentes:");
         println!(
-            "    {} Core       — forja + biblioteca estándar",
-            pintar(color::VERDE, "●")
+            "    {} Core       - forja + biblioteca estándar",
+            pintar(color::VERDE, "[x]")
         );
-        println!("    {} LSP        — forja-lsp", pintar(color::VERDE, "●"));
-        println!("    {} Depurador  — forja-dap", pintar(color::VERDE, "●"));
+        println!("    {} LSP        - forja-lsp", pintar(color::VERDE, "[x]"));
+        println!("    {} Depurador  - forja-dap", pintar(color::VERDE, "[x]"));
         println!(
-            "    {} Runtime    — forja-rt + forja-rt-gui",
-            pintar(color::VERDE, "●")
+            "    {} Runtime    - forja-rt + forja-rt-gui",
+            pintar(color::VERDE, "[x]")
         );
-        println!("    {} Ejemplos", pintar(color::VERDE, "●"));
+        println!("    {} Ejemplos", pintar(color::VERDE, "[x]"));
         let defecto_comp = texto_componentes(&features);
         let entrada = pregunta(
             "Componentes (todo, o lista: core,lsp,dap,rt,ejemplos)",
@@ -1369,24 +1368,10 @@ fn ejecutar_cli_interno() -> Result<(), String> {
         }
 
         println!();
-        println!(
-            "  {} {:>10}: {}",
-            pintar(color::GRIS, "Versión"),
-            "",
-            release.version
-        );
-        println!(
-            "  {} {:>10}: {}",
-            pintar(color::GRIS, "Carpeta"),
-            "",
-            directorio.display()
-        );
-        println!(
-            "  {} {:>10}: {}",
-            pintar(color::GRIS, "Componentes"),
-            "",
-            features.join(", ")
-        );
+        let etiqueta = |texto: &str| pintar(color::GRIS, &format!("{texto:<12}"));
+        println!("  {}: {}", etiqueta("Versión"), release.version);
+        println!("  {}: {}", etiqueta("Carpeta"), directorio.display());
+        println!("  {}: {}", etiqueta("Componentes"), features.join(", "));
         if !confirmar("¿Instalar Forja ahora?", true) {
             println!("  Instalación cancelada.");
             return Ok(());
@@ -1414,13 +1399,13 @@ fn ejecutar_cli_interno() -> Result<(), String> {
     println!();
     println!(
         "  {} {} v{version} en {}",
-        pintar(color::VERDE, "🎉"),
+        pintar(color::VERDE, "[OK]"),
         pintar(color::NEGRITA, "Forja instalado:"),
         directorio.display()
     );
     println!(
         "  {} Probá: {}",
-        pintar(color::GRIS, "→"),
+        pintar(color::GRIS, "->"),
         pintar(color::CYAN, "forja ayuda")
     );
     Ok(())
