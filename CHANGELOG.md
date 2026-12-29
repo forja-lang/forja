@@ -8,7 +8,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar] - 2026-12-28 (65)
 
 - **App Tareas refactorizada en el nuevo `std/ui` con theme Material 3 Compose**:
-  `apps/tareas` reescrita con el theme `m3.fa` estilo Jetpack Compose Android
+  `ejemplos/tareas` reescrita con el theme `m3.fa` estilo Jetpack Compose Android
   (paleta baseline M3, tarjetas tonales, `FilledButton`/`FilledTonalButton`/
   `TextButton`, `ExtendedFAB`, `FilterChip`, `OutlinedTextField`, navegación
   con indicador pill, `LinearProgressIndicator`, `Snackbar` y tipografía
