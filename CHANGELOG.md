@@ -7,6 +7,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-28 (65)
 
+- **CI macOS**: los tests de `forja-gui-rt` (Cocoa/Objective-C) corren como paso
+  del job `build-and-test` en macOS en vez de un job `gui-macos` aparte, para
+  que sigan la misma matriz, caché y dependencias que el resto de la validación.
 - **App Tareas refactorizada en el nuevo `std/ui` con theme Material 3 Compose**:
   `ejemplos/tareas` reescrita con el theme `m3.fa` estilo Jetpack Compose Android
   (paleta baseline M3, tarjetas tonales, `FilledButton`/`FilledTonalButton`/

@@ -127,9 +127,9 @@ Clases `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult`,
   `forja transmitir` + `adb forward`, foto de cámara 3072×4096 y decodificación
   de una foto real de QR (`hola qr desde camara real forja`) con reducción por
   promedio de área (fotos 12MP con moiré fallaban con `createScaledBitmap`).
-- CI: jobs `android-check` (4 ABIs), `gui-macos` (compila/prueba en macOS) y
-  `build-android-aar` en CD; `scripts/validate-release-workflow.sh` valida los
-  workflows.
+- CI: job `android-check` (4 ABIs) y tests de `forja-gui-rt` en macOS dentro de
+  `build-and-test`; `build-android-aar` en CD;
+  `scripts/validate-release-workflow.sh` valida los workflows.
 
 ## Limitaciones conocidas
 
@@ -141,6 +141,6 @@ Clases `com.forja.ForjaRuntime`, `ForjaSession`, `ForjaResult`,
   validaron. El escaneo QR en pantalla depende del enfoque/moiré: el
   decodificador prueba varios tamaños con promedio de área y requiere que la
   foto capture el QR enfocado.
-- macOS/Cocoa está cubierto por el job `gui-macos` y por compilación
-  Objective-C en `build.rs` (`Cocoa`, `CoreGraphics`, `CoreFoundation`), pero no
-  se ejecutó en un host macOS local.
+- macOS/Cocoa está cubierto por los tests de `build-and-test` en macOS y por la
+  compilación Objective-C en `build.rs` (`Cocoa`, `CoreGraphics`,
+  `CoreFoundation`), pero no se ejecutó en un host macOS local.

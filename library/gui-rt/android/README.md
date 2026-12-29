@@ -126,8 +126,8 @@ persistente real) y permite callbacks `setOutputCallback(Consumer<String>)` /
   `almacenamiento_*`, `clipboard_*`, batería, `permiso_verificar` y llamadas de
   toast/vibración/orientación/notificación sin excepciones.
 - `cargo test -p forja-gui-rt --locked` en Windows y Linux/WSL (headless, scroll
-  y protocolo FHR1); jobs de CI `android-check` (4 ABIs), `gui-macos` y
-  `build-android-aar` en CD.
+  y protocolo FHR1); job de CI `android-check` (4 ABIs) y tests de
+  `forja-gui-rt` en macOS dentro de `build-and-test`; `build-android-aar` en CD.
 - **Teléfono físico POCO M7 Pro 5G (Android 16 / API 36, arm64)**: GPS con fix
   real (~12.7 m), sensores, batería, notificaciones, KeyStore AES/GCM y
   almacenamiento/portapapeles persistentes, biometría real (`bio=verdadero`),

@@ -359,8 +359,9 @@ El runtime incluye:
   hot reload vía CLI + `adb forward`, foto real, decodificación QR con bitmap
   real, sensores, biometría con PIN y KeyStore/almacenamiento/portapapeles
   persistentes (arm64 Tinydroid). Quedan para hardware físico GPS con fix, QR
-  impreso y biometría real. CI incluye `android-check` (4 ABIs) y `gui-macos`;
-  CD empaqueta el AAR (`build-android-aar`).
+  impreso y biometría real. CI incluye `android-check` (4 ABIs) y tests de
+  `forja-gui-rt` en macOS dentro de `build-and-test`; CD empaqueta el AAR
+  (`build-android-aar`).
 
 ```bash
 # Escritorio
@@ -388,8 +389,8 @@ bash scripts/build-aar.sh
 > - **macOS**: ventana Cocoa/AppKit con Objective-C (el runtime se escribe como
 >   `forja_rt.m` automáticamente); glifos e imágenes con `stb_truetype` (fuentes
 >   del sistema) y `stb_image`; enlace con los frameworks `Cocoa`,
->   `CoreGraphics` y `CoreFoundation`; el job `gui-macos` compila y prueba el
->   crate en macOS.
+>   `CoreGraphics` y `CoreFoundation`; el job macOS de `build-and-test`
+>   compila y prueba el crate en macOS.
 > - **Android**: `libforja_gui_rt.so` sobre `ANativeWindow` con
 >   `ForjaActivity`/`ForjaPuente`, render software, densidad, inmersivo,
 >   pausa/reanudación, táctil/teclado virtual/scroll, `std/android`, cámara/QR,

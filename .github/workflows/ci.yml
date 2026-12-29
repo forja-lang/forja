@@ -415,6 +415,9 @@ jobs:
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
         run: cargo test --locked --verbose
+      - name: Tests de forja-gui-rt (Cocoa/Objective-C, macOS)
+        if: runner.os == 'macOS'
+        run: cargo test -p forja-gui-rt --locked --verbose
       # `runtime::gc_stress::gc_soak_sin_fugas` corre por defecto (250k iteraciones,
       # ~0.4 s release); para el soak largo de ~30 min se sube
       # `FORJA_GC_SOAK_ITERS=20000000` en una corrida aparte.
@@ -448,24 +451,6 @@ jobs:
           cargo check --locked --verbose \
             -p forja-wasm \
             --target wasm32-unknown-unknown
-
-  gui-macos:
-    name: forja-gui-rt (macOS)
-    needs: [cambios]
-    if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Rust Cache
-        uses: swatinem/rust-cache@v2
-        with:
-          key: gui-macos
-          cache-on-failure: true
-      - name: Tests de forja-gui-rt (Cocoa/Objective-C)
-        run: cargo test -p forja-gui-rt --locked --verbose
 
   android-check:
     name: Android (${{ matrix.target }})
