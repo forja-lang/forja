@@ -289,6 +289,11 @@ fn todos_los_ejemplos_tienen_contrato_de_salida() {
             continue;
         }
         let fuente = leer(ruta);
+        // Los ejemplos con hilos/canales tienen orden de salida no determinista;
+        // se validan por ejecución sin contrato exacto (como en golden_runner).
+        if fuente.contains("hilo {") || fuente.contains("canal(") {
+            continue;
+        }
         if !fuente.contains("asegurar_salida(") {
             faltan.push(
                 ruta.strip_prefix(raiz())

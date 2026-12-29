@@ -107,7 +107,7 @@ for archivo in $(find ejemplos -name '*.fa' | sort); do
     total=$((total + 1))
     if [ "$(dirname "$archivo")" = "ejemplos/tareas" ]; then
         # App con módulos locales (`db`, `m3`): se ejecuta desde su carpeta.
-        salida="$(cd "$(dirname "$archivo")" && FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$(basename "$archivo")" 2>&1)"
+        salida="$(cd "$(dirname "$archivo")" && FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$(basename "$archivo")" 2>&1; rm -f forja.yaml)"
     else
         salida="$(FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$archivo" 2>&1)"
     fi
