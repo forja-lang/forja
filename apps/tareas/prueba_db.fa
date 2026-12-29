@@ -1,0 +1,93 @@
+# Prueba automática de la capa de datos (std/sqlite en forja-gui-rt).
+# Uso: FORJA_TAREAS_DB=/tmp/tareas_prueba.db forja ejecutar apps/tareas/prueba_db.fa
+
+importar "std/sistema"
+importar "std/archivo"
+importar "std/resultado"
+importar "db"
+
+variable fallos = 0
+variable oks = 0
+
+funcion check(nombre: Texto, cond: Booleano) {
+    si (cond) {
+        oks = oks + 1
+    } sino {
+        fallos = fallos + 1
+        escribir("FALLO: " + nombre)
+    }
+}
+
+funcion main() {
+    variable ruta = sistema.variable_entorno_o("FORJA_TAREAS_DB", "tareas_prueba.db")
+    si (archivo.existe_archivo(ruta)) {
+        variable r_borrar0 = archivo.eliminar_archivo(ruta)
+    }
+    check("db inicia", db.db_iniciar_con(ruta))
+
+    variable u = nuevo Usuario(0, "")
+    variable uid = 0
+    coincidir (db.db_registrar("Ana Pérez", "ana@forja.dev", "clave123")) {
+        caso Ok(ok) -> { uid = ok.id; u = ok }
+        caso Error(e) -> { escribir("Error registro: " + e) }
+    }
+    check("registrar usuario", uid > 0)
+    variable u2 = nuevo Usuario(0, "")
+    coincidir (db.db_login("ana@forja.dev", "clave123")) {
+        caso Ok(ok) -> { u2 = ok }
+        caso Error(_) -> {}
+    }
+    check("login correcto", u2.id == uid)
+    variable fallo = falso
+    coincidir (db.db_login("ana@forja.dev", "mala")) {
+        caso Ok(_) -> {}
+        caso Error(_) -> { fallo = verdadero }
+    }
+    check("login incorrecto", fallo)
+    variable dup = falso
+    coincidir (db.db_registrar("Otra", "ana@forja.dev", "clave123")) {
+        caso Ok(_) -> {}
+        caso Error(_) -> { dup = verdadero }
+    }
+    check("correo duplicado", dup)
+
+    variable tid = 0
+    coincidir (db.db_crear(uid, "Preparar presentación", "Repasar diapositivas", 0)) {
+        caso Ok(id) -> { tid = id }
+        caso Error(_) -> {}
+    }
+    check("crear tarea", tid > 0)
+    variable t2 = resultado.desenvolver_o(db.db_crear(uid, "Caminar 30 minutos", "", 2), 0)
+    check("crear segunda tarea", t2 > 0)
+    variable lista = resultado.desenvolver_o(db.db_listar(uid), [])
+    check("listar tareas", longitud(lista) == 2)
+    check("marcar hecha", db.db_marcar(tid, uid, verdadero))
+    variable lista2 = resultado.desenvolver_o(db.db_listar(uid), [])
+    variable hechas = 0
+    variable i = 0
+    mientras (i < longitud(lista2)) {
+        variable t: Tarea = lista2[i]
+        si (t.hecha) { hechas = hechas + 1 }
+        i = i + 1
+    }
+    check("persistir hecha", hechas == 1)
+    check("marcar pendiente", db.db_marcar(tid, uid, falso))
+    check("eliminar tarea", db.db_eliminar(t2, uid))
+    check("borrar completadas", db.db_limpiar_hechas(uid) == 0)
+    variable r_marcar = db.db_marcar(tid, uid, verdadero)
+    check("limpiar hechas", db.db_limpiar_hechas(uid) == 1)
+    check("lista vacía", longitud(resultado.desenvolver_o(db.db_listar(uid), [])) == 0)
+    check("cerrar", verdadero)
+
+    db.db_cerrar()
+    check("reabrir", db.db_iniciar_con(ruta))
+    variable lista3 = resultado.desenvolver_o(db.db_listar(uid), [])
+    check("persistencia tras reabrir", longitud(lista3) == 0)
+    db.db_cerrar()
+    variable r_borrar = archivo.eliminar_archivo(ruta)
+    escribir("prueba_db: " + a_texto(oks) + " ok, " + a_texto(fallos) + " fallos")
+    si (fallos > 0) { salir(1) }
+    escribir("TODO OK")
+}
+
+main()

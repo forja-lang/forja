@@ -432,9 +432,10 @@ medición: [`demos/ui/README.md`](demos/ui/README.md) y
 [`COMANDOS.md`](COMANDOS.md#stdui--ui-inmediata-nativa-aot-widgets-y-latencia-en-ms).
 
 App de ejemplo completa (fuera de `src/`): **[`apps/tareas/`](apps/tareas/README.md)** —
-gestor de tareas con login, registro, prioridades, filtros, paginación y
-**SQLite local** (`winsqlite3.dll` vía `dbhelper.exe`), con estética
-**Material 3 Expressive** en un módulo de diseño propio (`m3.fa`).
+gestor de tareas con login, registro, prioridades, filtros, scroll y
+**SQLite nativo** (`std/sqlite`, sin helper externo), con theme **Material 3
+Compose** en `m3.fa` y ejecución con el nuevo runtime (`forja ejecutar
+apps/tareas/main.fa` / `forja-rt-gui` / Android).
 
 ---
 

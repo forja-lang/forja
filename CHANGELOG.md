@@ -7,6 +7,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar] - 2026-12-28 (65)
 
+- **App Tareas refactorizada en el nuevo `std/ui` con theme Material 3 Compose**:
+  `apps/tareas` reescrita con el theme `m3.fa` estilo Jetpack Compose Android
+  (paleta baseline M3, tarjetas tonales, `FilledButton`/`FilledTonalButton`/
+  `TextButton`, `ExtendedFAB`, `FilterChip`, `OutlinedTextField`, navegación
+  con indicador pill, `LinearProgressIndicator`, `Snackbar` y tipografía
+  display/headline/title/body/label), scroll táctil con `ui.desplazable()`,
+  y persistencia 100 % Forja con `std/sqlite` nativo (sin `dbhelper.exe`):
+  login/registro, tareas con prioridad/filtros/estado, perfil y borrado de
+  completadas; incluye `prueba_db.fa` (18 comprobaciones) y capturas de las 5
+  pantallas.
+
 - **Selección y prueba del compilador AOT**: `forja aot` ya no acepta `gcc`/`cc`
   que no entiendan LLVM IR. Busca `clang`, `zig cc` y `cc` (sólo si es clang),
   prueba cada candidata con un `.ll` real y, si ninguna sirve, sugiere instalar

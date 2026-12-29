@@ -1,0 +1,416 @@
+# módulo: m3
+# Descripción: theme Material 3 (Android Compose) para std/ui.
+# Paleta baseline M3 (light): primary #6750A4, secondary #625B71,
+# tertiary #7D5260, error #B3261E, surface #FEF7FF, containers tonales,
+# tipografía m3_display/m3_headline/m3_title/m3_body/m3_label y componentes tipo Compose
+# (TopAppBar, NavigationBar, FilledButton, FilledTonalButton, TextButton,
+# ExtendedFAB, FilterChip, OutlinedTextField, Card, Snackbar, LinearProgress).
+
+importar "std/ui"
+
+# ── tema base ────────────────────────────────────────────────────────────
+
+funcion m3_aplicar() {
+    ui.color_estilo(0, 254, 247, 255)   # surface #FEF7FF
+    ui.color_estilo(1, 247, 242, 250)   # surfaceContainerLow #F7F2FA
+    ui.color_estilo(2, 29, 27, 32)      # onSurface #1D1B20
+    ui.color_estilo(3, 73, 69, 79)      # onSurfaceVariant #49454F
+    ui.color_estilo(4, 103, 80, 164)    # primary #6750A4
+    ui.color_estilo(5, 121, 100, 180)   # primary hover
+    ui.color_estilo(6, 79, 57, 140)     # primary pressed
+    ui.color_estilo(7, 202, 196, 208)   # outlineVariant #CAC4D0
+    ui.color_estilo(8, 231, 224, 236)   # surfaceContainerHighest #E7E0EC
+    ui.medida(0, 14)   # radio base (tarjetas quedan en 16)
+    ui.medida(1, 16)   # padding
+    ui.medida(2, 12)   # espacio
+    ui.medida(3, 14)   # texto m3_body medium
+}
+
+# ── tipografía ───────────────────────────────────────────────────────────
+
+funcion m3_display(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 26)
+    ui.titulo_ventana(texto)
+    ui.quitar_estilo()
+}
+
+funcion m3_headline(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 20)
+    ui.titulo_ventana(texto)
+    ui.quitar_estilo()
+}
+
+funcion m3_title(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 16)
+    ui.titulo_ventana(texto)
+    ui.quitar_estilo()
+}
+
+funcion m3_label(texto: Texto) {
+    ui.empujar_estilo()
+    ui.medida(3, 12)
+    ui.sub_titulo(texto)
+    ui.quitar_estilo()
+}
+
+funcion m3_label_primario(texto: Texto) {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 103, 80, 164)
+    ui.medida(3, 12)
+    ui.etiqueta(texto)
+    ui.quitar_estilo()
+}
+
+funcion m3_body(texto: Texto) {
+    ui.empujar_estilo()
+    ui.etiqueta(texto)
+    ui.quitar_estilo()
+}
+
+# ── contenedores ─────────────────────────────────────────────────────────
+
+funcion m3_hero_abrir() {
+    ui.empujar_estilo()
+    ui.color_estilo(1, 234, 221, 255)   # primaryContainer #EADDFF
+    ui.color_estilo(2, 33, 0, 93)       # onPrimaryContainer #21005D
+    ui.color_estilo(3, 74, 59, 120)     # onPrimaryContainer suave
+    ui.color_estilo(7, 234, 221, 255)
+    ui.color_estilo(8, 245, 237, 255)
+    ui.medida(0, 14)
+    ui.medida(1, 20)
+    ui.tarjeta("", 0)
+}
+
+funcion m3_hero_cerrar() {
+    ui.fin_tarjeta()
+    ui.quitar_estilo()
+}
+
+funcion m3_top_bar(titulo: Texto, subtitulo: Texto) {
+    ui.empujar_estilo()
+    ui.color_estilo(1, 254, 247, 255)   # surface: barra plana
+    ui.color_estilo(7, 254, 247, 255)
+    ui.color_estilo(2, 29, 27, 32)
+    ui.color_estilo(3, 73, 69, 79)
+    ui.medida(0, 0)
+    ui.medida(1, 16)
+    ui.panel()
+    ui.empujar_estilo()
+    ui.medida(3, 22)
+    ui.titulo_ventana(titulo)
+    ui.quitar_estilo()
+    ui.sub_titulo(subtitulo)
+    ui.fin_panel()
+    ui.quitar_estilo()
+}
+
+funcion m3_card_abrir(titulo: Texto) {
+    ui.empujar_estilo()
+    ui.color_estilo(1, 247, 242, 250)   # surfaceContainerLow
+    ui.color_estilo(2, 29, 27, 32)
+    ui.color_estilo(3, 73, 69, 79)
+    ui.color_estilo(7, 202, 196, 208)   # outlineVariant
+    ui.color_estilo(8, 231, 224, 236)
+    ui.medida(0, 14)
+    ui.medida(1, 16)
+    ui.tarjeta(titulo, 0)
+}
+
+funcion m3_card_cerrar() {
+    ui.fin_tarjeta()
+    ui.quitar_estilo()
+}
+
+# Paneles tonales: 0 primaryContainer, 1 secondaryContainer,
+# 2 tertiaryContainer, 3 errorContainer, 4 surfaceContainerHigh.
+funcion m3_tonal_abrir(tipo: Entero) {
+    ui.empujar_estilo()
+    si (tipo == 0) {
+        ui.color_estilo(1, 234, 221, 255)
+        ui.color_estilo(2, 33, 0, 93)
+        ui.color_estilo(3, 74, 59, 120)
+        ui.color_estilo(7, 234, 221, 255)
+    } sino si (tipo == 1) {
+        ui.color_estilo(1, 232, 222, 248)
+        ui.color_estilo(2, 29, 25, 43)
+        ui.color_estilo(3, 73, 66, 92)
+        ui.color_estilo(7, 232, 222, 248)
+    } sino si (tipo == 2) {
+        ui.color_estilo(1, 255, 216, 228)
+        ui.color_estilo(2, 49, 17, 29)
+        ui.color_estilo(3, 104, 66, 83)
+        ui.color_estilo(7, 255, 216, 228)
+    } sino si (tipo == 3) {
+        ui.color_estilo(1, 249, 222, 220)
+        ui.color_estilo(2, 65, 14, 11)
+        ui.color_estilo(3, 121, 67, 62)
+        ui.color_estilo(7, 249, 222, 220)
+    } sino {
+        ui.color_estilo(1, 236, 230, 240)
+        ui.color_estilo(2, 29, 27, 32)
+        ui.color_estilo(3, 73, 69, 79)
+        ui.color_estilo(7, 236, 230, 240)
+    }
+    ui.medida(0, 14)
+    ui.medida(1, 12)
+    ui.medida(2, 8)
+    ui.panel()
+}
+
+funcion m3_tonal_cerrar() {
+    ui.fin_panel()
+    ui.quitar_estilo()
+}
+
+funcion m3_tarea_abrir(prioridad: Entero, hecha: Booleano) {
+    ui.empujar_estilo()
+    si (hecha) {
+        ui.color_estilo(1, 243, 237, 247)   # surfaceContainer #F3EDF7
+        ui.color_estilo(2, 73, 69, 79)
+        ui.color_estilo(3, 73, 69, 79)
+        ui.color_estilo(7, 202, 196, 208)
+    } sino {
+        ui.color_estilo(1, 247, 242, 250)   # surfaceContainerLow
+        ui.color_estilo(2, 29, 27, 32)
+        ui.color_estilo(3, 73, 69, 79)
+        ui.color_estilo(7, 202, 196, 208)
+    }
+    ui.color_estilo(8, 231, 224, 236)
+    ui.medida(0, 14)
+    ui.medida(1, 14)
+    ui.medida(2, 8)
+    ui.tarjeta("", 0)
+}
+
+funcion m3_tarea_cerrar() {
+    ui.fin_tarjeta()
+    ui.quitar_estilo()
+}
+
+# ── campos de texto (OutlinedTextField) ─────────────────────────────────
+
+funcion m3_campo_estilo() {
+    ui.empujar_estilo()
+    ui.color_estilo(8, 254, 247, 255)   # contenedor surface
+    ui.color_estilo(7, 121, 116, 126)   # outline #79747E
+    ui.color_estilo(2, 29, 27, 32)
+    ui.color_estilo(3, 73, 69, 79)
+    ui.color_estilo(4, 103, 80, 164)
+    ui.medida(0, 8)
+    ui.medida(1, 12)
+    ui.medida(3, 14)
+}
+
+funcion m3_campo(etiqueta: Texto, valor: Texto) -> Texto {
+    m3_campo_estilo()
+    variable r = ui.campo_texto(etiqueta, valor)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_contrasena(etiqueta: Texto, valor: Texto) -> Texto {
+    m3_campo_estilo()
+    variable r = ui.contrasena(etiqueta, valor)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_area_texto(etiqueta: Texto, valor: Texto) -> Texto {
+    m3_campo_estilo()
+    variable r = ui.texto_largo(etiqueta, valor)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_selector(etiqueta: Texto, opciones, indice: Entero) -> Entero {
+    m3_campo_estilo()
+    variable r = ui.selector(etiqueta, opciones, indice)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# ── botones ──────────────────────────────────────────────────────────────
+
+funcion m3_btn(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 255, 255, 255)
+    ui.color_estilo(4, 103, 80, 164)
+    ui.color_estilo(5, 121, 100, 180)
+    ui.color_estilo(6, 79, 57, 140)
+    ui.medida(0, 24)
+    ui.medida(1, 12)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_btn_tonal(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 29, 25, 43)
+    ui.color_estilo(4, 232, 222, 248)
+    ui.color_estilo(5, 220, 208, 240)
+    ui.color_estilo(6, 207, 193, 232)
+    ui.medida(0, 24)
+    ui.medida(1, 12)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_btn_texto(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 103, 80, 164)
+    ui.color_estilo(4, 254, 247, 255)
+    ui.color_estilo(5, 236, 230, 240)
+    ui.color_estilo(6, 231, 224, 236)
+    ui.medida(0, 24)
+    ui.medida(1, 12)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_btn_error(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 255, 255, 255)
+    ui.color_estilo(4, 179, 38, 30)
+    ui.color_estilo(5, 196, 59, 51)
+    ui.color_estilo(6, 143, 29, 23)
+    ui.medida(0, 24)
+    ui.medida(1, 12)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_btn_error_tonal(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 65, 14, 11)
+    ui.color_estilo(4, 249, 222, 220)
+    ui.color_estilo(5, 243, 207, 204)
+    ui.color_estilo(6, 236, 190, 186)
+    ui.medida(0, 24)
+    ui.medida(1, 12)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_fab(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.color_estilo(2, 33, 0, 93)
+    ui.color_estilo(4, 234, 221, 255)
+    ui.color_estilo(5, 220, 201, 255)
+    ui.color_estilo(6, 203, 182, 245)
+    ui.medida(0, 16)
+    ui.medida(1, 18)
+    ui.empujar_estilo()
+    ui.medida(3, 15)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_chip(texto: Texto, activo: Booleano) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 13)
+    ui.medida(1, 10)
+    ui.medida(0, 8)
+    si (activo) {
+        ui.color_estilo(2, 29, 25, 43)
+        ui.color_estilo(4, 232, 222, 248)
+        ui.color_estilo(5, 218, 204, 238)
+        ui.color_estilo(6, 203, 191, 227)
+    } sino {
+        ui.color_estilo(2, 73, 69, 79)
+        ui.color_estilo(4, 236, 230, 240)
+        ui.color_estilo(5, 243, 238, 247)
+        ui.color_estilo(6, 225, 218, 232)
+    }
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_nav_item(texto: Texto, activo: Booleano) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 13)
+    ui.medida(1, 12)
+    ui.medida(0, 16)
+    si (activo) {
+        ui.color_estilo(2, 29, 25, 43)
+        ui.color_estilo(4, 232, 222, 248)
+        ui.color_estilo(5, 218, 204, 238)
+        ui.color_estilo(6, 203, 191, 227)
+    } sino {
+        ui.color_estilo(2, 73, 69, 79)
+        ui.color_estilo(4, 254, 247, 255)
+        ui.color_estilo(5, 243, 238, 247)
+        ui.color_estilo(6, 236, 230, 240)
+    }
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+funcion m3_chip_peligro(texto: Texto) -> Booleano {
+    ui.empujar_estilo()
+    ui.medida(3, 12)
+    ui.medida(1, 7)
+    ui.medida(0, 8)
+    ui.color_estilo(2, 65, 14, 11)
+    ui.color_estilo(4, 249, 222, 220)
+    ui.color_estilo(5, 243, 207, 204)
+    ui.color_estilo(6, 236, 190, 186)
+    variable r = ui.boton_clic(texto)
+    ui.quitar_estilo()
+    retornar r
+}
+
+# ── indicadores y feedback ───────────────────────────────────────────────
+
+funcion m3_progreso(valor: Decimal) {
+    ui.empujar_estilo()
+    ui.color_estilo(8, 231, 224, 236)
+    ui.color_estilo(4, 103, 80, 164)
+    ui.progreso(valor)
+    ui.quitar_estilo()
+}
+
+funcion m3_divisor() {
+    ui.empujar_estilo()
+    ui.color_estilo(7, 202, 196, 208)
+    ui.separador()
+    ui.quitar_estilo()
+}
+
+funcion m3_badge(texto: Texto, tipo: Entero) {
+    ui.insignia(texto, tipo)
+}
+
+funcion m3_snackbar(mensaje: Texto, tipo: Entero) {
+    ui.empujar_estilo()
+    si (tipo == 1) {
+        ui.color_estilo(1, 234, 221, 255)
+        ui.color_estilo(2, 33, 0, 93)
+        ui.color_estilo(7, 234, 221, 255)
+    } sino si (tipo == 3) {
+        ui.color_estilo(1, 249, 222, 220)
+        ui.color_estilo(2, 65, 14, 11)
+        ui.color_estilo(7, 249, 222, 220)
+    } sino {
+        ui.color_estilo(1, 50, 47, 53)
+        ui.color_estilo(2, 245, 239, 247)
+        ui.color_estilo(7, 50, 47, 53)
+    }
+    ui.medida(0, 8)
+    ui.medida(1, 14)
+    ui.panel()
+    ui.etiqueta(mensaje)
+    ui.fin_panel()
+    ui.quitar_estilo()
+}
