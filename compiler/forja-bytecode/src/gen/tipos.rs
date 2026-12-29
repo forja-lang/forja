@@ -7,17 +7,36 @@ impl GeneradorBytecode {
         tipos_args: &[Option<Tipo>],
     ) -> Option<usize> {
         let ol = self.funciones_overload.as_ref()?.get(nombre)?;
-        // 1) Overload que coincide por aridad + tipos
-        if let Some(i) = ol.iter().position(|(params, _, _)| {
-            params.len() == tipos_args.len()
-                && tipos_args.iter().enumerate().all(|(j, arg_t)| {
-                    params[j].as_ref().is_none_or(|p_t| {
-                        arg_t
-                            .as_ref()
-                            .is_some_and(|a_t| self.tipos_coinciden_mangled(a_t, p_t))
-                    })
-                })
-        }) {
+        // 1) Overload que coincide por aridad + tipos, prefiriendo la firma
+        // más específica: un parámetro tipado pesa más que uno sin tipo (comodín).
+        let mut mejor: Option<(usize, usize)> = None;
+        for (i, (params, _, _)) in ol.iter().enumerate() {
+            if params.len() != tipos_args.len() {
+                continue;
+            }
+            let mut puntos = 0usize;
+            let mut coincide = true;
+            for (j, arg_t) in tipos_args.iter().enumerate() {
+                match &params[j] {
+                    None => {}
+                    Some(Tipo::Parametro(_)) => puntos += 1,
+                    Some(p_t) => match arg_t {
+                        Some(a_t) if self.tipos_coinciden_mangled(a_t, p_t) => puntos += 2,
+                        Some(_) => {
+                            coincide = false;
+                            break;
+                        }
+                        // Tipo de argumento aún desconocido: no descarta la firma
+                        // tipada, pero pesa menos que una coincidencia concreta.
+                        None => puntos += 1,
+                    },
+                }
+            }
+            if coincide && mejor.is_none_or(|(mejor_puntos, _)| puntos > mejor_puntos) {
+                mejor = Some((puntos, i));
+            }
+        }
+        if let Some((_, i)) = mejor {
             return Some(i);
         }
         // 2) Fallback: primera firma con la misma aridad; 3) último recurso: 0
@@ -140,6 +159,12 @@ impl GeneradorBytecode {
                     Suma | Resta | Multiplicacion | Division | Modulo => {
                         let izq = self.inferir_tipo_expresion(izquierda);
                         let der = self.inferir_tipo_expresion(derecha);
+                        if matches!(operador, Suma)
+                            && (matches!(izq, Some(Tipo::Texto))
+                                || matches!(der, Some(Tipo::Texto)))
+                        {
+                            return Some(Tipo::Texto);
+                        }
                         match (izq, der) {
                             (Some(Tipo::Entero), Some(Tipo::Entero)) => Some(Tipo::Entero),
                             (Some(Tipo::Decimal), Some(Tipo::Decimal | Tipo::Entero))

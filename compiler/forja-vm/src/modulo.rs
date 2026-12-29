@@ -151,6 +151,59 @@ fn juntar_deps(destino: &mut Vec<(String, u64)>, nuevas: &[(String, u64)]) {
     }
 }
 
+fn nombre_declaracion(decl: &Declaracion) -> Option<&String> {
+    match decl {
+        Declaracion::Funcion { nombre, .. }
+        | Declaracion::Clase { nombre, .. }
+        | Declaracion::Enum { nombre, .. }
+        | Declaracion::Rasgo { nombre, .. } => Some(nombre),
+        _ => None,
+    }
+}
+
+fn nombre_declaracion_mut(decl: &mut Declaracion) -> Option<&mut String> {
+    match decl {
+        Declaracion::Funcion { nombre, .. }
+        | Declaracion::Clase { nombre, .. }
+        | Declaracion::Enum { nombre, .. }
+        | Declaracion::Rasgo { nombre, .. } => Some(nombre),
+        _ => None,
+    }
+}
+
+/// Si un módulo importado declara una función/clase con el mismo nombre que
+/// el módulo actual, se prefija el importado (`alias__nombre`) para que ambos
+/// coexistan y una llamada calificada `alias.nombre` vaya al correcto.
+fn renombrar_colisiones_importadas(
+    alias: &str,
+    sub: &mut Programa,
+    propios: &[String],
+    mangle: &mut std::collections::HashMap<(String, String), String>,
+) {
+    let mut renames: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for decl in &sub.declaraciones {
+        if let Some(nombre) = nombre_declaracion(decl) {
+            if propios.iter().any(|p| p == nombre) {
+                renames.insert(nombre.clone(), format!("{alias}__{nombre}"));
+            }
+        }
+    }
+    if renames.is_empty() {
+        return;
+    }
+    for decl in &mut sub.declaraciones {
+        forja_hir::imports::renombrar_llamadas(decl, &renames);
+        if let Some(nombre) = nombre_declaracion_mut(decl) {
+            if let Some(nuevo) = renames.get(nombre) {
+                *nombre = nuevo.clone();
+            }
+        }
+    }
+    for (nombre, nuevo) in renames {
+        mangle.insert((alias.to_string(), nombre), nuevo);
+    }
+}
+
 impl ModuloResolver {
     pub fn nuevo(raiz_directorio: &str) -> Self {
         ModuloResolver {
@@ -295,9 +348,11 @@ impl ModuloResolver {
                     String,
                     std::collections::HashSet<String>,
                 > = std::collections::HashMap::new();
+                let mut mangle: std::collections::HashMap<(String, String), String> =
+                    std::collections::HashMap::new();
                 for decl in programa.declaraciones {
                     if let Declaracion::Importar(ref sub_ruta) = decl {
-                        let (sub, _sub_id) = self.resolver_con_id(sub_ruta)?;
+                        let (mut sub, _sub_id) = self.resolver_con_id(sub_ruta)?;
                         if let Some(sub_archivo) = self.archivos_resueltos.get(sub_ruta).cloned() {
                             if let Some(sub_deps) =
                                 self.dependencias_por_archivo.get(&sub_archivo).cloned()
@@ -305,6 +360,8 @@ impl ModuloResolver {
                                 juntar_deps(&mut deps, &sub_deps);
                             }
                         }
+                        let alias = sub_ruta.rsplit('/').next().unwrap_or(sub_ruta).to_string();
+                        renombrar_colisiones_importadas(&alias, &mut sub, &propios, &mut mangle);
                         registrar_alias(&self.nombres_propios, &mut alias_modulos, sub_ruta, &sub);
                         final_decls.extend(sub.declaraciones);
                     } else if let Declaracion::ImportarExterna(ref ruta) = decl {
@@ -325,8 +382,12 @@ impl ModuloResolver {
                     }
                 }
                 verificar_ambiguedad_modulo(&fuente, &alias_modulos, ruta)?;
+                let mapa = forja_hir::imports::MapaModulos {
+                    alias: alias_modulos,
+                    mangle,
+                };
                 for decl in &mut final_decls {
-                    forja_hir::imports::reescribir_llamadas_de_modulo(decl, &alias_modulos);
+                    forja_hir::imports::reescribir_llamadas_de_modulo(decl, &mapa);
                 }
                 programa.declaraciones = dedup_declaraciones(final_decls);
                 self.cache.insert(ruta_key.clone(), programa.clone());
@@ -449,9 +510,11 @@ impl ModuloResolver {
                     String,
                     std::collections::HashSet<String>,
                 > = std::collections::HashMap::new();
+                let mut mangle: std::collections::HashMap<(String, String), String> =
+                    std::collections::HashMap::new();
                 for decl in programa.declaraciones {
                     if let Declaracion::Importar(ref sub_ruta) = decl {
-                        let (sub, _) = self.resolver_con_id(sub_ruta)?;
+                        let (mut sub, _) = self.resolver_con_id(sub_ruta)?;
                         if let Some(sub_archivo) = self.archivos_resueltos.get(sub_ruta).cloned() {
                             if let Some(sub_deps) =
                                 self.dependencias_por_archivo.get(&sub_archivo).cloned()
@@ -459,6 +522,8 @@ impl ModuloResolver {
                                 juntar_deps(&mut deps, &sub_deps);
                             }
                         }
+                        let alias = sub_ruta.rsplit('/').next().unwrap_or(sub_ruta).to_string();
+                        renombrar_colisiones_importadas(&alias, &mut sub, &propios, &mut mangle);
                         registrar_alias(&self.nombres_propios, &mut alias_modulos, sub_ruta, &sub);
                         final_decls.extend(sub.declaraciones);
                     } else if let Declaracion::ImportarExterna(ref ruta) = decl {
@@ -479,8 +544,12 @@ impl ModuloResolver {
                     }
                 }
                 verificar_ambiguedad_modulo(&fuente, &alias_modulos, ruta)?;
+                let mapa = forja_hir::imports::MapaModulos {
+                    alias: alias_modulos,
+                    mangle,
+                };
                 for decl in &mut final_decls {
-                    forja_hir::imports::reescribir_llamadas_de_modulo(decl, &alias_modulos);
+                    forja_hir::imports::reescribir_llamadas_de_modulo(decl, &mapa);
                 }
                 programa.declaraciones = dedup_declaraciones(final_decls);
                 self.cache.insert(ruta_key.clone(), programa.clone());
@@ -676,18 +745,23 @@ impl ModuloResolver {
         let mut parser = crate::parser::Parser::nuevo(tokens);
         let mut programa = parser.parsear()?;
 
+        let propios = nombres_declarados(&programa);
         self.nombres_propios
-            .insert(nombre_modulo.to_string(), nombres_declarados(&programa));
+            .insert(nombre_modulo.to_string(), propios.clone());
         // Resolver imports anidados (una stdlib puede importar otra)
         let mut final_decls = Vec::new();
         let mut alias_modulos: std::collections::HashMap<
             String,
             std::collections::HashSet<String>,
         > = std::collections::HashMap::new();
+        let mut mangle: std::collections::HashMap<(String, String), String> =
+            std::collections::HashMap::new();
         for decl in programa.declaraciones {
             if let crate::ast::Declaracion::Importar(ref sub_ruta) = decl {
                 // Los módulos embebidos se resuelven recursivamente
-                let (sub, _sub_id) = self.resolver_con_id(sub_ruta)?;
+                let (mut sub, _sub_id) = self.resolver_con_id(sub_ruta)?;
+                let alias = sub_ruta.rsplit('/').next().unwrap_or(sub_ruta).to_string();
+                renombrar_colisiones_importadas(&alias, &mut sub, &propios, &mut mangle);
                 registrar_alias(&self.nombres_propios, &mut alias_modulos, sub_ruta, &sub);
                 final_decls.extend(sub.declaraciones);
             } else if let crate::ast::Declaracion::ImportarExterna(ref ruta) = decl {
@@ -699,8 +773,12 @@ impl ModuloResolver {
             }
         }
         verificar_ambiguedad_modulo(fuente, &alias_modulos, nombre_modulo)?;
+        let mapa = forja_hir::imports::MapaModulos {
+            alias: alias_modulos,
+            mangle,
+        };
         for decl in &mut final_decls {
-            forja_hir::imports::reescribir_llamadas_de_modulo(decl, &alias_modulos);
+            forja_hir::imports::reescribir_llamadas_de_modulo(decl, &mapa);
         }
         programa.declaraciones = dedup_declaraciones(final_decls);
 

@@ -268,7 +268,11 @@ mod tests {
 
     #[test]
     fn detecta_duplicado_en_el_mismo_modulo() {
-        let p = analizar("funcion f() { retornar 1 }\nfuncion f() { retornar 2 }");
+        // El parser ya rechaza duplicados en un mismo archivo; el HIR mantiene
+        // su propia detección para programas armados o combinados fuera del parser.
+        let mut p = analizar("funcion f() { retornar 1 }");
+        let duplicada = p.declaraciones[0].clone();
+        p.declaraciones.push(duplicada);
         let mut hir = Hir::nuevo();
         let m = hir.agregar_modulo("m", &p);
         assert_eq!(hir.duplicados.len(), 1);
