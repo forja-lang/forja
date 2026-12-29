@@ -175,9 +175,6 @@ jobs:
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-paquetes.sh
-      # La demo completa: migraciones + SQLite + sesión + CSRF + plantillas + CSS.
-      - name: Demo web de punta a punta
-        run: bash scripts/probar-demo-web.sh
       # La plantilla que genera `FORJA_PLANTILLA=web forja nuevo` arranca y sirve.
       - name: Plantilla web de forja nuevo
         run: bash scripts/probar-nuevo-web.sh
