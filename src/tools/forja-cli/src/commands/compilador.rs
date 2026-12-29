@@ -52,7 +52,7 @@ impl Herramienta {
     }
 
     fn desde_programa(etiqueta: &'static str, nombre: &str, prefijo: &[&str]) -> Self {
-        let programa = buscar_en_path(nombre)
+        let programa = buscar_en_ruta(nombre)
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| nombre.to_string());
         Self {
@@ -70,7 +70,7 @@ impl Herramienta {
             return Self::desde_programa("zig", "zig", &["cc"]);
         }
         if nombre.ends_with("/zig") || nombre.ends_with("/zig.exe") {
-            let programa = buscar_en_path(s)
+            let programa = buscar_en_ruta(s)
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| s.to_string());
             return Self {
@@ -83,7 +83,7 @@ impl Herramienta {
             lower == "clang" || nombre.ends_with("/clang") || nombre.ends_with("/clang.exe");
         Self {
             etiqueta: if es_clang { "clang" } else { "personalizado" },
-            programa: buscar_en_path(s)
+            programa: buscar_en_ruta(s)
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| s.to_string()),
             prefijo: Vec::new(),
@@ -91,7 +91,7 @@ impl Herramienta {
     }
 }
 
-fn buscar_en_path(nombre: &str) -> Option<PathBuf> {
+fn buscar_en_ruta(nombre: &str) -> Option<PathBuf> {
     let directo = Path::new(nombre);
     if directo.is_file() {
         return Some(directo.to_path_buf());
@@ -100,15 +100,15 @@ fn buscar_en_path(nombre: &str) -> Option<PathBuf> {
         return None;
     }
     let paths = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&paths) {
-        let p = dir.join(nombre);
+    for directorio in std::env::split_paths(&paths) {
+        let p = directorio.join(nombre);
         if p.is_file() {
             return Some(p);
         }
         #[cfg(windows)]
         {
             if !nombre.to_lowercase().ends_with(".exe") {
-                let pe = dir.join(format!("{nombre}.exe"));
+                let pe = directorio.join(format!("{nombre}.exe"));
                 if pe.is_file() {
                     return Some(pe);
                 }
@@ -124,8 +124,8 @@ fn clangs_versionados() -> Vec<Herramienta> {
         return res;
     };
     let mut vistos = std::collections::BTreeSet::new();
-    for dir in std::env::split_paths(&paths) {
-        let Ok(entradas) = std::fs::read_dir(&dir) else {
+    for directorio in std::env::split_paths(&paths) {
+        let Ok(entradas) = std::fs::read_dir(&directorio) else {
             continue;
         };
         for entrada in entradas.flatten() {
@@ -158,14 +158,14 @@ fn clangs_versionados() -> Vec<Herramienta> {
 
 fn candidatos_automaticos() -> Vec<Herramienta> {
     let mut v = Vec::new();
-    if buscar_en_path("clang").is_some() {
+    if buscar_en_ruta("clang").is_some() {
         v.push(Herramienta::desde_programa("clang", "clang", &[]));
     }
     v.extend(clangs_versionados());
-    if buscar_en_path("zig").is_some() {
+    if buscar_en_ruta("zig").is_some() {
         v.push(Herramienta::desde_programa("zig", "zig", &["cc"]));
     }
-    if buscar_en_path("cc").is_some() {
+    if buscar_en_ruta("cc").is_some() {
         v.push(Herramienta::desde_programa("cc", "cc", &[]));
     }
     v
@@ -205,18 +205,19 @@ fn probar(h: &Herramienta) -> Result<(), String> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("forja_cc_probe_{}_{}", std::process::id(), nanos));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("no pude crear temporal: {e}"))?;
+    let directorio =
+        std::env::temp_dir().join(format!("forja_cc_probe_{}_{}", std::process::id(), nanos));
+    std::fs::create_dir_all(&directorio).map_err(|e| format!("no pude crear temporal: {e}"))?;
 
-    let ll = dir.join("prueba.ll");
-    let exe = dir.join(if cfg!(windows) {
+    let ll = directorio.join("prueba.ll");
+    let exe = directorio.join(if cfg!(windows) {
         "prueba.exe"
     } else {
         "prueba"
     });
     let ir = "define i32 @main() {\nentry:\n  ret i32 0\n}\n";
     if let Err(e) = std::fs::write(&ll, ir) {
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&directorio);
         return Err(format!("no pude escribir la prueba: {e}"));
     }
 
@@ -227,7 +228,7 @@ fn probar(h: &Herramienta) -> Result<(), String> {
     }
     cmd.arg("-o").arg(&exe).arg(&ll);
     let salida = cmd.output();
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&directorio);
 
     match salida {
         Err(e) => Err(format!("no se pudo ejecutar: {e}")),

@@ -462,7 +462,7 @@ fn restriccion_simple(
         return None;
     };
     let (nombre, coef) = forma_var.coefs.iter().next()?;
-    if *coef != 1 || forma_cte.coefs.len() != 0 {
+    if *coef != 1 || !forma_cte.coefs.is_empty() {
         return None;
     }
     let _ = limites;

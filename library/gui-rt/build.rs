@@ -53,9 +53,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ANDROID_NDK_HOME");
     println!("cargo:rerun-if-env-changed=ANDROID_HOME");
 
-    let target = env::var("TARGET").unwrap_or_default();
-    let android = target.contains("android");
-    let macos = target.contains("apple-darwin");
+    let objetivo = env::var("TARGET").unwrap_or_default();
+    let android = objetivo.contains("android");
+    let macos = objetivo.contains("apple-darwin");
 
     let mut build = cc::Build::new();
     build.warnings(false);
@@ -70,15 +70,15 @@ fn main() {
         // cdylib exporta el símbolo real (sin él Android no carga la .so).
         build.define("ANativeActivity_onCreate", Some("forja_native_onCreate"));
         build.file(glue.join("android_native_app_glue.c"));
-        // Si no vino CC_<target> por entorno, usar el clang del NDK.
-        let clang_target = match target.as_str() {
+        // Si no vino CC_<objetivo> por entorno, usar el clang del NDK.
+        let objetivo_clang = match objetivo.as_str() {
             "aarch64-linux-android" => "aarch64-linux-android23-clang",
             "armv7-linux-androideabi" => "armv7a-linux-androideabi23-clang",
             "i686-linux-android" => "i686-linux-android23-clang",
             "x86_64-linux-android" => "x86_64-linux-android23-clang",
             _ => "",
         };
-        let host_tag = if cfg!(target_os = "windows") {
+        let etiqueta_anfitrion = if cfg!(target_os = "windows") {
             "windows-x86_64"
         } else if cfg!(target_os = "macos") {
             "darwin-x86_64"
@@ -87,7 +87,7 @@ fn main() {
         };
         let bin = ndk
             .join("toolchains/llvm/prebuilt")
-            .join(host_tag)
+            .join(etiqueta_anfitrion)
             .join("bin");
         let exe = if cfg!(target_os = "windows") {
             ".exe"
@@ -102,13 +102,14 @@ fn main() {
         if ranlib.is_file() {
             build.ranlib(ranlib);
         }
-        let cc_name = format!("CC_{}", target.replace(['-', '.'], "_"));
+        let cc_name = format!("CC_{}", objetivo.replace(['-', '.'], "_"));
         let cc_lower = cc_name.to_lowercase();
-        if env::var(&cc_name).is_err() && env::var(&cc_lower).is_err() && !clang_target.is_empty() {
+        if env::var(&cc_name).is_err() && env::var(&cc_lower).is_err() && !objetivo_clang.is_empty()
+        {
             let exe = if cfg!(target_os = "windows") {
-                bin.join(format!("{clang_target}.cmd"))
+                bin.join(format!("{objetivo_clang}.cmd"))
             } else {
-                bin.join(clang_target)
+                bin.join(objetivo_clang)
             };
             if exe.is_file() {
                 build.compiler(exe);
@@ -123,10 +124,10 @@ fn main() {
         println!("cargo:rustc-link-lib=android");
         println!("cargo:rustc-link-lib=log");
         println!("cargo:rustc-link-lib=m");
-    } else if target.contains("windows") {
+    } else if objetivo.contains("windows") {
         println!("cargo:rustc-link-lib=user32");
         println!("cargo:rustc-link-lib=gdi32");
-    } else if target.contains("linux") {
+    } else if objetivo.contains("linux") {
         println!("cargo:rustc-link-arg=-l:libX11.so.6");
         println!("cargo:rustc-link-lib=m");
     } else if macos {

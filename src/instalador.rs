@@ -43,10 +43,10 @@ struct Release {
 #[derive(Debug, Clone)]
 pub struct Opciones {
     pub version: String,
-    pub dir: PathBuf,
-    pub bin_dir: Option<PathBuf>,
+    pub directorio: PathBuf,
+    pub directorio_bin: Option<PathBuf>,
     pub features: Vec<String>,
-    pub agregar_path: bool,
+    pub agregar_a_ruta: bool,
     pub asociar_fa: bool,
 }
 
@@ -66,16 +66,16 @@ fn pintar(codigo: &str, texto: &str) -> String {
     }
 }
 
-fn paso_ok(msg: &str) {
-    println!("  {} {}", pintar(color::VERDE, "✔"), msg);
+fn paso_correcto(mensaje: &str) {
+    println!("  {} {}", pintar(color::VERDE, "✔"), mensaje);
 }
 
-fn paso_info(msg: &str) {
-    println!("  {} {}", pintar(color::CYAN, "›"), msg);
+fn paso_informacion(mensaje: &str) {
+    println!("  {} {}", pintar(color::CYAN, "›"), mensaje);
 }
 
-fn paso_aviso(msg: &str) {
-    println!("  {} {}", pintar(color::AMARILLO, "!"), msg);
+fn paso_aviso(mensaje: &str) {
+    println!("  {} {}", pintar(color::AMARILLO, "!"), mensaje);
 }
 
 fn env_no_vacio(nombre: &str) -> Option<String> {
@@ -208,7 +208,7 @@ pub(crate) fn directorio_por_defecto() -> PathBuf {
     }
 }
 
-pub(crate) fn bin_dir_por_defecto() -> Option<PathBuf> {
+pub(crate) fn directorio_bin_por_defecto() -> Option<PathBuf> {
     if cfg!(windows) {
         None
     } else {
@@ -408,7 +408,7 @@ pub(crate) fn descargar_con_progreso(
 
     let tty = io::stdout().is_terminal();
     if !tty {
-        paso_info(&format!(
+        paso_informacion(&format!(
             "Descargando {etiqueta}{}…",
             total
                 .map(|t| format!(" ({})", formatear_tamano(t)))
@@ -624,13 +624,15 @@ fn verificar_digest(asset: &Asset, archivo: &Path, tag: &str) -> Result<(), Stri
             asset.nombre
         ));
     }
-    paso_ok("Integridad verificada (SHA-256)");
+    paso_correcto("Integridad verificada (SHA-256)");
     Ok(())
 }
 
 fn verificar_cosign(asset: &Asset, archivo: &Path, tag: &str) -> Result<(), String> {
     if Command::new("cosign").arg("version").output().is_err() {
-        paso_info("cosign no instalado; se omite la verificación de firma (ver SECURITY.md).");
+        paso_informacion(
+            "cosign no instalado; se omite la verificación de firma (ver SECURITY.md).",
+        );
         return Ok(());
     }
 
@@ -666,15 +668,16 @@ fn verificar_cosign(asset: &Asset, archivo: &Path, tag: &str) -> Result<(), Stri
 
     match estado {
         Ok(s) if s.success() => {
-            paso_ok("Firma cosign verificada");
+            paso_correcto("Firma cosign verificada");
             Ok(())
         }
         _ => Err(format!("Firma cosign inválida para {}", asset.nombre)),
     }
 }
 
-fn descomprimir(archivo: &Path, dir: &Path) -> Result<PathBuf, String> {
-    fs::create_dir_all(dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
+fn descomprimir(archivo: &Path, directorio: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(directorio)
+        .map_err(|e| format!("No pude crear {}: {e}", directorio.display()))?;
     let mut cmd = Command::new("tar");
     if cfg!(windows) {
         cmd.arg("-xf");
@@ -684,7 +687,7 @@ fn descomprimir(archivo: &Path, dir: &Path) -> Result<PathBuf, String> {
     let salida = cmd
         .arg(archivo)
         .arg("-C")
-        .arg(dir)
+        .arg(directorio)
         .output()
         .map_err(|e| format!("No pude ejecutar tar: {e}"))?;
     if !salida.status.success() {
@@ -695,13 +698,13 @@ fn descomprimir(archivo: &Path, dir: &Path) -> Result<PathBuf, String> {
         ));
     }
 
-    let forja = dir.join(nombre_binario("forja"));
+    let forja = directorio.join(nombre_binario("forja"));
     if forja.exists() {
-        return Ok(dir.to_path_buf());
+        return Ok(directorio.to_path_buf());
     }
 
-    let mut subdirs = fs::read_dir(dir)
-        .map_err(|e| format!("Leyendo {}: {e}", dir.display()))?
+    let mut subdirs = fs::read_dir(directorio)
+        .map_err(|e| format!("Leyendo {}: {e}", directorio.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir());
     subdirs
@@ -755,8 +758,8 @@ fn copiar_directorio(origen: &Path, destino: &Path) -> Result<usize, String> {
     Ok(copiados)
 }
 
-struct LimpiarDir(PathBuf);
-impl Drop for LimpiarDir {
+struct LimpiarDirectorio(PathBuf);
+impl Drop for LimpiarDirectorio {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
@@ -772,23 +775,24 @@ fn directorio_temporal() -> Result<PathBuf, String> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = base.join(format!("forja-instalador-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
-    Ok(dir)
+    let directorio = base.join(format!("forja-instalador-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&directorio)
+        .map_err(|e| format!("No pude crear {}: {e}", directorio.display()))?;
+    Ok(directorio)
 }
 
 // ── PATH y asociación .fa ─────────────────────────────────────────────────
 
 #[cfg(windows)]
-fn agregar_path_windows(dir: &Path) -> Result<bool, String> {
-    let script = r#"
-$dir = $env:FORJA_DIR.TrimEnd('\')
+fn agregar_a_ruta_windows(directorio: &Path) -> Result<bool, String> {
+    let guion = r#"
+$directorio = $env:FORJA_DIR.TrimEnd('\')
 $old = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($null -eq $old) { $old = '' }
-$parts = @($old -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ne $dir })
-$ya = (@($old -split ';' | ForEach-Object { $_.TrimEnd('\') }) -contains $dir)
+$parts = @($old -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ne $directorio })
+$ya = (@($old -split ';' | ForEach-Object { $_.TrimEnd('\') }) -contains $directorio)
 if (-not $ya) {
-  $nuevo = (@($parts) + $dir) -join ';'
+  $nuevo = (@($parts) + $directorio) -join ';'
   [Environment]::SetEnvironmentVariable('Path', $nuevo, 'User')
   Write-Output 'cambiado'
 } else {
@@ -796,8 +800,8 @@ if (-not $ya) {
 }
 "#;
     let salida = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("FORJA_DIR", dir.as_os_str())
+        .args(["-NoProfile", "-NonInteractive", "-Command", guion])
+        .env("FORJA_DIR", directorio.as_os_str())
         .output()
         .map_err(|e| format!("No pude actualizar el PATH con PowerShell: {e}"))?;
     if !salida.status.success() {
@@ -810,18 +814,18 @@ if (-not $ya) {
 }
 
 #[cfg(windows)]
-fn quitar_path_windows(dir: &Path) -> Result<(), String> {
-    let script = r#"
-$dir = $env:FORJA_DIR.TrimEnd('\')
+fn quitar_de_ruta_windows(directorio: &Path) -> Result<(), String> {
+    let guion = r#"
+$directorio = $env:FORJA_DIR.TrimEnd('\')
 $old = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($null -eq $old) { $old = '' }
-$parts = @($old -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ne $dir })
+$parts = @($old -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ne $directorio })
 $nuevo = $parts -join ';'
 [Environment]::SetEnvironmentVariable('Path', $nuevo, 'User')
 "#;
     let salida = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("FORJA_DIR", dir.as_os_str())
+        .args(["-NoProfile", "-NonInteractive", "-Command", guion])
+        .env("FORJA_DIR", directorio.as_os_str())
         .output()
         .map_err(|e| format!("No pude actualizar el PATH con PowerShell: {e}"))?;
     if !salida.status.success() {
@@ -849,12 +853,12 @@ fn archivos_de_perfil() -> Vec<PathBuf> {
 }
 
 #[cfg(unix)]
-fn agregar_path_unix(dir: &Path) -> Result<bool, String> {
-    let dir_txt = dir.to_string_lossy().to_string();
+fn agregar_a_ruta_unix(directorio: &Path) -> Result<bool, String> {
+    let directorio_txt = directorio.to_string_lossy().to_string();
     let mut cambiado = false;
     for archivo in archivos_de_perfil() {
         let contenido = fs::read_to_string(&archivo).unwrap_or_default();
-        if contenido.lines().any(|l| l.contains(&dir_txt)) {
+        if contenido.lines().any(|l| l.contains(&directorio_txt)) {
             continue;
         }
         let mut f = fs::OpenOptions::new()
@@ -866,15 +870,15 @@ fn agregar_path_unix(dir: &Path) -> Result<bool, String> {
             writeln!(f).map_err(|e| e.to_string())?;
         }
         writeln!(f, "\n# Forja (instalador)").map_err(|e| e.to_string())?;
-        writeln!(f, "export PATH=\"{dir_txt}:$PATH\"").map_err(|e| e.to_string())?;
+        writeln!(f, "export PATH=\"{directorio_txt}:$PATH\"").map_err(|e| e.to_string())?;
         cambiado = true;
     }
     Ok(cambiado)
 }
 
 #[cfg(unix)]
-fn quitar_path_unix(dir: &Path) -> Result<(), String> {
-    let dir_txt = dir.to_string_lossy().to_string();
+fn quitar_de_ruta_unix(directorio: &Path) -> Result<(), String> {
+    let directorio_txt = directorio.to_string_lossy().to_string();
     for archivo in archivos_de_perfil() {
         let Ok(contenido) = fs::read_to_string(&archivo) else {
             continue;
@@ -884,7 +888,7 @@ fn quitar_path_unix(dir: &Path) -> Result<(), String> {
         for linea in contenido.lines() {
             if saltar_siguiente {
                 saltar_siguiente = false;
-                if linea.contains(&dir_txt) {
+                if linea.contains(&directorio_txt) {
                     continue;
                 }
             }
@@ -892,7 +896,7 @@ fn quitar_path_unix(dir: &Path) -> Result<(), String> {
                 saltar_siguiente = true;
                 continue;
             }
-            if linea.contains(&dir_txt) && linea.trim_start().starts_with("export PATH=") {
+            if linea.contains(&directorio_txt) && linea.trim_start().starts_with("export PATH=") {
                 continue;
             }
             nuevas.push(linea);
@@ -908,8 +912,8 @@ fn quitar_path_unix(dir: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn asociar_fa(dir: &Path) -> Result<(), String> {
-    let exe = dir.join("forja.exe");
+fn asociar_fa(directorio: &Path) -> Result<(), String> {
+    let exe = directorio.join("forja.exe");
     let exe_txt = exe.to_string_lossy();
     let icono = format!("\"{exe_txt}\",0");
     let comando = format!("\"{exe_txt}\" \"%1\"");
@@ -994,15 +998,15 @@ pub fn instalar(opciones: &Opciones) -> Result<String, String> {
 
 fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String, String> {
     let plat = plataforma_nombre()?;
-    paso_info(&format!(
+    paso_informacion(&format!(
         "Forja {} · {} · {}",
         release.version, plat, release.asset.nombre
     ));
 
-    let temp = directorio_temporal()?;
-    let _limpiar = LimpiarDir(temp.clone());
+    let temporal = directorio_temporal()?;
+    let _limpiar = LimpiarDirectorio(temporal.clone());
 
-    let archivo = temp.join(&release.asset.nombre);
+    let archivo = temporal.join(&release.asset.nombre);
     descargar_con_progreso(
         &release.asset.url,
         &archivo,
@@ -1012,19 +1016,19 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
     verificar_digest(&release.asset, &archivo, &release.tag)?;
     verificar_cosign(&release.asset, &archivo, &release.tag)?;
 
-    let extraido = temp.join("extraido");
+    let extraido = temporal.join("extraido");
     let raiz = descomprimir(&archivo, &extraido)?;
-    paso_ok("Paquete descomprimido");
+    paso_correcto("Paquete descomprimido");
 
-    fs::create_dir_all(&opciones.dir)
-        .map_err(|e| format!("No pude crear {}: {e}", opciones.dir.display()))?;
+    fs::create_dir_all(&opciones.directorio)
+        .map_err(|e| format!("No pude crear {}: {e}", opciones.directorio.display()))?;
 
     let seleccionados = binarios_seleccionados(&opciones.features);
     let mut instalados = 0usize;
     for bin in BINARIOS {
         let nombre = nombre_binario(bin);
         let origen = raiz.join(&nombre);
-        let destino = opciones.dir.join(&nombre);
+        let destino = opciones.directorio.join(&nombre);
         if seleccionados.contains(&bin) {
             if origen.exists() {
                 copiar_archivo(&origen, &destino, true)?;
@@ -1042,7 +1046,7 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
     // Núcleo: biblioteca estándar y documentación.
     let std_origen = raiz.join("stdlib");
     if std_origen.is_dir() {
-        let std_destino = opciones.dir.join("stdlib");
+        let std_destino = opciones.directorio.join("stdlib");
         let _ = fs::remove_dir_all(&std_destino);
         instalados += copiar_directorio(&std_origen, &std_destino)?;
     }
@@ -1050,14 +1054,14 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
     for doc in DOCS {
         let origen = raiz.join(doc);
         if origen.exists() {
-            copiar_archivo(&origen, &opciones.dir.join(doc), false)?;
+            copiar_archivo(&origen, &opciones.directorio.join(doc), false)?;
             instalados += 1;
         }
     }
 
     let quiere_ejemplos = opciones.features.iter().any(|f| f == "Ejemplos");
     let ejemplos_origen = raiz.join("ejemplos");
-    let ejemplos_destino = opciones.dir.join("ejemplos");
+    let ejemplos_destino = opciones.directorio.join("ejemplos");
     if quiere_ejemplos && ejemplos_origen.is_dir() {
         let _ = fs::remove_dir_all(&ejemplos_destino);
         instalados += copiar_directorio(&ejemplos_origen, &ejemplos_destino)?;
@@ -1065,20 +1069,20 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
         let _ = fs::remove_dir_all(&ejemplos_destino);
     }
 
-    paso_ok(&format!(
+    paso_correcto(&format!(
         "{instalados} archivo(s) copiados a {}",
-        opciones.dir.display()
+        opciones.directorio.display()
     ));
 
     // Enlaces en ~/.local/bin (Unix) o PATH directo (Windows).
     #[cfg(unix)]
     {
-        if let Some(bin_dir) = &opciones.bin_dir {
-            fs::create_dir_all(bin_dir)
-                .map_err(|e| format!("No pude crear {}: {e}", bin_dir.display()))?;
+        if let Some(directorio_bin) = &opciones.directorio_bin {
+            fs::create_dir_all(directorio_bin)
+                .map_err(|e| format!("No pude crear {}: {e}", directorio_bin.display()))?;
             for bin in BINARIOS {
-                let enlace = bin_dir.join(bin);
-                let objetivo = opciones.dir.join(bin);
+                let enlace = directorio_bin.join(bin);
+                let objetivo = opciones.directorio.join(bin);
                 if seleccionados.contains(&bin) && objetivo.exists() {
                     if fs::symlink_metadata(&enlace).is_ok() {
                         let _ = fs::remove_file(&enlace);
@@ -1091,40 +1095,43 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
                     }
                 }
             }
-            paso_ok(&format!("Enlaces creados en {}", bin_dir.display()));
+            paso_correcto(&format!("Enlaces creados en {}", directorio_bin.display()));
         }
     }
 
-    let mut path_cambiado = false;
-    if opciones.agregar_path {
+    let mut ruta_cambiada = false;
+    if opciones.agregar_a_ruta {
         #[cfg(windows)]
         {
-            path_cambiado = agregar_path_windows(&opciones.dir)?;
-            if !path_cambiado {
-                paso_info("La carpeta ya estaba en el PATH del usuario.");
+            ruta_cambiada = agregar_a_ruta_windows(&opciones.directorio)?;
+            if !ruta_cambiada {
+                paso_informacion("La carpeta ya estaba en el PATH del usuario.");
             } else {
-                paso_ok("Carpeta agregada al PATH del usuario");
+                paso_correcto("Carpeta agregada al PATH del usuario");
             }
         }
         #[cfg(unix)]
         {
-            let dir_path = opciones
-                .bin_dir
+            let directorio_de_ruta = opciones
+                .directorio_bin
                 .clone()
-                .unwrap_or_else(|| opciones.dir.clone());
-            path_cambiado = agregar_path_unix(&dir_path)?;
-            if path_cambiado {
-                paso_ok(&format!("{} agregado al PATH", dir_path.display()));
+                .unwrap_or_else(|| opciones.directorio.clone());
+            ruta_cambiada = agregar_a_ruta_unix(&directorio_de_ruta)?;
+            if ruta_cambiada {
+                paso_correcto(&format!(
+                    "{} agregado al PATH",
+                    directorio_de_ruta.display()
+                ));
             } else {
-                paso_info("El PATH ya estaba configurado.");
+                paso_informacion("El PATH ya estaba configurado.");
             }
         }
     }
 
     if opciones.asociar_fa {
         #[cfg(windows)]
-        match asociar_fa(&opciones.dir) {
-            Ok(()) => paso_ok("Archivos .fa asociados con Forja"),
+        match asociar_fa(&opciones.directorio) {
+            Ok(()) => paso_correcto("Archivos .fa asociados con Forja"),
             Err(e) => paso_aviso(&format!("No se pudo asociar .fa: {e}")),
         }
         #[cfg(unix)]
@@ -1133,13 +1140,13 @@ fn instalar_con_release(release: &Release, opciones: &Opciones) -> Result<String
 
     let manifiesto = crate::actualizar::Manifiesto {
         version: release.version.clone(),
-        ruta: opciones.dir.to_string_lossy().to_string(),
+        ruta: opciones.directorio.to_string_lossy().to_string(),
         features: opciones.features.clone(),
     };
     crate::actualizar::guardar_manifiesto(&manifiesto);
-    paso_ok("Instalación registrada");
+    paso_correcto("Instalación registrada");
 
-    if path_cambiado {
+    if ruta_cambiada {
         println!(
             "  {} Abrí una terminal nueva para que tome el PATH (o reiniciá la consola).",
             pintar(color::AMARILLO, "!")
@@ -1181,7 +1188,7 @@ fn desinstalar_interno() -> Result<(), String> {
     let manifiesto = crate::actualizar::leer_manifiesto()
         .ok_or("No encontré una instalación de Forja registrada (falta install.json).")?;
 
-    let dir = PathBuf::from(&manifiesto.ruta);
+    let directorio = PathBuf::from(&manifiesto.ruta);
     let interactivo = io::stdin().is_terminal()
         && io::stdout().is_terminal()
         && !env_booleano("FORJA_NO_INTERACTIVO").unwrap_or(false);
@@ -1191,7 +1198,7 @@ fn desinstalar_interno() -> Result<(), String> {
             "  {} v{} en {}",
             pintar(color::NEGRITA, "Forja"),
             manifiesto.version,
-            dir.display()
+            directorio.display()
         );
         if !confirmar("¿Desinstalar Forja y sus componentes?", false) {
             println!("  Desinstalación cancelada.");
@@ -1205,52 +1212,52 @@ fn desinstalar_interno() -> Result<(), String> {
     for bin in BINARIOS {
         let nombre = nombre_binario(bin);
         if seleccionados.contains(&bin) || bin == "forja" {
-            quitar_archivo(&dir.join(&nombre), &mut fallos);
+            quitar_archivo(&directorio.join(&nombre), &mut fallos);
         }
     }
     for doc in DOCS {
-        quitar_archivo(&dir.join(doc), &mut fallos);
+        quitar_archivo(&directorio.join(doc), &mut fallos);
     }
-    quitar_directorio(&dir.join("stdlib"), &mut fallos);
+    quitar_directorio(&directorio.join("stdlib"), &mut fallos);
     if manifiesto.features.iter().any(|f| f == "Ejemplos") {
-        quitar_directorio(&dir.join("ejemplos"), &mut fallos);
+        quitar_directorio(&directorio.join("ejemplos"), &mut fallos);
     }
 
     #[cfg(unix)]
     {
-        if let Some(bin_dir) = env_no_vacio("FORJA_BIN_DIR")
+        if let Some(directorio_bin) = env_no_vacio("FORJA_BIN_DIR")
             .map(PathBuf::from)
-            .or_else(bin_dir_por_defecto)
+            .or_else(directorio_bin_por_defecto)
         {
             for bin in BINARIOS {
-                let enlace = bin_dir.join(bin);
+                let enlace = directorio_bin.join(bin);
                 if let Ok(actual) = fs::read_link(&enlace) {
-                    if actual.starts_with(&dir) {
+                    if actual.starts_with(&directorio) {
                         let _ = fs::remove_file(&enlace);
                     }
                 }
             }
-            quitar_path_unix(&bin_dir)?;
+            quitar_de_ruta_unix(&directorio_bin)?;
         }
     }
 
     #[cfg(windows)]
     {
-        let _ = quitar_path_windows(&dir);
+        let _ = quitar_de_ruta_windows(&directorio);
         if !env_booleano("FORJA_SIN_ASOCIAR").unwrap_or(false) {
             quitar_asociacion_fa();
         }
     }
 
-    let _ = fs::remove_dir(&dir);
+    let _ = fs::remove_dir(&directorio);
 
     // Estado de la instalación (sin borrar una carpeta portable que puede
     // contener archivos del usuario).
-    if let Some(dir_datos) = crate::actualizar::directorio_datos() {
-        let manifiesto_ruta = dir_datos.join("install.json");
+    if let Some(directorio_datos) = crate::actualizar::directorio_datos() {
+        let manifiesto_ruta = directorio_datos.join("install.json");
         quitar_archivo(&manifiesto_ruta, &mut fallos);
-        if dir_datos != dir && !crate::actualizar::modo_portable() {
-            quitar_directorio(&dir_datos, &mut fallos);
+        if directorio_datos != directorio && !crate::actualizar::modo_portable() {
+            quitar_directorio(&directorio_datos, &mut fallos);
         }
     }
 
@@ -1264,7 +1271,7 @@ fn desinstalar_interno() -> Result<(), String> {
     println!(
         "  {} Forja se desinstaló de {}",
         pintar(color::VERDE, "✔"),
-        dir.display()
+        directorio.display()
     );
     Ok(())
 }
@@ -1304,7 +1311,7 @@ fn ejecutar_cli_interno() -> Result<(), String> {
     );
 
     let manifiesto = crate::actualizar::leer_manifiesto();
-    let mut dir = env_no_vacio("FORJA_INSTALAR_DIR")
+    let mut directorio = env_no_vacio("FORJA_INSTALAR_DIR")
         .or_else(|| env_no_vacio("FORJA_PREFIX"))
         .map(|d| expandir_usuario(&d))
         .or_else(|| manifiesto.as_ref().map(|m| PathBuf::from(&m.ruta)))
@@ -1316,10 +1323,10 @@ fn ejecutar_cli_interno() -> Result<(), String> {
     if let Some(comp) = env_no_vacio("FORJA_COMPONENTES") {
         features = parsear_componentes(&comp);
     }
-    let bin_dir = env_no_vacio("FORJA_BIN_DIR")
+    let directorio_bin = env_no_vacio("FORJA_BIN_DIR")
         .map(PathBuf::from)
-        .or_else(bin_dir_por_defecto);
-    let mut agregar_path = !env_booleano("FORJA_SIN_PATH").unwrap_or(false);
+        .or_else(directorio_bin_por_defecto);
+    let mut agregar_a_ruta = !env_booleano("FORJA_SIN_PATH").unwrap_or(false);
     let mut asociar_fa = if cfg!(windows) {
         !env_booleano("FORJA_SIN_ASOCIAR").unwrap_or(false)
     } else {
@@ -1328,8 +1335,8 @@ fn ejecutar_cli_interno() -> Result<(), String> {
 
     if interactivo {
         println!();
-        let dir_txt = pregunta("Carpeta de instalación", &dir.to_string_lossy());
-        dir = expandir_usuario(&dir_txt);
+        let directorio_txt = pregunta("Carpeta de instalación", &directorio.to_string_lossy());
+        directorio = expandir_usuario(&directorio_txt);
 
         println!("  Componentes:");
         println!(
@@ -1351,14 +1358,14 @@ fn ejecutar_cli_interno() -> Result<(), String> {
         features = parsear_componentes(&entrada);
 
         if cfg!(windows) {
-            agregar_path = confirmar("¿Agregar Forja al PATH del usuario?", agregar_path);
+            agregar_a_ruta = confirmar("¿Agregar Forja al PATH del usuario?", agregar_a_ruta);
             asociar_fa = confirmar("¿Asociar archivos .fa con Forja?", asociar_fa);
         } else {
-            let destino = bin_dir
+            let destino = directorio_bin
                 .as_ref()
                 .map(|p| p.display().to_string())
-                .unwrap_or_else(|| dir.display().to_string());
-            agregar_path = confirmar(&format!("¿Agregar {destino} al PATH?"), agregar_path);
+                .unwrap_or_else(|| directorio.display().to_string());
+            agregar_a_ruta = confirmar(&format!("¿Agregar {destino} al PATH?"), agregar_a_ruta);
         }
 
         println!();
@@ -1372,7 +1379,7 @@ fn ejecutar_cli_interno() -> Result<(), String> {
             "  {} {:>10}: {}",
             pintar(color::GRIS, "Carpeta"),
             "",
-            dir.display()
+            directorio.display()
         );
         println!(
             "  {} {:>10}: {}",
@@ -1386,20 +1393,20 @@ fn ejecutar_cli_interno() -> Result<(), String> {
         }
         println!();
     } else {
-        paso_info(&format!(
+        paso_informacion(&format!(
             "Instalando Forja {} en {} ({})",
             release.version,
-            dir.display(),
+            directorio.display(),
             features.join(", ")
         ));
     }
 
     let opciones = Opciones {
         version: version_pedida,
-        dir: dir.clone(),
-        bin_dir,
+        directorio: directorio.clone(),
+        directorio_bin,
         features,
-        agregar_path,
+        agregar_a_ruta,
         asociar_fa,
     };
     let version = instalar_con_release(&release, &opciones)?;
@@ -1409,7 +1416,7 @@ fn ejecutar_cli_interno() -> Result<(), String> {
         "  {} {} v{version} en {}",
         pintar(color::VERDE, "🎉"),
         pintar(color::NEGRITA, "Forja instalado:"),
-        dir.display()
+        directorio.display()
     );
     println!(
         "  {} Probá: {}",

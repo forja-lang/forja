@@ -99,7 +99,7 @@ mod puente {
     }
     extern "C" {
         #[link_name = "free"]
-        pub fn libc_free(p: *mut std::ffi::c_void);
+        pub fn liberar_libc(p: *mut std::ffi::c_void);
     }
 }
 
@@ -108,9 +108,9 @@ fn ruta_almacen() -> std::path::PathBuf {
     let base = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     #[cfg(not(target_os = "android"))]
     let base = std::env::temp_dir().join("forja-android-almacen");
-    let dir = base.join(".forja_almacen");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    let directorio = base.join(".forja_almacen");
+    let _ = std::fs::create_dir_all(&directorio);
+    directorio
 }
 
 fn nombre_clave(clave: &str) -> String {
@@ -178,16 +178,16 @@ fn de_hex(texto: &str) -> Option<Vec<u8>> {
 // ── nativas ─────────────────────────────────────────────────────────────
 
 fn android_toast(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
-    let msg = texto(vm, arg(args, 0));
+    let mensaje = texto(vm, arg(args, 0));
     let largo = booleano(arg(args, 1), false);
     #[cfg(target_os = "android")]
     unsafe {
-        let c = cstring(&msg);
+        let c = cstring(&mensaje);
         puente::forja_android_toast(c.as_ptr(), largo as c_int);
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (msg, largo);
+        let _ = (mensaje, largo);
     }
     Ok(ValorFast::nulo())
 }
@@ -366,7 +366,7 @@ fn android_leer_seguro(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Val
             String::new()
         } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-            puente::libc_free(p as *mut std::ffi::c_void);
+            puente::liberar_libc(p as *mut std::ffi::c_void);
             s
         }
     };
@@ -470,7 +470,7 @@ fn android_camara_tomar_foto(
             String::new()
         } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-            puente::libc_free(p as *mut std::ffi::c_void);
+            puente::liberar_libc(p as *mut std::ffi::c_void);
             s
         }
     };
@@ -490,7 +490,7 @@ fn android_camara_escanear_qr(
             String::new()
         } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-            puente::libc_free(p as *mut std::ffi::c_void);
+            puente::liberar_libc(p as *mut std::ffi::c_void);
             s
         }
     };
@@ -505,16 +505,16 @@ fn android_permiso_verificar(
 ) -> Result<ValorFast, ErrFast> {
     let permiso = texto(vm, arg(args, 0));
     #[cfg(target_os = "android")]
-    let ok = unsafe {
+    let es_valido = unsafe {
         let c = cstring(&permiso);
         puente::forja_android_permiso_verificar(c.as_ptr()) != 0
     };
     #[cfg(not(target_os = "android"))]
-    let ok = {
+    let es_valido = {
         let _ = permiso;
         true
     };
-    Ok(ValorFast::booleano(ok))
+    Ok(ValorFast::booleano(es_valido))
 }
 
 fn android_permiso_solicitar(
@@ -538,16 +538,16 @@ fn android_biometria_autenticar(
 ) -> Result<ValorFast, ErrFast> {
     let titulo = texto(vm, arg(args, 0));
     #[cfg(target_os = "android")]
-    let ok = unsafe {
+    let es_valido = unsafe {
         let ct = cstring(&titulo);
         puente::forja_android_biometria(ct.as_ptr()) != 0
     };
     #[cfg(not(target_os = "android"))]
-    let ok = {
+    let es_valido = {
         let _ = titulo;
         false
     };
-    Ok(ValorFast::booleano(ok))
+    Ok(ValorFast::booleano(es_valido))
 }
 
 fn android_compartir_texto(
@@ -604,7 +604,7 @@ fn android_clipboard_pegar(vm: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<Va
             String::new()
         } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-            puente::libc_free(p as *mut std::ffi::c_void);
+            puente::liberar_libc(p as *mut std::ffi::c_void);
             s
         }
     };

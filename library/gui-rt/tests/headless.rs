@@ -207,9 +207,9 @@ ui.cerrar()
     // lógico estirado por el compositor. Se prueba el binario en un proceso
     // hijo para que las variables de entorno lleguen al runtime C también en
     // Windows (UCRT no ve `std::env::set_var` en el mismo proceso).
-    let dir = std::env::temp_dir();
-    let fuente_path = dir.join(format!("forja_ui_escala_{}.fa", std::process::id()));
-    let captura = dir.join(format!("forja_ui_escala_{}.bmp", std::process::id()));
+    let directorio = std::env::temp_dir();
+    let ruta_fuente = directorio.join(format!("forja_ui_escala_{}.fa", std::process::id()));
+    let captura = directorio.join(format!("forja_ui_escala_{}.bmp", std::process::id()));
     let fuente3 = r#"
 importar "std/ui"
 si (ui.iniciar("escala", 400, 200)) {
@@ -222,9 +222,9 @@ si (ui.iniciar("escala", 400, 200)) {
     ui.cerrar()
 }
 "#;
-    std::fs::write(&fuente_path, fuente3).expect("escribir fuente escala");
+    std::fs::write(&ruta_fuente, fuente3).expect("escribir fuente escala");
     let estado = std::process::Command::new(env!("CARGO_BIN_EXE_forja-rt-gui"))
-        .arg(&fuente_path)
+        .arg(&ruta_fuente)
         .env("FORJA_UI_HEADLESS", "1")
         .env("FORJA_UI_FRAMES", "1")
         .env("FORJA_UI_ESCALA", "2.8")
@@ -239,5 +239,5 @@ si (ui.iniciar("escala", 400, 200)) {
     assert_eq!(ancho, 1120, "ancho físico = 400 * 2.8");
     assert_eq!(alto.abs(), 560, "alto físico = 200 * 2.8");
     let _ = std::fs::remove_file(&captura);
-    let _ = std::fs::remove_file(&fuente_path);
+    let _ = std::fs::remove_file(&ruta_fuente);
 }

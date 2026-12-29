@@ -181,7 +181,7 @@ mod android_runtime {
         fn forja_android_procesar_inicio();
         fn forja_android_ruta_datos() -> *const c_char;
         fn forja_android_registrar_texto(texto: *const c_char);
-        fn forja_native_onCreate(activity: *mut c_void, saved: *mut c_void, size: usize);
+        fn forja_native_onCreate(activity: *mut c_void, saved: *mut c_void, tamano: usize);
     }
 
     fn log(texto: &str) {
@@ -193,9 +193,9 @@ mod android_runtime {
     pub extern "C" fn ANativeActivity_onCreate(
         activity: *mut c_void,
         saved: *mut c_void,
-        size: usize,
+        tamano: usize,
     ) {
-        unsafe { forja_native_onCreate(activity, saved, size) };
+        unsafe { forja_native_onCreate(activity, saved, tamano) };
     }
 
     #[no_mangle]
@@ -216,9 +216,9 @@ mod android_runtime {
         let mut fuente = match std::fs::read_to_string("main.fa") {
             Ok(s) => s,
             Err(e) => {
-                let msg = format!("No se pudo leer assets/main.fa: {e}");
-                log(&msg);
-                super::ui_ffi::mostrar_pantalla_error("Forja no pudo iniciar", &msg);
+                let mensaje = format!("No se pudo leer assets/main.fa: {e}");
+                log(&mensaje);
+                super::ui_ffi::mostrar_pantalla_error("Forja no pudo iniciar", &mensaje);
                 return;
             }
         };
@@ -244,7 +244,7 @@ mod android_runtime {
 
 /// Punto de entrada para el binario de escritorio.
 #[cfg(feature = "cli")]
-pub fn main_cli() -> i32 {
+pub fn ejecutar_cli() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
         if let Some(res) = ejecutar_payload_embebido_stream(|l| println!("{l}")) {
@@ -307,7 +307,7 @@ pub fn main_cli() -> i32 {
 
 // ── API C/JNI para `com.forja.ForjaRuntime` (Java/Kotlin en Android) ──────
 
-fn ptr_a_string(p: *const std::ffi::c_char) -> String {
+fn puntero_a_texto(p: *const std::ffi::c_char) -> String {
     if p.is_null() {
         return String::new();
     }
@@ -316,7 +316,7 @@ fn ptr_a_string(p: *const std::ffi::c_char) -> String {
         .into_owned()
 }
 
-fn string_a_ptr(texto: String) -> *mut std::ffi::c_char {
+fn texto_a_puntero(texto: String) -> *mut std::ffi::c_char {
     let mut bytes = texto.into_bytes();
     bytes.retain(|b| *b != 0);
     std::ffi::CString::new(bytes)
@@ -329,12 +329,12 @@ fn codificar_resultado(r: Result<Vec<String>, String>) -> *mut std::ffi::c_char 
         Ok(lineas) => format!("OK\n{}", lineas.join("\n")),
         Err(e) => format!("ERR\n{e}"),
     };
-    string_a_ptr(s)
+    texto_a_puntero(s)
 }
 
 #[no_mangle]
 pub extern "C" fn forja_gui_rt_version() -> *mut std::ffi::c_char {
-    string_a_ptr(format!("forja-gui-rt v{}", env!("CARGO_PKG_VERSION")))
+    texto_a_puntero(format!("forja-gui-rt v{}", env!("CARGO_PKG_VERSION")))
 }
 
 #[no_mangle]
@@ -352,8 +352,8 @@ pub extern "C" fn forja_gui_rt_ejecutar_texto(
     fuente: *const std::ffi::c_char,
     raiz: *const std::ffi::c_char,
 ) -> *mut std::ffi::c_char {
-    let fuente = ptr_a_string(fuente);
-    let raiz = ptr_a_string(raiz);
+    let fuente = puntero_a_texto(fuente);
+    let raiz = puntero_a_texto(raiz);
     let raiz = if raiz.is_empty() {
         ".".to_string()
     } else {
@@ -372,8 +372,8 @@ pub extern "C" fn forja_gui_rt_compilar_bytecode(
     if !largo.is_null() {
         unsafe { *largo = 0 };
     }
-    let fuente = ptr_a_string(fuente);
-    let raiz = ptr_a_string(raiz);
+    let fuente = puntero_a_texto(fuente);
+    let raiz = puntero_a_texto(raiz);
     let raiz = if raiz.is_empty() {
         ".".to_string()
     } else {
@@ -689,8 +689,8 @@ fn extraer_declaraciones(fuente: &str) -> String {
                 i += 1;
                 continue;
             };
-            let start = span0.inicio as usize;
-            let mut end = span0.fin as usize;
+            let inicio = span0.inicio as usize;
+            let mut fin = span0.fin as usize;
             let mut j = i;
             if bloque(&tok.tipo) {
                 let mut depth = 0i32;
@@ -709,7 +709,7 @@ fn extraer_declaraciones(fuente: &str) -> String {
                             depth -= 1;
                             if visto_llave && depth == 0 {
                                 if let Some(sp) = t.span {
-                                    end = sp.fin as usize;
+                                    fin = sp.fin as usize;
                                 }
                                 j += 1;
                                 break;
@@ -717,7 +717,7 @@ fn extraer_declaraciones(fuente: &str) -> String {
                         }
                         TokenTipo::PuntoComa if !visto_llave && par <= 0 => {
                             if let Some(sp) = t.span {
-                                end = sp.fin as usize;
+                                fin = sp.fin as usize;
                             }
                             j += 1;
                             break;
@@ -729,7 +729,7 @@ fn extraer_declaraciones(fuente: &str) -> String {
                         break;
                     }
                     if let Some(sp) = t.span {
-                        end = sp.fin as usize;
+                        fin = sp.fin as usize;
                     }
                     j += 1;
                 }
@@ -750,7 +750,7 @@ fn extraer_declaraciones(fuente: &str) -> String {
                         }
                         TokenTipo::PuntoComa if par <= 0 => {
                             if let Some(sp) = t.span {
-                                end = sp.fin as usize;
+                                fin = sp.fin as usize;
                             }
                             j += 1;
                             break;
@@ -766,13 +766,13 @@ fn extraer_declaraciones(fuente: &str) -> String {
                         break;
                     }
                     if let Some(sp) = t.span {
-                        end = sp.fin as usize;
+                        fin = sp.fin as usize;
                     }
                     j += 1;
                 }
             }
-            if end > start && end <= fuente.len() {
-                salida.push_str(&fuente[start..end]);
+            if fin > inicio && fin <= fuente.len() {
+                salida.push_str(&fuente[inicio..fin]);
                 salida.push('\n');
             }
             i = j.max(i + 1);
@@ -957,10 +957,10 @@ pub extern "C" fn forja_gui_rt_sesion_ejecutar(
     raiz: *const std::ffi::c_char,
 ) -> *mut std::ffi::c_char {
     let Some(s) = sesion_mut(ptr) else {
-        return string_a_ptr("ERR\nsesión inválida".into());
+        return texto_a_puntero("ERR\nsesión inválida".into());
     };
-    let fuente = ptr_a_string(fuente);
-    let raiz = ptr_a_string(raiz);
+    let fuente = puntero_a_texto(fuente);
+    let raiz = puntero_a_texto(raiz);
     codificar_resultado(s.ejecutar(&fuente, &raiz))
 }
 
@@ -971,9 +971,9 @@ pub extern "C" fn forja_gui_rt_sesion_evaluar(
     expr: *const std::ffi::c_char,
 ) -> *mut std::ffi::c_char {
     let Some(s) = sesion_mut(ptr) else {
-        return string_a_ptr("ERR\nsesión inválida".into());
+        return texto_a_puntero("ERR\nsesión inválida".into());
     };
-    let expr = ptr_a_string(expr);
+    let expr = puntero_a_texto(expr);
     codificar_resultado(s.evaluar(&expr).map(|v| vec![v]))
 }
 
@@ -991,8 +991,8 @@ pub extern "C" fn forja_gui_rt_sesion_compilar(
     let Some(s) = sesion_mut(ptr) else {
         return std::ptr::null_mut();
     };
-    let fuente = ptr_a_string(fuente);
-    let raiz = ptr_a_string(raiz);
+    let fuente = puntero_a_texto(fuente);
+    let raiz = puntero_a_texto(raiz);
     let Some(datos) = s.compilar_bytecode(&fuente, &raiz) else {
         return std::ptr::null_mut();
     };
@@ -1014,10 +1014,10 @@ pub extern "C" fn forja_gui_rt_sesion_ejecutar_bytecode(
     largo: usize,
 ) -> *mut std::ffi::c_char {
     let Some(s) = sesion_mut(ptr) else {
-        return string_a_ptr("ERR\nsesión inválida".into());
+        return texto_a_puntero("ERR\nsesión inválida".into());
     };
     if datos.is_null() || largo == 0 {
-        return string_a_ptr("ERR\nbytecode vacío".into());
+        return texto_a_puntero("ERR\nbytecode vacío".into());
     }
     let bytes = unsafe { std::slice::from_raw_parts(datos, largo) };
     codificar_resultado(s.ejecutar_bytecode(bytes))

@@ -69,7 +69,7 @@ TRAITS_STD = set(
 # Nombres que son de otro dominio y no se traducen.
 EXENTAS_GLOBALES = set(
     """UpdateCtx NativeFn FreeConsole FreeLibrary2 TextInput TextField Node ViewState Widget View Size Border BorderWidth Rect Point Color Insets Spacer build rebuild on_pointer_event on_text_event on_access_event on_status_change width height children child label text view widget border padding gap alignment message event changed focus blur ci_class ci_id class_id
-    Output Target close munmap msync main tests selftest Ok Err Some None AtomicU8 AtomicBool Value forja_errors
+    Output Target close munmap msync main tests selftest ANativeActivity_onCreate Ok Err Some None AtomicU8 AtomicBool Value forja_errors
     WriteProcessMemory ReadProcessMemory VirtualAlloc VirtualFree CreateProcessW
     GetProcAddress CreateToolhelp32Snapshot GetLastError GetStdHandle GetConsoleMode
     GetConsoleWindow GetConsoleScreenBufferInfo GetExitCodeProcess GetAsyncKeyState SetConsoleMode

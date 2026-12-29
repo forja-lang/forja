@@ -17,8 +17,8 @@ fn raiz() -> PathBuf {
         .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 
-fn archivos_fa(dir: &Path, salida: &mut Vec<PathBuf>) {
-    let Ok(entradas) = std::fs::read_dir(dir) else {
+fn archivos_fa(directorio: &Path, salida: &mut Vec<PathBuf>) {
+    let Ok(entradas) = std::fs::read_dir(directorio) else {
         return;
     };
     for entrada in entradas.filter_map(|e| e.ok()) {
@@ -42,9 +42,9 @@ fn tiene_contrato(fuente: &str) -> bool {
 
 #[test]
 fn suite_de_contratos_tiene_contratos_reales() {
-    let dir = raiz().join("pruebas/contratos");
+    let directorio = raiz().join("pruebas/contratos");
     let mut archivos = Vec::new();
-    archivos_fa(&dir, &mut archivos);
+    archivos_fa(&directorio, &mut archivos);
     assert!(
         archivos.len() >= 13,
         "faltan archivos de contrato en pruebas/contratos (hay {})",
@@ -72,7 +72,7 @@ fn suite_de_contratos_tiene_contratos_reales() {
     );
 
     // El archivo de fallo esperado debe tener una postcondición y no ser un @test.
-    let fallo = leer(&dir.join("07_contrato_debe_fallar.fa"));
+    let fallo = leer(&directorio.join("07_contrato_debe_fallar.fa"));
     assert!(
         fallo.contains("asegura "),
         "el caso negativo debe declarar asegura"
@@ -85,9 +85,9 @@ fn suite_de_contratos_tiene_contratos_reales() {
 
 #[test]
 fn suite_de_contratos_cubre_la_sintaxis() {
-    let dir = raiz().join("pruebas/contratos");
+    let directorio = raiz().join("pruebas/contratos");
     let mut archivos = Vec::new();
-    archivos_fa(&dir, &mut archivos);
+    archivos_fa(&directorio, &mut archivos);
     let mut todo = String::new();
     for ruta in archivos {
         todo.push_str(&leer(&ruta));
@@ -183,15 +183,15 @@ fn todos_los_test_de_forja_tienen_asegurar_y_contrato() {
 
 #[test]
 fn tests_de_stdlib_usan_arnes_con_contratos() {
-    let dir = raiz().join("library/std/tests");
-    let arnes = leer(&dir.join("arnes.fa"));
+    let directorio = raiz().join("library/std/tests");
+    let arnes = leer(&directorio.join("arnes.fa"));
     assert!(
         arnes.contains("requiere ") && arnes.contains("asegura "),
         "el arnés de la stdlib debe declarar contratos"
     );
 
     let mut archivos = Vec::new();
-    archivos_fa(&dir, &mut archivos);
+    archivos_fa(&directorio, &mut archivos);
     let mut fallos = Vec::new();
     for ruta in archivos {
         let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();

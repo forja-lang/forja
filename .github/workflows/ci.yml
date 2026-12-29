@@ -274,6 +274,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - name: Instalar target WASM (toolchain del repo)
+        if: matrix.name == 'wasm'
+        run: rustup target add wasm32-unknown-unknown
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
       - name: ${{ matrix.name }}

@@ -152,10 +152,10 @@ pub fn leer_manifiesto() -> Option<Manifiesto> {
 }
 
 pub(crate) fn guardar_manifiesto(m: &Manifiesto) {
-    let Some(dir) = directorio_datos() else {
+    let Some(directorio) = directorio_datos() else {
         return;
     };
-    let _ = fs::create_dir_all(&dir);
+    let _ = fs::create_dir_all(&directorio);
 
     let features = m
         .features
@@ -171,16 +171,16 @@ pub(crate) fn guardar_manifiesto(m: &Manifiesto) {
         features
     );
 
-    let _ = fs::write(dir.join("install.json"), json);
+    let _ = fs::write(directorio.join("install.json"), json);
 }
 
 // ── Configuración opt-in ──────────────────────────────────────────────────
 
 fn leer_config() -> Vec<(String, String)> {
-    let Some(dir) = directorio_datos() else {
+    let Some(directorio) = directorio_datos() else {
         return Vec::new();
     };
-    let Ok(texto) = fs::read_to_string(dir.join("config.txt")) else {
+    let Ok(texto) = fs::read_to_string(directorio.join("config.txt")) else {
         return Vec::new();
     };
 
@@ -210,10 +210,10 @@ pub fn buscar_actualizaciones_activo() -> bool {
 }
 
 fn guardar_opcion(clave: &str, activo: bool) {
-    let Some(dir) = directorio_datos() else {
+    let Some(directorio) = directorio_datos() else {
         return;
     };
-    let _ = fs::create_dir_all(&dir);
+    let _ = fs::create_dir_all(&directorio);
 
     let mut opciones = leer_config();
     opciones.retain(|(k, _)| k != clave);
@@ -227,7 +227,7 @@ fn guardar_opcion(clave: &str, activo: bool) {
         .map(|(k, v)| format!("{k}={v}\n"))
         .collect::<String>();
 
-    let _ = fs::write(dir.join("config.txt"), texto);
+    let _ = fs::write(directorio.join("config.txt"), texto);
 }
 
 pub fn auto_actualizar_activo() -> bool {
@@ -247,22 +247,22 @@ pub enum Canal {
 }
 
 fn leer_canal() -> Canal {
-    let Some(dir) = directorio_datos() else {
+    let Some(directorio) = directorio_datos() else {
         return Canal::Estable;
     };
-    match fs::read_to_string(dir.join("canal.txt")) {
+    match fs::read_to_string(directorio.join("canal.txt")) {
         Ok(t) if t.trim().eq_ignore_ascii_case("beta") => Canal::Beta,
         _ => Canal::Estable,
     }
 }
 
 fn guardar_canal(canal: Canal) {
-    let Some(dir) = directorio_datos() else {
+    let Some(directorio) = directorio_datos() else {
         return;
     };
-    let _ = fs::create_dir_all(&dir);
+    let _ = fs::create_dir_all(&directorio);
     let _ = fs::write(
-        dir.join("canal.txt"),
+        directorio.join("canal.txt"),
         if canal == Canal::Beta {
             "beta\n"
         } else {
@@ -449,8 +449,8 @@ pub fn es_mas_nueva(nueva: &str, actual: &str) -> bool {
 fn version_disponible(actual: &str) -> Option<String> {
     let canal = leer_canal();
 
-    if let Some(dir) = directorio_datos() {
-        let cache = dir.join("update-check.json");
+    if let Some(directorio) = directorio_datos() {
+        let cache = directorio.join("update-check.json");
         if let Ok(texto) = fs::read_to_string(&cache) {
             if let Ok(json) = serde_json::from_str::<Value>(&texto) {
                 let guardada = json.get("version").and_then(|v| v.as_str());
@@ -469,10 +469,10 @@ fn version_disponible(actual: &str) -> Option<String> {
 
     let release = nuevo_release(canal)?;
 
-    if let Some(dir) = directorio_datos() {
-        let _ = fs::create_dir_all(&dir);
+    if let Some(directorio) = directorio_datos() {
+        let _ = fs::create_dir_all(&directorio);
         let _ = fs::write(
-            dir.join("update-check.json"),
+            directorio.join("update-check.json"),
             format!(
                 "{{\"version\":\"{}\",\"checked_at\":{},\"canal\":\"{}\",\"actual\":\"{}\"}}",
                 release.version,
@@ -775,10 +775,10 @@ fn aplicar_actualizacion() -> i32 {
 
     let opciones = crate::instalador::Opciones {
         version: release.version.clone(),
-        dir: PathBuf::from(&manifiesto.ruta),
-        bin_dir: crate::instalador::bin_dir_por_defecto(),
+        directorio: PathBuf::from(&manifiesto.ruta),
+        directorio_bin: crate::instalador::directorio_bin_por_defecto(),
         features: manifiesto.features.clone(),
-        agregar_path: true,
+        agregar_a_ruta: true,
         asociar_fa: false,
     };
 
@@ -843,10 +843,10 @@ pub fn actualizar(args: &[String]) -> i32 {
 
         let opciones = crate::instalador::Opciones {
             version: manifiesto.version.clone(),
-            dir: PathBuf::from(&manifiesto.ruta),
-            bin_dir: crate::instalador::bin_dir_por_defecto(),
+            directorio: PathBuf::from(&manifiesto.ruta),
+            directorio_bin: crate::instalador::directorio_bin_por_defecto(),
             features: features.clone(),
-            agregar_path: true,
+            agregar_a_ruta: true,
             asociar_fa: false,
         };
 
@@ -898,8 +898,8 @@ pub fn desinstalar() -> i32 {
 
         match estado {
             Ok(s) if s.success() => {
-                if let Some(dir) = directorio_datos() {
-                    let _ = fs::remove_dir_all(&dir);
+                if let Some(directorio) = directorio_datos() {
+                    let _ = fs::remove_dir_all(&directorio);
                 }
                 println!("Forja se desinstaló.");
                 0
@@ -1062,14 +1062,14 @@ pub fn registrar_fallo(contexto: &str, detalle: &str) {
         return;
     }
 
-    let Some(dir) = carpeta_reportes() else {
+    let Some(directorio) = carpeta_reportes() else {
         return;
     };
-    if fs::create_dir_all(&dir).is_err() {
+    if fs::create_dir_all(&directorio).is_err() {
         return;
     }
 
-    let archivo = dir.join(format!("fallo-{}.txt", segundos_ahora()));
+    let archivo = directorio.join(format!("fallo-{}.txt", segundos_ahora()));
 
     if let Ok(mut f) = fs::File::create(&archivo) {
         let _ = writeln!(f, "forja {}", env!("CARGO_PKG_VERSION"));
