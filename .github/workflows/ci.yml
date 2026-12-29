@@ -112,15 +112,19 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Rust Cache
+        if: always()
         uses: swatinem/rust-cache@v2
       # `cargo fmt --check` ya es BLOQUEANTE (el árbol Rust está formateado).
       - name: cargo fmt --check
+        if: always()
         run: cargo fmt --all -- --check
       - name: Nombres en español (CONVENCIONES.md)
+        if: always()
         run: python scripts/nombres.py --max 0
       # NOTA: clippy sigue reportándose pero NO bloquea todavía
       # (`continue-on-error: true`) por deuda de lints preexistente.
       - name: cargo clippy
+        if: always()
         continue-on-error: true
         # `--workspace` incluye los crates de `crates/` (submódulos).
         # Sin esto, Cargo solo analiza el paquete raíz.
@@ -128,87 +132,107 @@ jobs:
       # Fase 0 del plan de reorganización: las crates limpias ya bloquean.
       # El resto del workspace sigue reportándose sin bloquear hasta pagar su deuda.
       - name: cargo clippy (crates limpias, bloqueante)
+        if: always()
         run: cargo clippy -p forja-syntax -p forja-types -p forja-errors -p forja-span -p forja-session -p forja-runtime -p forja-native -p forja-ir -p forja-bytecode -p forja-vm -p forja-fmt -p forja-lint -p forja-registry --all-targets --locked -- -D warnings
       # El formatter de Forja se valida en sus tests (idempotencia y literales);
       # no se corre sobre el corpus de ejemplos en CI porque el paso reescribía
       # los archivos y podía alterar contratos antes de ejecutarlos.
       - name: Compilar binario forja
+        if: always()
         run: cargo build --locked --bin forja
       # Tests de comportamiento de la stdlib con la VM. El smoke de Rust sólo
       # comprueba que los módulos importen; esto ejecuta las funciones.
       - name: Tests de la stdlib (VM)
+        if: always()
         run: bash scripts/probar-stdlib.sh
       # Contratos Forja: toda la suite de `pruebas/contratos/` debe cumplir sus
       # postcondiciones y los ejemplos @test deben pasar.
       - name: Contratos Forja
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-contratos.sh
       # Servidor + cliente HTTP reales: levanta un puerto y consulta con
       # std/cliente_http (GET, params, 404, POST).
       - name: Stack HTTP de punta a punta
+        if: always()
         run: bash scripts/probar-http.sh
       # Cliente Redis: código RESP siempre; contra un Redis real si hay uno
       # escuchando (el script se saltea solo cuando no lo hay).
       - name: Cliente Redis
+        if: always()
         run: bash scripts/probar-redis.sh
       # Sesiones: login, cookie firmada, cookie manipulada, CSRF y logout contra
       # el servidor real (curl con cookie jar).
       - name: Sesiones de punta a punta
+        if: always()
         run: bash scripts/probar-sesion.sh
       # Registro/login con contraseñas hasheadas, rate limit y logout.
       - name: Auth de punta a punta
+        if: always()
         run: bash scripts/probar-auth.sh
       # Interop real con Rust: cdylib ABI C cargada con importar externa y
       # std/ffi; VM y AOT deben coincidir.
       - name: Interop Rust (cdylib)
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-interop-rust.sh
       # Ventana X11 real bajo Xvfb: el clic de xdotool debe llegar al botón.
       - name: UI X11 con entrada real
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-ui-x11.sh
       # Paquetes: registry local, publish, caché, forja.lock y FORJA_LOCKED.
       - name: Paquetes y lockfile
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-paquetes.sh
       # La plantilla que genera `FORJA_PLANTILLA=web forja nuevo` arranca y sirve.
       - name: Plantilla web de forja nuevo
+        if: always()
         run: bash scripts/probar-nuevo-web.sh
       # `forja web dev` reinicia la app al editar un .fa (recarga de desarrollo).
       - name: forja web dev (recarga)
+        if: always()
         run: bash scripts/probar-web-dev.sh
       # Paquete de despliegue: se genera y se arranca desde dist/.
       - name: forja web build (paquete)
+        if: always()
         run: bash scripts/probar-web-build.sh
       # Guardas del workflow de entrega: matriz de release, firmas y par WASM
       # del playground. Cuesta milisegundos y evita publicar un release roto.
       - name: cargo xtask tidy
+        if: always()
         run: cargo run -p forja-bootstrap --bin xtask -- tidy
       # Modelo de versión única: ningún crate de este repo vuelve a declarar su
       # versión, ningún Cargo.toml exige una `forja-*` que ya no resuelve y
       # ningún workflow la hardcodea. Sólo lee archivos: no escribe nada.
       - name: "Versión única (fuente: Cargo.toml raíz)"
+        if: always()
         run: bash scripts/bump-version.sh --check
       - name: cargo doc (sin warnings)
+        if: always()
         run: RUSTC_WRAPPER= cargo doc -p forja --no-deps --locked
       - name: cargo deny
+        if: always()
         continue-on-error: true
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
       - name: Validar workflow de release
+        if: always()
         run: bash scripts/validate-release-workflow.sh
       # (auditoría externa): propiedades del compilador con proptest.
       # La suite completa ya las corre con 256 casos; acá se suben para que el
       # CI haga fuzzing de verdad (compilar nunca debe panickear).
       - name: Propiedades del compilador (proptest)
+        if: always()
         env:
           PROPTEST_CASES: "512"
-        run: cargo test --locked --test property_tests
+        run: cargo test --locked --test property_tests --no-fail-fast
 
   crates:
     name: Check por crate
@@ -258,9 +282,9 @@ jobs:
           - name: wasm
             run: cargo check -p forja --target wasm32-unknown-unknown --lib --locked
           - name: native sin features
-            run: cargo test -p forja-native --no-default-features --test features --locked
+            run: cargo test -p forja-native --no-default-features --test features --locked --no-fail-fast
           - name: AOT nativo
-            run: cargo test -p forja-cli --test cli cli_aot_nativo_compila_y_ejecuta --locked
+            run: cargo test -p forja-cli --test cli cli_aot_nativo_compila_y_ejecuta --locked --no-fail-fast
     steps:
       - uses: actions/checkout@v4
         with:
@@ -296,7 +320,7 @@ jobs:
 
   cobertura-asm:
     name: Cobertura ASM (100%)
-    needs: [cambios, lint, elige-runner]
+    needs: [cambios, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
@@ -332,7 +356,7 @@ jobs:
   # empeora más de 20 %, el job falla.
   bench-competencias:
     name: Bench competencias (nativo vs Rust)
-    needs: [cambios, lint, elige-runner]
+    needs: [cambios, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
@@ -359,7 +383,7 @@ jobs:
   # destapa diferencias propias de la plataforma, se agregan ahí con su motivo.
   paridad-native-vm:
     name: Paridad nativo vs VM
-    needs: [cambios, lint, elige-runner]
+    needs: [cambios, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     timeout-minutes: 40
@@ -386,7 +410,7 @@ jobs:
 
   build-and-test:
     name: Build y Test (${{ matrix.os }})
-    needs: [cambios, lint, elige-runner]
+    needs: [cambios, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
     runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && needs.elige-runner.outputs.linux || needs.elige-runner.outputs.windows) }}
     strategy:
@@ -410,7 +434,7 @@ jobs:
       - name: Compilar (--locked)
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
-        run: cargo test --locked --verbose
+        run: cargo test --locked --verbose --no-fail-fast
       # `runtime::gc_stress::gc_soak_sin_fugas` corre por defecto (250k iteraciones,
       # ~0.4 s release); para el soak largo de ~30 min se sube
       # `FORJA_GC_SOAK_ITERS=20000000` en una corrida aparte.
@@ -421,7 +445,7 @@ jobs:
   # único runner Linux; los crates wasm se validan contra su target real.
   workspace-tests:
     name: Tests del workspace (crates)
-    needs: [cambios, lint, elige-runner]
+    needs: [cambios, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:

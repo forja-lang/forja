@@ -119,16 +119,20 @@ jobs:
       # `--locked` garantiza que el Cargo.lock raíz (workspace) es la
       # fuente de verdad y que la build no resuelve dependencias nuevas.
       - name: Compilación
+        if: always()
         run: cargo build --locked --verbose
       - name: Run tests
-        run: cargo test --locked --verbose
+        if: always()
+        run: cargo test --locked --verbose --no-fail-fast
       # Puerta de contratos: ningún ejemplo/test Forja se publica si no devuelve
       # el resultado esperado según sus contratos/aseguraciones.
       - name: Contratos Forja
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-contratos.sh
       - name: Tests de la stdlib (VM)
+        if: always()
         env:
           FORJA: target/debug/forja
         run: bash scripts/probar-stdlib.sh
@@ -144,7 +148,7 @@ jobs:
   build:
     name: "Compilar (${{ matrix.name }})"
     needs: [gate, version, elige-runner]
-    if: needs.version.outputs.publicada == 'false' || inputs.forzar
+    if: ${{ !cancelled() && (needs.version.outputs.publicada == 'false' || inputs.forzar) }}
     runs-on: ${{ fromJSON(matrix.name == 'linux-x64' && needs.elige-runner.outputs.linux || matrix.name == 'windows-x64' && needs.elige-runner.outputs.windows || format('"{0}"', matrix.os)) }}
     continue-on-error: ${{ matrix.experimental == true }}
     strategy:
@@ -246,7 +250,7 @@ jobs:
 
   build-android-aar:
     name: AAR Android (forja-gui-rt)
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar) }}
     needs: [gate, version, elige-runner]
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
@@ -277,9 +281,9 @@ jobs:
 
   build-wasm:
     name: Compilar WASM
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    # `gate` incluido: antes el WASM se publicaba aunque la puerta de build+test
-    # hubiera fallado.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar) }}
+    # `gate` incluido: el WASM se compila aunque la puerta falle para ver todos
+    # los errores de una vez; el release solo se publica si todo pasó.
     needs: [gate, version, elige-runner]
     runs-on: ${{ fromJSON(needs.elige-runner.outputs.linux) }}
     steps:
@@ -323,8 +327,8 @@ jobs:
 
   release:
     name: Crear versión
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar)
-    needs: [version, build, build-android-aar, build-wasm, elige-runner]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build.result == 'success' && needs['build-android-aar'].result == 'success' && needs['build-wasm'].result == 'success' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.version.outputs.publicada == 'false' || inputs.forzar) }}
+    needs: [gate, version, build, build-android-aar, build-wasm, elige-runner]
     permissions:
       contents: write
       attestations: write
