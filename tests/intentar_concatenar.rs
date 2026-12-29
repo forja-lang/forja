@@ -43,6 +43,15 @@ fn aot_emite_y_ejecuta_concatenar_fallible() {
         .arg(&rt);
     if cfg!(windows) {
         cmd.arg("-lws2_32");
+    } else if cfg!(target_os = "macos") {
+        cmd.args([
+            "-lm",
+            "-pthread",
+            "-framework",
+            "Security",
+            "-framework",
+            "CoreFoundation",
+        ]);
     } else {
         cmd.args(["-lm", "-pthread"]);
     }

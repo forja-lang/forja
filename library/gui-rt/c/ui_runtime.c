@@ -83,9 +83,9 @@ typedef struct {
     uint8_t *tags;
     char **cadenas;
     int64_t n;
-} ForjaUiVista;
+} ForjaUiVistaC;
 
-static ForjaUiVista forja_ui_vistas[FORJA_UI_VISTAS];
+static ForjaUiVistaC forja_ui_vistas[FORJA_UI_VISTAS];
 static int forja_ui_vista_siguiente = 0;
 
 static char *forja_ui_duplicar(const char *s) {
@@ -96,8 +96,8 @@ static char *forja_ui_duplicar(const char *s) {
     return p;
 }
 
-static ForjaUiVista *forja_ui_vista(int64_t n, int texto) {
-    ForjaUiVista *v = &forja_ui_vistas[forja_ui_vista_siguiente];
+static ForjaUiVistaC *forja_ui_vista(int64_t n, int texto) {
+    ForjaUiVistaC *v = &forja_ui_vistas[forja_ui_vista_siguiente];
     forja_ui_vista_siguiente = (forja_ui_vista_siguiente + 1) % FORJA_UI_VISTAS;
     if (v->cadenas) {
         for (int64_t k = 0; k < v->n; k++) free(v->cadenas[k]);
@@ -122,7 +122,7 @@ static ForjaUiVista *forja_ui_vista(int64_t n, int texto) {
 
 int64_t forja_ui_selector_rs(const char *etiqueta, const char *const *opciones,
                              int64_t n, int64_t indice) {
-    ForjaUiVista *v = forja_ui_vista(n, 1);
+    ForjaUiVistaC *v = forja_ui_vista(n, 1);
     if (!v) return indice;
     for (int64_t k = 0; k < n; k++) {
         /* Se copian: el popup se dibuja al final del cuadro, cuando el
@@ -135,7 +135,7 @@ int64_t forja_ui_selector_rs(const char *etiqueta, const char *const *opciones,
 }
 
 int64_t forja_ui_pestanas_rs(const char *const *etiquetas, int64_t n, int64_t seleccionada) {
-    ForjaUiVista *v = forja_ui_vista(n, 1);
+    ForjaUiVistaC *v = forja_ui_vista(n, 1);
     if (!v) return seleccionada;
     for (int64_t k = 0; k < n; k++) {
         v->cadenas[k] = forja_ui_duplicar(etiquetas && etiquetas[k] ? etiquetas[k] : "");
@@ -146,7 +146,7 @@ int64_t forja_ui_pestanas_rs(const char *const *etiquetas, int64_t n, int64_t se
 }
 
 void forja_ui_grafico_barras_rs(const double *valores, int64_t n, double maximo) {
-    ForjaUiVista *v = forja_ui_vista(n, 0);
+    ForjaUiVistaC *v = forja_ui_vista(n, 0);
     if (!v) return;
     for (int64_t k = 0; k < n; k++) {
         double d = valores ? valores[k] : 0.0;

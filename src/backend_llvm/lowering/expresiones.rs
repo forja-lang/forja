@@ -3206,10 +3206,15 @@ impl Lowering {
                 self.linea(&format!("{} = call i64 @forja_tiempo_ms()", r));
                 V::Int(r)
             }
-            // Helpers de contrato/tiempo fijo de la VM: en nativo se aceptan
-            // como no-op para que los ejemplos con `asegurar_salida` y
-            // determinismo de reloj/entrada sigan compilando por AOT.
-            "fijar_tiempo" | "proveer_entrada" | "asegurar_salida" => {
+            "proveer_entrada" => {
+                let v = self.arg(nombre, args, 0)?;
+                let s = self.como(&v, T::Texto);
+                self.linea(&format!("call void @forja_proveer_entrada(ptr {})", s));
+                V::Bool("1".to_string())
+            }
+            // `fijar_tiempo` y `asegurar_salida` son helpers de contrato de la
+            // VM; en nativo se aceptan como no-op para compilar los ejemplos.
+            "fijar_tiempo" | "asegurar_salida" => {
                 for i in 0..args.len() {
                     let _ = self.arg(nombre, args, i)?;
                 }

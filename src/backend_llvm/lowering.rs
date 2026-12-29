@@ -340,6 +340,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_arreglo_nuevo", "ptr (i64, i64)"),
     ("forja_arreglo_concat", "ptr (ptr, ptr)"),
     ("forja_leer_linea", "ptr ()"),
+    ("forja_proveer_entrada", "void (ptr)"),
     ("forja_escribir_linea", "void (ptr)"),
     ("forja_unir_elementos", "ptr (ptr, ptr)"),
     ("forja_tipo_de", "ptr (ptr)"),

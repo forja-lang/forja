@@ -4578,9 +4578,58 @@ void forja_esperar(int64_t ms) {
 }
 
 /* ── entrada/salida de línea ──────────────────────────────────────────── */
+/* `proveer_entrada(texto)`: cola de líneas que consume `leer()` antes de stdin,
+ * con la misma semántica que la VM (separa por \n y recorta cada línea). */
+static char **forja_entrada_simulada = NULL;
+static size_t forja_entrada_n = 0;
+static size_t forja_entrada_pos = 0;
+
+static void forja_entrada_simulada_limpiar(void) {
+    if (forja_entrada_simulada) {
+        for (size_t k = 0; k < forja_entrada_n; k++) free(forja_entrada_simulada[k]);
+        free(forja_entrada_simulada);
+    }
+    forja_entrada_simulada = NULL;
+    forja_entrada_n = 0;
+    forja_entrada_pos = 0;
+}
+
+void forja_proveer_entrada(const char *s) {
+    forja_entrada_simulada_limpiar();
+    if (!s || !*s) return;
+    size_t lineas = 1;
+    for (const char *q = s; *q; q++) {
+        if (*q == '\n') lineas++;
+    }
+    forja_entrada_simulada = (char **)calloc(lineas, sizeof(char *));
+    if (!forja_entrada_simulada) return;
+    const char *ini = s;
+    for (;;) {
+        const char *nl = strchr(ini, '\n');
+        size_t n = nl ? (size_t)(nl - ini) : strlen(ini);
+        while (n > 0 && isspace((unsigned char)*ini)) { ini++; n--; }
+        while (n > 0 && isspace((unsigned char)ini[n - 1])) n--;
+        char *linea = (char *)malloc(n + 1);
+        if (linea) {
+            memcpy(linea, ini, n);
+            linea[n] = '\0';
+            forja_entrada_simulada[forja_entrada_n++] = linea;
+        }
+        if (!nl) break;
+        ini = nl + 1;
+    }
+}
+
 /* `leer()`: una línea de stdin sin el `\n`; al final de la entrada, `nulo`
  * (NULL), como la VM. */
 char *forja_leer_linea(void) {
+    if (forja_entrada_pos < forja_entrada_n) {
+        const char *linea = forja_entrada_simulada[forja_entrada_pos++];
+        size_t n = strlen(linea);
+        char *r = forja_texto_alloc((int64_t)n + 1);
+        memcpy(r, linea, n + 1);
+        return r;
+    }
     size_t cap = 128, n = 0;
     char *buf = (char *)malloc(cap);
     if (!buf) return NULL;
