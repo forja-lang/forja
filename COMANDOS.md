@@ -491,11 +491,17 @@ asistente en la terminal con colores, elección de carpeta y componentes
 estilo pip, verificación SHA-256 y firma cosign (si está instalada), PATH y
 asociación `.fa` en Windows.
 
+```powershell
+# Windows: bootstrap que descarga, verifica y ejecuta el instalador nativo
+irm https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.ps1 | iex
+```
+
 ```bash
-forja instalador                 # asistente interactivo
-forja-setup-linux-x64            # binario standalone publicado en releases
-forja desinstalar                # desinstalación nativa (usa install.json)
-forja actualizar componentes lsp,dap  # cambia componentes sin MSI
+forja instalador                      # asistente interactivo (ya con Forja)
+forja-setup-linux-x64                 # binario standalone publicado en releases
+forja-setup-x64.exe                   # equivalente Windows (descargado y ejecutado)
+forja desinstalar                     # desinstalación nativa (usa install.json)
+forja actualizar componentes lsp,dap   # cambia componentes sin MSI
 ```
 
 Sin terminal interactiva usa valores por defecto; se puede automatizar con

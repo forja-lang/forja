@@ -28,7 +28,7 @@ $archRaw = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.T
 switch ($archRaw) {
     "X64"   { $arch = "x64" }
     "Arm64" { $arch = "arm64" }
-    default { throw "❌ Arquitectura no soportada: $archRaw" }
+    default { throw "[ERROR] Arquitectura no soportada: $archRaw" }
 }
 $setupName = "forja-setup-$arch.exe"
 
@@ -39,10 +39,10 @@ if ($Version -eq "latest") {
 } else {
     $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
 }
-if (-not $tag) { throw "❌ No se pudo determinar la versión." }
+if (-not $tag) { throw "[ERROR] No se pudo determinar la versión." }
 $base = "https://github.com/$Repo/releases/download/$tag"
 
-Write-Host "🔥 Descargando el instalador nativo de Forja $tag ($arch)…" -ForegroundColor Yellow
+Write-Host "Descargando el instalador nativo de Forja $tag ($arch)..." -ForegroundColor Yellow
 
 $tmp = Join-Path $env:TEMP ("forja-setup-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -60,13 +60,13 @@ try {
             $expected = ($line.Line -split '\s+')[0].ToLower()
             $actual = (Get-FileHash -Algorithm SHA256 -Path $setupPath).Hash.ToLower()
             if ($expected -ne $actual) {
-                throw "❌ Checksum inválido para $setupName`n   esperado: $expected`n   obtenido: $actual"
+                throw "[ERROR] Checksum inválido para $setupName`n  esperado: $expected`n  obtenido: $actual"
             }
-            Write-Host "   ✅ Checksum verificado" -ForegroundColor Green
+            Write-Host "  [OK] Checksum verificado" -ForegroundColor Green
         }
     } catch {
-        if ($_.Exception.Message -like "❌ Checksum inválido*") { throw }
-        Write-Host "   ⚠️  SHA256SUMS no disponible; se omite la verificación." -ForegroundColor Yellow
+        if ($_.Exception.Message -like "[ERROR] Checksum inválido*") { throw }
+        Write-Host "  [AVISO] SHA256SUMS no disponible; se omite la verificación." -ForegroundColor Yellow
     }
 
     # ── Verificar firma cosign del instalador (si está disponible) ──
@@ -80,12 +80,12 @@ try {
                 --certificate-oidc-issuer "https://token.actions.githubusercontent.com" `
                 $setupPath | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Firma cosign inválida para $setupName" }
-            Write-Host "   ✅ Firma cosign verificada" -ForegroundColor Green
+            Write-Host "  [OK] Firma cosign verificada" -ForegroundColor Green
         } catch {
-            throw "❌ Firma cosign inválida para ${setupName}: $($_.Exception.Message)"
+            throw "[ERROR] Firma cosign inválida para ${setupName}: $($_.Exception.Message)"
         }
     } else {
-        Write-Host "   ℹ️  cosign no instalado; se omite la verificación de firma (ver SECURITY.md)." -ForegroundColor DarkGray
+        Write-Host "  [INFO] cosign no instalado; se omite la verificación de firma (ver SECURITY.md)." -ForegroundColor DarkGray
     }
 
     $env:FORJA_VERSION = $tag

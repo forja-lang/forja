@@ -207,6 +207,18 @@ en las releases) muestra un asistente en la terminal con colores, selección de
 componentes y barra de progreso estilo pip. Verifica SHA-256 y cosign, configura
 el PATH (y `.fa` en Windows) y se desinstala con `forja desinstalar`.
 
+```powershell
+# Windows (el script verifica y ejecuta forja-setup-x64.exe)
+irm https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.ps1 | iex
+```
+
+```sh
+# Linux (el script verifica y ejecuta forja-setup-linux-x64)
+curl -fsSL https://raw.githubusercontent.com/forja-lang/forja/main/scripts/install.sh | sh
+```
+
+Con Forja ya instalado:
+
 ```bash
 forja instalador
 ```
