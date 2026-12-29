@@ -275,3 +275,28 @@ fn todos_los_ejemplos_con_golden_tienen_contrato_de_salida() {
         fallos.join("\n")
     );
 }
+
+#[test]
+fn todos_los_ejemplos_tienen_contrato_de_salida() {
+    let mut ejemplos = Vec::new();
+    archivos_fa(&raiz().join("ejemplos"), &mut ejemplos);
+    let mut faltan = Vec::new();
+    for ruta in &ejemplos {
+        let fuente = leer(ruta);
+        if !fuente.contains("asegurar_salida(") {
+            faltan.push(
+                ruta.strip_prefix(raiz())
+                    .unwrap_or(ruta)
+                    .display()
+                    .to_string(),
+            );
+        }
+    }
+    assert!(!ejemplos.is_empty(), "no se encontraron ejemplos");
+    assert!(
+        faltan.is_empty(),
+        "ejemplos sin contrato de salida ({}):\n{}",
+        faltan.len(),
+        faltan.join("\n")
+    );
+}

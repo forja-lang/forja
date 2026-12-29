@@ -91,6 +91,26 @@ for archivo in ejemplos/stdlib/711_prueba.fa ejemplos/avanzado/73_atributos.fa e
     fi
 done
 
+# Ejemplos sin golden (entrada simulada, GUI headless, red offline, etc.):
+# cada uno lleva su `asegurar_salida("...")` y debe ejecutarse sin fallar.
+echo "==> ejemplos sin golden (contratos propios)"
+cargo build -q -p forja-gui-rt --bin forja-rt-gui 2>/dev/null || true
+for archivo in $(find ejemplos -name '*.fa' | sort); do
+    stem="$(basename "$archivo" .fa)"
+    if [ -f "tests/golden/$stem.out" ]; then
+        continue
+    fi
+    total=$((total + 1))
+    salida="$(FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=1 "$FORJA" ejecutar "$archivo" 2>&1)"
+    estado=$?
+    if [ $estado -ne 0 ]; then
+        fallos=$((fallos + 1))
+        echo "❌ $archivo (exit $estado)"
+        echo "$salida" | sed 's/^/   /'
+    fi
+done
+if [ $fallos -eq 0 ]; then echo "✅ ejemplos sin golden ejecutados con sus contratos"; fi
+
 echo
 if [ $fallos -gt 0 ]; then
     echo "Fallaron $fallos verificaciones de contratos"
