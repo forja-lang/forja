@@ -635,6 +635,17 @@ int64_t forja_tiempo_ms(void) {
 #endif
 }
 
+/* `fijar_tiempo(segundos)` / `tiempo_actual()`: reloj de pared simulado, igual
+ * que `tiempo_simulado` de la VM (en segundos desde epoch). */
+static int64_t forja_tiempo_simulado = -1;
+
+void forja_fijar_tiempo(int64_t segundos) { forja_tiempo_simulado = segundos; }
+
+int64_t forja_tiempo_actual(void) {
+    if (forja_tiempo_simulado >= 0) return forja_tiempo_simulado;
+    return (int64_t)time(NULL);
+}
+
 /* ── texto ────────────────────────────────────────────────────────────── */
 
 static char *forja_dup(const char *s) {

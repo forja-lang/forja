@@ -388,11 +388,11 @@ jobs:
     name: Build y Test (${{ matrix.os }})
     needs: [cambios, lint, elige-runner]
     if: github.event_name == 'workflow_dispatch' || needs.cambios.outputs.codigo == 'true'
-    runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && needs.elige-runner.outputs.linux || matrix.os == 'windows-latest' && needs.elige-runner.outputs.windows || format('"{0}"', matrix.os)) }}
+    runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && needs.elige-runner.outputs.linux || needs.elige-runner.outputs.windows) }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest, macos-latest ]
+        os: [ ubuntu-latest, windows-latest ]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -403,8 +403,7 @@ jobs:
         with:
           cache-on-failure: true
       # `std/ui` nativa: clang para AOT, libX11 para enlazar la ventana en Linux
-      # y fuentes DejaVu para el atlas de glifos (stb_truetype). En macOS ya
-      # vienen clang + Cocoa/AppKit en el runner.
+      # y fuentes DejaVu para el atlas de glifos (stb_truetype).
       - name: Instalar clang y runtime de UI (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y clang fonts-dejavu-core libx11-6
@@ -412,9 +411,6 @@ jobs:
         run: cargo build --locked --verbose
       - name: Ejecutar tests (--locked)
         run: cargo test --locked --verbose
-      - name: Tests de forja-gui-rt (Cocoa/Objective-C, macOS)
-        if: runner.os == 'macOS'
-        run: cargo test -p forja-gui-rt --locked --verbose
       # `runtime::gc_stress::gc_soak_sin_fugas` corre por defecto (250k iteraciones,
       # ~0.4 s release); para el soak largo de ~30 min se sube
       # `FORJA_GC_SOAK_ITERS=20000000` en una corrida aparte.

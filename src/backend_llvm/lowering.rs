@@ -311,6 +311,8 @@ pub struct Lowering {
 const RUNTIME: &[(&str, &str)] = &[
     ("forja_alloc", "ptr (i64)"),
     ("forja_tiempo_ms", "i64 ()"),
+    ("forja_tiempo_actual", "i64 ()"),
+    ("forja_fijar_tiempo", "void (i64)"),
     ("forja_sistema_tiempo_ms", "i64 ()"),
     ("forja_concat", "ptr (ptr, ptr)"),
     ("forja_concat_v", "ptr (ptr, i64)"),

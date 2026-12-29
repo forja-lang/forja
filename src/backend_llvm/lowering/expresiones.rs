@@ -3201,10 +3201,21 @@ impl Lowering {
                 let d = self.como(&v, T::Dec);
                 V::Dec(d)
             }
-            "tiempo_ms" | "tiempo_actual" => {
+            "tiempo_ms" => {
                 let r = self.r();
                 self.linea(&format!("{} = call i64 @forja_tiempo_ms()", r));
                 V::Int(r)
+            }
+            "tiempo_actual" => {
+                let r = self.r();
+                self.linea(&format!("{} = call i64 @forja_tiempo_actual()", r));
+                V::Int(r)
+            }
+            "fijar_tiempo" => {
+                let v = self.arg(nombre, args, 0)?;
+                let segundos = self.como(&v, T::Int);
+                self.linea(&format!("call void @forja_fijar_tiempo(i64 {})", segundos));
+                V::Bool("1".to_string())
             }
             "proveer_entrada" => {
                 let v = self.arg(nombre, args, 0)?;
@@ -3212,9 +3223,9 @@ impl Lowering {
                 self.linea(&format!("call void @forja_proveer_entrada(ptr {})", s));
                 V::Bool("1".to_string())
             }
-            // `fijar_tiempo` y `asegurar_salida` son helpers de contrato de la
-            // VM; en nativo se aceptan como no-op para compilar los ejemplos.
-            "fijar_tiempo" | "asegurar_salida" => {
+            // `asegurar_salida` es un helper de contrato de la VM; en nativo se
+            // acepta como no-op para compilar los ejemplos.
+            "asegurar_salida" => {
                 for i in 0..args.len() {
                     let _ = self.arg(nombre, args, i)?;
                 }
