@@ -161,6 +161,9 @@ void forja_ui_grafico_barras_rs(const double *valores, int64_t n, double maximo)
 /* ── Android: NativeActivity + ANativeWindow ───────────────────────────── */
 #ifdef __ANDROID__
 #include <jni.h>
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <android/configuration.h>
 #include <android/window.h>
 #include <sys/stat.h>
@@ -231,6 +234,54 @@ static JNIEnv *forja_jni_env(void) {
 
 static jobject forja_jni_actividad(JNIEnv *env) {
     return forja_android_app->activity->clazz;
+}
+
+/* Pide al sistema la tasa de refresco maxima (120 Hz si la pantalla la
+ * soporta). Sin esto Android suele quedarse en el modo por defecto (90 Hz) en
+ * pantallas de 120. No es critico si falla: se ignoran excepciones JNI. */
+static void forja_android_refresco_max(void) {
+    JNIEnv *env = forja_jni_env();
+    if (!env || !forja_android_app || !forja_android_app->activity) return;
+    jobject act = forja_jni_actividad(env);
+    if (!act) return;
+    if ((*env)->PushLocalFrame(env, 32) != 0) return;
+    jclass acls = (*env)->GetObjectClass(env, act);
+    if (acls) {
+        jmethodID getWindow = (*env)->GetMethodID(env, acls, "getWindow", "()Landroid/view/Window;");
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); getWindow = NULL; }
+        if (getWindow) {
+            jobject win = (*env)->CallObjectMethod(env, act, getWindow);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); win = NULL; }
+            if (win) {
+                jclass wcls = (*env)->GetObjectClass(env, win);
+                if (wcls) {
+                    jmethodID setFrameRate = (*env)->GetMethodID(env, wcls, "setFrameRate", "(FI)V");
+                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); setFrameRate = NULL; }
+                    if (setFrameRate) {
+                        (*env)->CallVoidMethod(env, win, setFrameRate, (jfloat)120.0f, (jint)0);
+                        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                    }
+                    jmethodID getAttrs = (*env)->GetMethodID(env, wcls, "getAttributes", "()Landroid/view/WindowManager$LayoutParams;");
+                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); getAttrs = NULL; }
+                    jmethodID setAttrs = (*env)->GetMethodID(env, wcls, "setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V");
+                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); setAttrs = NULL; }
+                    if (getAttrs && setAttrs) {
+                        jobject lp = (*env)->CallObjectMethod(env, win, getAttrs);
+                        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); lp = NULL; }
+                        if (lp) {
+                            jclass lpcls = (*env)->GetObjectClass(env, lp);
+                            jfieldID pref = (*env)->GetFieldID(env, lpcls, "preferredRefreshRate", "F");
+                            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); pref = NULL; }
+                            if (pref) (*env)->SetFloatField(env, lp, pref, (jfloat)120.0f);
+                            (*env)->CallVoidMethod(env, win, setAttrs, lp);
+                            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (*env)->PopLocalFrame(env, NULL);
 }
 
 static jstring forja_jni_str(JNIEnv *env, const char *s) {
@@ -781,6 +832,7 @@ static void forja_android_on_cmd(struct android_app *app, int32_t cmd) {
     } else if (cmd == APP_CMD_RESUME) {
         forja_android_pausado = 0;
         forja_android_resumido = 1;
+        forja_android_refresco_max();
     } else if (cmd == APP_CMD_START) {
         forja_android_pausado = 0;
     } else if (cmd == APP_CMD_GAINED_FOCUS) {
@@ -934,6 +986,7 @@ static int forja_android_crear_ventana_impl(void) {
     forja_ui.ventana = forja_android_win;
     (void)act;
     forja_android_inmersivo();
+    forja_android_refresco_max();
     return 1;
 }
 
@@ -964,7 +1017,8 @@ static void forja_android_bombear_impl(void) {
     for (;;) {
         int events = 0;
         void *datos = NULL;
-        int ident = ALooper_pollOnce(8, NULL, &events, &datos);
+        /* 0: no bloquear el cuadro. Antes 8 ms por frame capaban ~90 fps. */
+        int ident = ALooper_pollOnce(0, NULL, &events, &datos);
         if (ident < 0) break;
         if (datos) {
             struct android_poll_source *src = (struct android_poll_source *)datos;
@@ -999,6 +1053,28 @@ static void forja_android_bombear_impl(void) {
     }
 }
 
+static inline void forja_rgba_fila(const uint32_t *src, uint32_t *dst, int n) {
+    int x = 0;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+    const uint32x4_t m_lo = vdupq_n_u32(0x000000FFu);
+    const uint32x4_t m_hi = vdupq_n_u32(0x00FF0000u);
+    const uint32x4_t m_g  = vdupq_n_u32(0x0000FF00u);
+    const uint32x4_t m_a  = vdupq_n_u32(0xFF000000u);
+    for (; x + 4 <= n; x += 4) {
+        uint32x4_t c = vld1q_u32(src + x);
+        uint32x4_t r = vorrq_u32(vshlq_n_u32(vandq_u32(c, m_lo), 16),
+                                 vshrq_n_u32(vandq_u32(c, m_hi), 16));
+        uint32x4_t out = vorrq_u32(vorrq_u32(r, vandq_u32(c, m_g)), m_a);
+        vst1q_u32(dst + x, out);
+    }
+#endif
+    for (; x < n; x++) {
+        uint32_t c = src[x];
+        dst[x] = ((c & 0xFFu) << 16) | (c & 0x0000FF00u)
+               | ((c >> 16) & 0xFFu) | 0xFF000000u;
+    }
+}
+
 static void forja_android_presentar_impl(int x0, int y0, int x1, int y1) {
     (void)x0; (void)y0; (void)x1; (void)y1;
     if (!forja_android_win || !forja_ui.datos) return;
@@ -1012,20 +1088,15 @@ static void forja_android_presentar_impl(int x0, int y0, int x1, int y1) {
         uint32_t *dst = (uint32_t *)buf.bits;
         if (sw == buf.width && sh == buf.height) {
             for (int y = 0; y < sh; y++) {
-                const uint32_t *sf = src + y * sw;
-                uint32_t *df = dst + y * buf.stride;
-                for (int x = 0; x < sw; x++) {
-                    uint32_t c = sf[x];
-                    df[x] = ((c & 0xFFu) << 16) | (c & 0x0000FF00u)
-                          | ((c >> 16) & 0xFFu) | 0xFF000000u;
-                }
+                forja_rgba_fila(src + (size_t)y * (size_t)sw,
+                                dst + (size_t)y * (size_t)buf.stride, sw);
             }
         } else {
             for (int y = 0; y < buf.height; y++) {
                 int syi = (int)((double)y / sy);
                 if (syi >= sh) syi = sh - 1;
-                uint32_t *df = dst + y * buf.stride;
-                const uint32_t *sf = src + syi * sw;
+                uint32_t *df = dst + (size_t)y * (size_t)buf.stride;
+                const uint32_t *sf = src + (size_t)syi * (size_t)sw;
                 for (int x = 0; x < buf.width; x++) {
                     int sxi = (int)((double)x / sx);
                     if (sxi >= sw) sxi = sw - 1;
