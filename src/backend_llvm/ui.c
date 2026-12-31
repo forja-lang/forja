@@ -2278,18 +2278,20 @@ static void forja_ui_redimensionar_android(int64_t pw, int64_t ph, double densid
     int64_t lh = (int64_t)((double)usable_ph / densidad + 0.5);
     if (lw < 1) lw = 1;
     if (lh < 1) lh = 1;
-    if (lw == forja_ui.ancho && lh == forja_ui.alto
-        && pw == forja_ui.ancho_px && ph == forja_ui.alto_px) return;
+    int mismo_buffer = (pw == forja_ui.ancho_px && ph == forja_ui.alto_px && forja_ui.datos != NULL);
+    if (lw == forja_ui.ancho && lh == forja_ui.alto && mismo_buffer) return;
     forja_ui.ancho = lw;
     forja_ui.alto = lh;
     forja_ui.ancho_px = pw;
     forja_ui.alto_px = ph;
     forja_ui.escala_x = (double)pw / (double)lw;
     forja_ui.escala_y = (double)usable_ph / (double)lh;
-    free(forja_ui.datos);
-    forja_ui.datos = calloc((size_t)pw * (size_t)ph * 4u, 1);
-    forja_ui.prev_valido = 0;
-    forja_android_redimensionar_impl(pw, ph);
+    if (!mismo_buffer) {
+        free(forja_ui.datos);
+        forja_ui.datos = calloc((size_t)pw * (size_t)ph * 4u, 1);
+        forja_ui.prev_valido = 0;
+        forja_android_redimensionar_impl(pw, ph);
+    }
 }
 
 static void forja_ui_bombear(void) { forja_android_bombear_impl(); }
@@ -3220,12 +3222,11 @@ void forja_ui_desplazable(void) {
         forja_ui.scroll_ultimo_ms = ahora_ms;
     }
     if (forja_ui.scroll_n == 0 && forja_ui.foco_widget != 0 && forja_ui.foco_rvalido) {
-        double lim_sup = y0 + 10.0;
-        double lim_inf = y1 - 10.0;
-        if (forja_ui.foco_ry + forja_ui.foco_rh > lim_inf) {
-            forja_ui.scroll_offset += forja_ui.foco_ry + forja_ui.foco_rh - lim_inf;
-        } else if (forja_ui.foco_ry < lim_sup) {
-            forja_ui.scroll_offset -= (lim_sup - forja_ui.foco_ry);
+        double lim_inf = y1 - 12.0;
+        double delta = forja_ui.foco_ry + forja_ui.foco_rh - lim_inf;
+        if (delta > 1.0) {
+            forja_ui.scroll_offset += delta;
+            forja_ui.foco_ry -= delta;
         }
     }
     if (forja_ui.scroll_offset > maxoff) {
@@ -3275,6 +3276,7 @@ void forja_ui_fin_desplazable(void) {
     if (maxoff < 0.0) maxoff = 0.0;
     if (forja_ui.scroll_offset > maxoff) forja_ui.scroll_offset = maxoff;
     if (forja_ui.scroll_offset < 0.0) forja_ui.scroll_offset = 0.0;
+#ifndef __ANDROID__
     if (maxoff > 1.0 && forja_ui.scroll_n == 1) {
         double x0 = forja_ui.scroll_view_x0;
         double x1 = forja_ui.scroll_view_x1;
@@ -3286,6 +3288,7 @@ void forja_ui_fin_desplazable(void) {
         ForjaUiColor th = forja_ui_mezcla_color(e->fondo, e->texto_suave, 0.65);
         forja_ui_redondo(x1 - 5.0, thumb_y, 3.0, thumb_h, 1.5, th);
     }
+#endif
     if (forja_ui.scroll_n > 0) {
         int n = --forja_ui.scroll_n;
         forja_ui.clip_layout_activo = forja_ui.scroll_stack_clip_activo[n];
@@ -3958,8 +3961,83 @@ static void forja_ui_campo_insertar(ForjaUiCampo *c, const char *ins) {
     c->ancla = c->cursor;
 }
 
+#ifdef __ANDROID__
+static pthread_mutex_t forja_entrada_mtx = PTHREAD_MUTEX_INITIALIZER;
+static char forja_entrada_buf[2048];
+static int forja_entrada_len = 0;
+static int forja_entrada_borrar = 0;
+
+void forja_ui_entrada_texto(const char *s) {
+    if (!s || !s[0]) return;
+    pthread_mutex_lock(&forja_entrada_mtx);
+    int n = (int)strlen(s);
+    if (forja_entrada_len + n >= (int)sizeof forja_entrada_buf)
+        n = (int)sizeof forja_entrada_buf - 1 - forja_entrada_len;
+    if (n > 0) {
+        memcpy(forja_entrada_buf + forja_entrada_len, s, (size_t)n);
+        forja_entrada_len += n;
+        forja_entrada_buf[forja_entrada_len] = '\0';
+    }
+    pthread_mutex_unlock(&forja_entrada_mtx);
+}
+
+void forja_ui_entrada_borrar(int n) {
+    if (n <= 0) return;
+    pthread_mutex_lock(&forja_entrada_mtx);
+    forja_entrada_borrar += n;
+    pthread_mutex_unlock(&forja_entrada_mtx);
+}
+
+void forja_ui_entrada_limpiar(void) {
+    pthread_mutex_lock(&forja_entrada_mtx);
+    forja_entrada_len = 0;
+    forja_entrada_borrar = 0;
+    forja_entrada_buf[0] = '\0';
+    pthread_mutex_unlock(&forja_entrada_mtx);
+}
+
+static void forja_ui_campo_consumir_entrada(ForjaUiCampo *c) {
+    if (!c) return;
+    char texto[2048];
+    int borrar;
+    pthread_mutex_lock(&forja_entrada_mtx);
+    memcpy(texto, forja_entrada_buf, (size_t)forja_entrada_len + 1);
+    borrar = forja_entrada_borrar;
+    forja_entrada_len = 0;
+    forja_entrada_borrar = 0;
+    forja_entrada_buf[0] = '\0';
+    pthread_mutex_unlock(&forja_entrada_mtx);
+    for (int k = 0; k < borrar; k++) {
+        int a, b;
+        forja_ui_campo_rango(c, &a, &b);
+        if (b > a) forja_ui_campo_borrar_rango(c, a, b);
+        else if (c->cursor > 0) {
+            int prev = forja_ui_utf8_prev(c->texto, c->cursor);
+            forja_ui_campo_borrar_rango(c, prev, c->cursor);
+        }
+    }
+    if (texto[0]) {
+        if (!c->multilinea) {
+            char limpio[2048]; int n = 0;
+            for (char *p = texto; *p && n < (int)sizeof limpio - 1; p++) {
+                if (*p == '\n' || *p == '\r') { limpio[n++] = ' '; while (*(p + 1) == '\n' || *(p + 1) == '\r') p++; }
+                else limpio[n++] = *p;
+            }
+            limpio[n] = '\0';
+            forja_ui_campo_insertar(c, limpio);
+        } else {
+            forja_ui_campo_insertar(c, texto);
+        }
+    }
+    if (borrar > 0 || texto[0]) forja_ui.caret_ms = forja_ui_ahora_ms();
+}
+#else
+static void forja_ui_campo_consumir_entrada(ForjaUiCampo *c) { (void)c; }
+#endif
+
 static void forja_ui_campo_teclas(ForjaUiCampo *c) {
     if (!c) return;
+    forja_ui_campo_consumir_entrada(c);
     for (int i = 0; i < forja_ui.teclas_n; i++) {
         int ch = forja_ui.teclas[i];
         int len = (int)strlen(c->texto);

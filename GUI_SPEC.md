@@ -415,7 +415,20 @@ FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 FORJA_LAB_VISTA=info \
   y `forja_ui_linea_codigo` mide avances por token sin el +1 px extra para no
   recortar el último carácter; los títulos no se justifican.
 
-## 15. Lista de verificación antes de entregar un cambio de GUI
+## 15. Teclado Android e insets sin saltos
+
+- `ForjaPuente.teclado` crea un `EditText` invisible (1×1, alpha 0, sin
+  sugerencias) con un centinela `\u200B`; cada cambio avisa por JNI
+  `nativeTexto(String)` / `nativeBorrar(n)` y el runtime lo encola con mutex
+  (`forja_ui_entrada_texto/borrar`) para que el campo enfocado lo consuma.
+- El scroll solo autoajusta hacia arriba si el campo enfocado queda debajo del
+  viewport (nunca hacia abajo), evitando el sube/baja al escribir.
+- La barra de scroll lateral se dibuja solo en escritorio (`#ifndef __ANDROID__`);
+  en Android no se muestra.
+- `forja_ui_redimensionar_android` no reasigna el framebuffer cuando solo cambia
+  el alto lógico por insets/IME; evita jank durante la animación del teclado.
+
+## 16. Lista de verificación antes de entregar un cambio de GUI
 
 - [ ] Leí `LANG_SPEC.md`, `GUI_SPEC.md`, y `CONVENCIONES.md` si toqué Rust.
 - [ ] Si agregué `_ui_*`: `ui.c` → `ui_runtime.c` (`_rs` si aplica) →
