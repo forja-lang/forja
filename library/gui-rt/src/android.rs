@@ -99,9 +99,20 @@ mod puente {
         pub fn forja_android_elegir_carpeta() -> *mut c_char;
         pub fn forja_android_carpeta_listar(carpeta: *const c_char) -> *mut c_char;
         pub fn forja_android_carpeta_ruta(carpeta: *const c_char) -> *mut c_char;
-        pub fn forja_android_carpeta_leer(carpeta: *const c_char, archivo: *const c_char) -> *mut c_char;
-        pub fn forja_android_carpeta_escribir(carpeta: *const c_char, archivo: *const c_char, contenido: *const c_char) -> *mut c_char;
-        pub fn forja_android_carpeta_renombrar(carpeta: *const c_char, viejo: *const c_char, nuevo: *const c_char) -> *mut c_char;
+        pub fn forja_android_carpeta_leer(
+            carpeta: *const c_char,
+            archivo: *const c_char,
+        ) -> *mut c_char;
+        pub fn forja_android_carpeta_escribir(
+            carpeta: *const c_char,
+            archivo: *const c_char,
+            contenido: *const c_char,
+        ) -> *mut c_char;
+        pub fn forja_android_carpeta_renombrar(
+            carpeta: *const c_char,
+            viejo: *const c_char,
+            nuevo: *const c_char,
+        ) -> *mut c_char;
     }
     extern "C" {
         #[link_name = "free"]
@@ -653,11 +664,19 @@ fn sin_ansi(texto: &str) -> String {
 
 static EJEC_ASYNC: std::sync::Mutex<(bool, String)> = std::sync::Mutex::new((false, String::new()));
 
-fn android_ejecutar_codigo_async(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_ejecutar_codigo_async(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let fuente = texto(vm, arg(args, 0));
     {
-        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
-        if e.0 { return Ok(ValorFast::nulo()); }
+        let mut e = match EJEC_ASYNC.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if e.0 {
+            return Ok(ValorFast::nulo());
+        }
         e.0 = true;
         e.1.clear();
     }
@@ -666,22 +685,38 @@ fn android_ejecutar_codigo_async(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> 
         let res = match crate::ejecutar_fuente_limite(&fuente, raiz, 2_000_000) {
             Ok(lineas) => {
                 let mut out = String::from("OK");
-                for l in lineas { out.push('\n'); out.push_str(&sin_ansi(&l)); }
+                for l in lineas {
+                    out.push('\n');
+                    out.push_str(&sin_ansi(&l));
+                }
                 out
             }
             Err(e) => format!("ERR\n{}", sin_ansi(&e)),
         };
-        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        let mut e = match EJEC_ASYNC.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
         e.1 = res;
         e.0 = false;
     });
     Ok(ValorFast::nulo())
 }
 
-fn android_resultado_ejecucion(vm: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_resultado_ejecucion(
+    vm: &mut dyn Anfitrion,
+    _: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let listo = {
-        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
-        if e.0 || e.1.is_empty() { None } else { Some(std::mem::take(&mut e.1)) }
+        let mut e = match EJEC_ASYNC.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if e.0 || e.1.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut e.1))
+        }
     };
     match listo {
         Some(r) => Ok(texto_val(vm, &r)),
@@ -694,8 +729,8 @@ fn forja_compilar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFas
     let raiz = std::path::Path::new(".");
     match forja::compilar_pipeline_completa_desde(&fuente, raiz) {
         Ok((bytecode, _contratos)) => {
-            let msg = format!("OK\n{} instrucciones", bytecode.len());
-            Ok(texto_val(vm, &msg))
+            let mensaje = format!("OK\n{} instrucciones", bytecode.len());
+            Ok(texto_val(vm, &mensaje))
         }
         Err(e) => Ok(texto_val(vm, &format!("ERR\n{}", sin_ansi(&e)))),
     }
@@ -717,14 +752,13 @@ fn forja_ejecutar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFas
     }
 }
 
-
 #[cfg(windows)]
 mod picker_win {
     use std::ffi::c_void;
     #[repr(C)]
-    struct BrowseInfoW {
+    struct DatosCarpeta {
         hwnd_owner: *mut c_void,
-        pidl_root: *const c_void,
+        raiz_lista: *const c_void,
         display_name: *mut u16,
         title: *const u16,
         flags: u32,
@@ -734,8 +768,8 @@ mod picker_win {
     }
     #[link(name = "shell32")]
     extern "system" {
-        fn SHBrowseForFolderW(bi: *mut BrowseInfoW) -> *mut c_void;
-        fn SHGetPathFromIDListW(pidl: *const c_void, path: *mut u16) -> i32;
+        fn SHBrowseForFolderW(bi: *mut DatosCarpeta) -> *mut c_void;
+        fn SHGetPathFromIDListW(pidl: *const c_void, ruta: *mut u16) -> i32;
     }
     #[link(name = "ole32")]
     extern "system" {
@@ -747,9 +781,9 @@ mod picker_win {
             CoInitializeEx(std::ptr::null_mut(), 2);
             let titulo: Vec<u16> = "Elegir carpeta del proyecto\0".encode_utf16().collect();
             let mut display = [0u16; 260];
-            let mut bi = BrowseInfoW {
+            let mut bi = DatosCarpeta {
                 hwnd_owner: std::ptr::null_mut(),
-                pidl_root: std::ptr::null(),
+                raiz_lista: std::ptr::null(),
                 display_name: display.as_mut_ptr(),
                 title: titulo.as_ptr(),
                 flags: 0x0001 | 0x0040 | 0x0010,
@@ -758,13 +792,17 @@ mod picker_win {
                 image: 0,
             };
             let pidl = SHBrowseForFolderW(&mut bi);
-            if pidl.is_null() { return String::new(); }
-            let mut path = [0u16; 1024];
-            let ok = SHGetPathFromIDListW(pidl, path.as_mut_ptr()) != 0;
+            if pidl.is_null() {
+                return String::new();
+            }
+            let mut ruta = [0u16; 1024];
+            let valido = SHGetPathFromIDListW(pidl, ruta.as_mut_ptr()) != 0;
             CoTaskMemFree(pidl);
-            if !ok { return String::new(); }
-            let len = path.iter().position(|&c| c == 0).unwrap_or(path.len());
-            String::from_utf16_lossy(&path[..len])
+            if !valido {
+                return String::new();
+            }
+            let longitud = ruta.iter().position(|&c| c == 0).unwrap_or(ruta.len());
+            String::from_utf16_lossy(&ruta[..longitud])
         }
     }
 }
@@ -776,12 +814,17 @@ fn desktop_elegir_carpeta() -> String {
         .unwrap_or_else(|_| ".".to_string())
 }
 
-fn android_elegir_carpeta(_vm: &mut dyn Anfitrion, _args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_elegir_carpeta(
+    _vm: &mut dyn Anfitrion,
+    _args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let vm = _vm;
     #[cfg(target_os = "android")]
     let texto_r = unsafe {
         let p = puente::forja_android_elegir_carpeta();
-        if p.is_null() { String::new() } else {
+        if p.is_null() {
+            String::new()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -790,20 +833,29 @@ fn android_elegir_carpeta(_vm: &mut dyn Anfitrion, _args: &[ValorFast]) -> Resul
     #[cfg(not(target_os = "android"))]
     let texto_r = {
         #[cfg(windows)]
-        { picker_win::elegir() }
+        {
+            picker_win::elegir()
+        }
         #[cfg(not(windows))]
-        { desktop_elegir_carpeta() }
+        {
+            desktop_elegir_carpeta()
+        }
     };
     Ok(texto_val(vm, &texto_r))
 }
 
-fn android_carpeta_listar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_carpeta_listar(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let carpeta = texto(vm, arg(args, 0));
     #[cfg(target_os = "android")]
     let out = unsafe {
         let c = cstring(&carpeta);
         let p = puente::forja_android_carpeta_listar(c.as_ptr());
-        if p.is_null() { String::new() } else {
+        if p.is_null() {
+            String::new()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -817,7 +869,9 @@ fn android_carpeta_listar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<
                 if let Ok(ft) = e.file_type() {
                     if ft.is_file() {
                         if let Some(n) = e.file_name().to_str() {
-                            if n.ends_with(".fa") { nombres.push(n.to_string()); }
+                            if n.ends_with(".fa") {
+                                nombres.push(n.to_string());
+                            }
                         }
                     }
                 }
@@ -835,7 +889,9 @@ fn android_carpeta_ruta(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Va
     let out = unsafe {
         let c = cstring(&carpeta);
         let p = puente::forja_android_carpeta_ruta(c.as_ptr());
-        if p.is_null() { String::new() } else {
+        if p.is_null() {
+            String::new()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -847,7 +903,8 @@ fn android_carpeta_ruta(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Va
         if limpio.is_empty() {
             carpeta.clone()
         } else {
-            limpio.split(|c| c == '/' || c == '\\')
+            limpio
+                .split(|c| c == '/' || c == '\\')
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
                 .join(" > ")
@@ -864,7 +921,9 @@ fn android_carpeta_leer(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Va
         let c = cstring(&carpeta);
         let a = cstring(&archivo);
         let p = puente::forja_android_carpeta_leer(c.as_ptr(), a.as_ptr());
-        if p.is_null() { "ERR:no se pudo leer".to_string() } else {
+        if p.is_null() {
+            "ERR:no se pudo leer".to_string()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -881,7 +940,10 @@ fn android_carpeta_leer(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<Va
     Ok(texto_val(vm, &out))
 }
 
-fn android_carpeta_escribir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_carpeta_escribir(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let carpeta = texto(vm, arg(args, 0));
     let archivo = texto(vm, arg(args, 1));
     let contenido = texto(vm, arg(args, 2));
@@ -891,7 +953,9 @@ fn android_carpeta_escribir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Resul
         let a = cstring(&archivo);
         let d = cstring(&contenido);
         let p = puente::forja_android_carpeta_escribir(c.as_ptr(), a.as_ptr(), d.as_ptr());
-        if p.is_null() { "ERR:no se pudo escribir".to_string() } else {
+        if p.is_null() {
+            "ERR:no se pudo escribir".to_string()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -899,10 +963,11 @@ fn android_carpeta_escribir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Resul
     };
     #[cfg(not(target_os = "android"))]
     let out = {
-        let dir = std::path::Path::new(&carpeta);
-        if let Err(e) = std::fs::create_dir_all(dir) { format!("ERR:{e}") }
-        else {
-            let ruta = dir.join(&archivo);
+        let directorio = std::path::Path::new(&carpeta);
+        if let Err(e) = std::fs::create_dir_all(directorio) {
+            format!("ERR:{e}")
+        } else {
+            let ruta = directorio.join(&archivo);
             match std::fs::write(ruta, contenido.as_bytes()) {
                 Ok(_) => "OK".to_string(),
                 Err(e) => format!("ERR:{e}"),
@@ -912,7 +977,10 @@ fn android_carpeta_escribir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Resul
     Ok(texto_val(vm, &out))
 }
 
-fn android_carpeta_renombrar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn android_carpeta_renombrar(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let carpeta = texto(vm, arg(args, 0));
     let viejo = texto(vm, arg(args, 1));
     let nuevo = texto(vm, arg(args, 2));
@@ -922,7 +990,9 @@ fn android_carpeta_renombrar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Resu
         let v = cstring(&viejo);
         let n = cstring(&nuevo);
         let p = puente::forja_android_carpeta_renombrar(c.as_ptr(), v.as_ptr(), n.as_ptr());
-        if p.is_null() { "ERR:no se pudo renombrar".to_string() } else {
+        if p.is_null() {
+            "ERR:no se pudo renombrar".to_string()
+        } else {
             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
             puente::liberar_libc(p as *mut std::ffi::c_void);
             s
@@ -930,11 +1000,12 @@ fn android_carpeta_renombrar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Resu
     };
     #[cfg(not(target_os = "android"))]
     let out = {
-        let dir = std::path::Path::new(&carpeta);
-        let ruta_v = dir.join(&viejo);
-        let ruta_n = dir.join(&nuevo);
-        if ruta_n.exists() { "ERR:ya existe ese archivo".to_string() }
-        else {
+        let directorio = std::path::Path::new(&carpeta);
+        let ruta_v = directorio.join(&viejo);
+        let ruta_n = directorio.join(&nuevo);
+        if ruta_n.exists() {
+            "ERR:ya existe ese archivo".to_string()
+        } else {
             match std::fs::rename(ruta_v, ruta_n) {
                 Ok(_) => "OK".to_string(),
                 Err(e) => format!("ERR:{e}"),
@@ -1001,7 +1072,10 @@ pub fn registrar_android(reg: &mut NativoRegistro) {
         ("_android_carpeta_leer", android_carpeta_leer),
         ("_android_carpeta_escribir", android_carpeta_escribir),
         ("_android_carpeta_renombrar", android_carpeta_renombrar),
-        ("_android_ejecutar_codigo_async", android_ejecutar_codigo_async),
+        (
+            "_android_ejecutar_codigo_async",
+            android_ejecutar_codigo_async,
+        ),
         ("_android_resultado_ejecucion", android_resultado_ejecucion),
     ];
     for (nombre, f) in funciones {

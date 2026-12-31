@@ -56,7 +56,9 @@ pub(crate) fn mostrar_ayuda() {
     println!("  publish [ruta]                     Publicar el paquete en el registry local");
     println!("  yank <paquete> <version>           Retirar una versión del registry");
     println!("  registry-serve [dir] [puerto]      Servidor HTTP del registry remoto (dev)");
-    println!("  web dev [archivo.fa]               Corre la app web y la reinicia al cambiar archivos");
+    println!(
+        "  web dev [archivo.fa]               Corre la app web y la reinicia al cambiar archivos"
+    );
     println!("  web build [salida]                 Arma el paquete de despliegue (dist/: fuentes, Dockerfile, README)");
     println!("  version                            Mostrar la versión de Forja");
     println!("  instalador [setup]                 Instalar Forja (asistente nativo con barra de progreso)");
@@ -65,8 +67,12 @@ pub(crate) fn mostrar_ayuda() {
     println!("  canal [estable|beta]               Canal de actualizaciones");
     println!("  autoactualizar [on/off]            Actualización silenciosa al ejecutar forja");
     println!("  actualizaciones [on/off]           Avisar de versiones nuevas al ejecutar forja");
-    println!("  telemetria [activar]               Reportes de fallo locales (opt-in, no se envían)");
-    println!("  portable                           Estado al lado del ejecutable (USB, sin instalador)");
+    println!(
+        "  telemetria [activar]               Reportes de fallo locales (opt-in, no se envían)"
+    );
+    println!(
+        "  portable                           Estado al lado del ejecutable (USB, sin instalador)"
+    );
     println!();
     println!("CONFIGURACIÓN — forja.yaml (se crea solo, con estos valores):");
     println!("  motor: rapido                  # rapido (o vm/fast) | jit | todas");

@@ -30,9 +30,22 @@ extern "C" {
     fn forja_ui_campo(etiqueta: *const c_char, valor: *const c_char) -> *const c_char;
     fn forja_ui_password(etiqueta: *const c_char, valor: *const c_char) -> *const c_char;
     fn forja_ui_area_texto(etiqueta: *const c_char, valor: *const c_char) -> *const c_char;
-    fn forja_ui_area_texto_alto(etiqueta: *const c_char, valor: *const c_char, lineas: i64) -> *const c_char;
-    fn forja_ui_area_texto_codigo(etiqueta: *const c_char, valor: *const c_char, lineas: i64) -> *const c_char;
-    fn forja_ui_area_texto_codigo_clave(etiqueta: *const c_char, clave: *const c_char, valor: *const c_char, lineas: i64) -> *const c_char;
+    fn forja_ui_area_texto_alto(
+        etiqueta: *const c_char,
+        valor: *const c_char,
+        lineas: i64,
+    ) -> *const c_char;
+    fn forja_ui_area_texto_codigo(
+        etiqueta: *const c_char,
+        valor: *const c_char,
+        lineas: i64,
+    ) -> *const c_char;
+    fn forja_ui_area_texto_codigo_clave(
+        etiqueta: *const c_char,
+        clave: *const c_char,
+        valor: *const c_char,
+        lineas: i64,
+    ) -> *const c_char;
     fn forja_ui_atajo() -> i64;
     fn forja_ui_atras() -> i64;
     fn forja_ui_usar_fuente_codigo(activo: i64);
@@ -350,12 +363,17 @@ fn n_boton_icono(_: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast,
     Ok(ValorFast::booleano(r != 0))
 }
 
-fn n_area_texto_codigo_clave(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+fn n_area_texto_codigo_clave(
+    vm: &mut dyn Anfitrion,
+    args: &[ValorFast],
+) -> Result<ValorFast, ErrFast> {
     let etq = texto_arg(vm, args, 0)?;
     let clave = texto_arg(vm, args, 1)?;
     let val = texto_arg(vm, args, 2)?;
     let lineas = entero_arg(args, 3)?;
-    let p = unsafe { forja_ui_area_texto_codigo_clave(etq.as_ptr(), clave.as_ptr(), val.as_ptr(), lineas) };
+    let p = unsafe {
+        forja_ui_area_texto_codigo_clave(etq.as_ptr(), clave.as_ptr(), val.as_ptr(), lineas)
+    };
     Ok(texto_retorno(vm, p))
 }
 

@@ -192,6 +192,7 @@ static int forja_android_con_foco = 0;
 static double forja_android_escala = 1.0;
 static int forja_android_reconfigurar = 0;
 static int64_t forja_android_foco_prev = 0;
+static int64_t forja_android_teclado_pedido_prev = 0;
 
 /* Densidad actual desde el AssetManager (se actualiza en CONFIG_CHANGED). */
 static double forja_android_densidad_actual(void) {
@@ -1166,9 +1167,11 @@ static void forja_android_bombear_impl(void) {
     }
     /* Teclado virtual: al enfocar un campo se pide el IME. */
     if (forja_android_app->activity) {
-        if (forja_ui.foco_widget != forja_android_foco_prev) {
+        if (forja_ui.foco_widget != forja_android_foco_prev
+            || forja_ui.teclado_pedido != forja_android_teclado_pedido_prev) {
             forja_android_teclado(forja_ui.foco_widget != 0);
             forja_android_foco_prev = forja_ui.foco_widget;
+            forja_android_teclado_pedido_prev = forja_ui.teclado_pedido;
         }
     }
 }

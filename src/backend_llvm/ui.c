@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
@@ -222,6 +223,7 @@ typedef struct {
     int scroll_mem_n;
     double last_panel_x, last_panel_y, last_panel_w;
     int scroll_ir_final;
+    int64_t teclado_pedido;
     int panel_op_bg[FORJA_UI_MAX_PILAS + 2];
     int panel_op_borde[FORJA_UI_MAX_PILAS + 2];
     double scroll_offset;
@@ -2906,6 +2908,7 @@ static void forja_ui_foco_clic(int64_t id, int hover) {
         if (hover && !forja_ui.scroll_hubo_arrastre) {
             forja_ui.foco_widget = id;
             forja_ui.caret_ms = forja_ui_ahora_ms();
+            forja_ui.teclado_pedido++;
         }
         forja_ui.activo_widget = 0;
     }
@@ -3474,7 +3477,10 @@ void forja_ui_fin_cuadro(void) {
 #ifdef _WIN32
             Sleep((DWORD)(resto + 0.5));
 #elif defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__)
-            usleep((useconds_t)(resto * 1000.0));
+            struct timespec espera;
+            espera.tv_sec = 0;
+            espera.tv_nsec = (long)(resto * 1000000.0);
+            nanosleep(&espera, NULL);
 #endif
         }
     }
@@ -4808,6 +4814,59 @@ void forja_ui_parrafo_rico_titulo(const char *texto, double ancho) {
     forja_ui_parrafo_rico_modo(texto, ancho, 1);
 }
 
+#define FORJA_UI_MAX_VIS 256
+static int forja_ui_wrap_codigo(const char *txt, double ancho, int64_t tam, int peso, int mono,
+                                int *ini, int *fin) {
+    int nv = 0;
+    int len = (int)strlen(txt);
+    int pos = 0;
+    if (ancho < 20.0) ancho = 20.0;
+    while (pos <= len) {
+        int end = pos;
+        while (end < len && txt[end] != '\n') end++;
+        if (end == pos) {
+            if (nv < FORJA_UI_MAX_VIS) { ini[nv] = pos; fin[nv] = pos; nv++; }
+        } else {
+            int st = pos;
+            double acc = 0.0;
+            int i = pos;
+            while (i < end) {
+                int sig = forja_ui_utf8_next(txt, end, i);
+                char ch[8];
+                int n = sig - i;
+                if (n > 7) n = 7;
+                memcpy(ch, txt + i, (size_t)n);
+                ch[n] = '\0';
+                double w = forja_ui_ancho_logico(ch, tam, peso, mono);
+                if (acc > 0.0 && acc + w > ancho) {
+                    if (nv < FORJA_UI_MAX_VIS) { ini[nv] = st; fin[nv] = i; nv++; }
+                    st = i;
+                    acc = 0.0;
+                }
+                acc += w;
+                i = sig;
+            }
+            if (nv < FORJA_UI_MAX_VIS) { ini[nv] = st; fin[nv] = end; nv++; }
+        }
+        if (end >= len) break;
+        pos = end + 1;
+    }
+    return nv;
+}
+
+static int forja_ui_campo_indice_visual(const char *txt, const int *ini, const int *fin, int nv,
+                                        double mx, double my, double x, double y, double padding,
+                                        int64_t tam, int peso, int mono) {
+    if (nv <= 0) return 0;
+    double line_h = (double)tam + 4.0;
+    int vl = (int)floor((my - (y + 6.0)) / line_h);
+    if (vl < 0) vl = 0;
+    if (vl >= nv) vl = nv - 1;
+    int a = ini[vl], b = fin[vl];
+    double local_x = mx - (x + padding);
+    return a + forja_ui_campo_indice_en_linea(txt + a, b - a, local_x, tam, peso, mono);
+}
+
 static const char *forja_ui_area_texto_base(const char *etiqueta, const char *clave, const char *valor, double lineas, int codigo) {
     ForjaUiEstilo *e = forja_ui_estilo();
     int64_t id = forja_ui_nuevo_id();
@@ -4829,9 +4888,24 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
     int enfocado = forja_ui.foco_widget == id;
     ForjaUiCampo *c = forja_ui_campo_de(id, clave ? clave : etiqueta);
     if (c) forja_ui_campo_iniciar(c, valor, 1);
+    int seg_ini[FORJA_UI_MAX_VIS], seg_fin[FORJA_UI_MAX_VIS], nv = 0;
+    const char *txt_pre = c ? c->texto : (valor ? valor : "");
+    double inner_w = ancho - 2.0 * (double)e->padding;
+    if (codigo) {
+        nv = forja_ui_wrap_codigo(txt_pre, inner_w, e->tam_texto, FW_NORMAL, e->mono, seg_ini, seg_fin);
+        double line_h = (double)e->tam_texto + 4.0;
+        double need = (double)nv * line_h + 8.0;
+        double min_h = forja_ui_alto_rect() * lineas;
+        if (need > h) {
+            h = need > min_h ? need : min_h;
+            forja_ui_redondo(x, y, ancho, h, e->radio, e->campo);
+        }
+    }
 
     if (c && forja_ui.recien_pulsado && hover) {
-        int idx = forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
+        int idx = codigo ? forja_ui_campo_indice_visual(txt_pre, seg_ini, seg_fin, nv, forja_ui.mx, forja_ui.my,
+                                                   x, y, (double)e->padding, e->tam_texto, FW_NORMAL, e->mono)
+                         : forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
                                                    x, y, (double)e->padding, e->tam_texto,
                                                    FW_NORMAL, e->mono);
         double ahora = forja_ui_ahora_ms();
@@ -4856,7 +4930,9 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
     }
     if (c && forja_ui.campo_drag && forja_ui.campo_drag_id == id && forja_ui.pulsado && era) {
         if (!forja_ui.scroll_hubo_arrastre && !forja_ui.scroll_arrastrando) {
-            int idx = forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
+            int idx = codigo ? forja_ui_campo_indice_visual(c->texto, seg_ini, seg_fin, nv, forja_ui.mx, forja_ui.my,
+                                                       x, y, (double)e->padding, e->tam_texto, FW_NORMAL, e->mono)
+                             : forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
                                                        x, y, (double)e->padding, e->tam_texto,
                                                        FW_NORMAL, e->mono);
             c->cursor = idx;
@@ -4872,7 +4948,9 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
             forja_ui.campo_drag_id = 0;
         }
         if (!era && enfocado && hover && !forja_ui.scroll_hubo_arrastre && c) {
-            int idx = forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
+            int idx = codigo ? forja_ui_campo_indice_visual(c->texto, seg_ini, seg_fin, nv, forja_ui.mx, forja_ui.my,
+                                                       x, y, (double)e->padding, e->tam_texto, FW_NORMAL, e->mono)
+                             : forja_ui_campo_indice_multilinea(c->texto, forja_ui.mx, forja_ui.my,
                                                        x, y, (double)e->padding, e->tam_texto,
                                                        FW_NORMAL, e->mono);
             c->cursor = idx;
@@ -4891,52 +4969,85 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
     if (c && enfocado) forja_ui_campo_rango(c, &sa, &sb);
     double ly = y + 6.0;
     double line_h = (double)e->tam_texto + 4.0;
-    char linea[FORJA_UI_MAX_TEXTO];
-    const char *p = txt;
-    int pos = 0;
-    while (*p != '\0') {
-        const char *nl = strchr(p, '\n');
-        size_t l = nl ? (size_t)(nl - p) : strlen(p);
-        if (l >= sizeof linea) l = sizeof linea - 1;
-        memcpy(linea, p, l);
-        linea[l] = '\0';
-        int linea_ini = pos;
-        int linea_fin = pos + (int)l;
-        if (sa < sb) {
-            int oa = sa > linea_ini ? sa : linea_ini;
-            int ob = sb < linea_fin ? sb : linea_fin;
-            if (oa < ob) {
-                char pre[FORJA_UI_MAX_TEXTO];
-                char sel[FORJA_UI_MAX_TEXTO];
-                int pl = oa - linea_ini;
-                int sl = ob - oa;
-                if (pl > (int)sizeof pre - 1) pl = (int)sizeof pre - 1;
-                memcpy(pre, linea, (size_t)pl); pre[pl] = '\0';
-                if (sl > (int)sizeof sel - 1) sl = (int)sizeof sel - 1;
-                memcpy(sel, linea + (oa - linea_ini), (size_t)sl); sel[sl] = '\0';
-                double xs = x + (double)e->padding + forja_ui_ancho_logico(pre, e->tam_texto, FW_NORMAL, e->mono);
-                double ws = forja_ui_ancho_logico(sel, e->tam_texto, FW_NORMAL, e->mono);
-                ForjaUiColor mez = forja_ui_mezcla_color(e->campo, e->acento, 0.35);
-                forja_ui_llenar(xs, ly, ws, line_h - 1.0, mez);
+    if (codigo && nv > 0) {
+        for (int v = 0; v < nv; v++) {
+            int a = seg_ini[v], b = seg_fin[v];
+            if (sa < sb) {
+                int oa = sa > a ? sa : a;
+                int ob = sb < b ? sb : b;
+                if (oa < ob) {
+                    char pre[FORJA_UI_MAX_TEXTO], sel[FORJA_UI_MAX_TEXTO];
+                    int pl = oa - a, sl = ob - oa;
+                    if (pl > (int)sizeof pre - 1) pl = (int)sizeof pre - 1;
+                    memcpy(pre, txt + a, (size_t)pl); pre[pl] = '\0';
+                    if (sl > (int)sizeof sel - 1) sl = (int)sizeof sel - 1;
+                    memcpy(sel, txt + oa, (size_t)(ob - oa)); sel[sl] = '\0';
+                    double xs = x + (double)e->padding + forja_ui_ancho_logico(pre, e->tam_texto, FW_NORMAL, e->mono);
+                    double ws = forja_ui_ancho_logico(sel, e->tam_texto, FW_NORMAL, e->mono);
+                    ForjaUiColor mez = forja_ui_mezcla_color(e->campo, e->acento, 0.35);
+                    forja_ui_llenar(xs, ly, ws, line_h - 1.0, mez);
+                }
             }
+            char linea[FORJA_UI_MAX_TEXTO];
+            size_t l = (size_t)(b - a);
+            if (l >= sizeof linea) l = sizeof linea - 1;
+            memcpy(linea, txt + a, l);
+            linea[l] = '\0';
+            forja_ui_linea_codigo(x + (double)e->padding, ly, inner_w, linea, e->tam_texto, e->texto);
+            ly += line_h;
         }
-        if (codigo) {
-            forja_ui_linea_codigo(x + (double)e->padding, ly, ancho - 2.0 * (double)e->padding,
-                                  linea, e->tam_texto, e->texto);
-        } else {
-            forja_ui_texto_en(x + (double)e->padding, ly, ancho - 2.0 * (double)e->padding,
+    } else {
+        char linea[FORJA_UI_MAX_TEXTO];
+        const char *p = txt;
+        int pos = 0;
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t l = nl ? (size_t)(nl - p) : strlen(p);
+            if (l >= sizeof linea) l = sizeof linea - 1;
+            memcpy(linea, p, l);
+            linea[l] = '\0';
+            int linea_ini = pos;
+            int linea_fin = pos + (int)l;
+            if (sa < sb) {
+                int oa = sa > linea_ini ? sa : linea_ini;
+                int ob = sb < linea_fin ? sb : linea_fin;
+                if (oa < ob) {
+                    char pre[FORJA_UI_MAX_TEXTO], sel[FORJA_UI_MAX_TEXTO];
+                    int pl = oa - linea_ini, sl = ob - oa;
+                    if (pl > (int)sizeof pre - 1) pl = (int)sizeof pre - 1;
+                    memcpy(pre, linea, (size_t)pl); pre[pl] = '\0';
+                    if (sl > (int)sizeof sel - 1) sl = (int)sizeof sel - 1;
+                    memcpy(sel, linea + (oa - linea_ini), (size_t)sl); sel[sl] = '\0';
+                    double xs = x + (double)e->padding + forja_ui_ancho_logico(pre, e->tam_texto, FW_NORMAL, e->mono);
+                    double ws = forja_ui_ancho_logico(sel, e->tam_texto, FW_NORMAL, e->mono);
+                    ForjaUiColor mez = forja_ui_mezcla_color(e->campo, e->acento, 0.35);
+                    forja_ui_llenar(xs, ly, ws, line_h - 1.0, mez);
+                }
+            }
+            forja_ui_texto_en(x + (double)e->padding, ly, inner_w,
                               (double)e->tam_texto + 3.0, linea, e->texto, e->tam_texto, 0);
+            ly += line_h;
+            pos = linea_fin;
+            if (!nl) break;
+            pos++;
+            p = nl + 1;
         }
-        ly += line_h;
-        pos = linea_fin;
-        if (!nl) break;
-        pos++; /* salto de línea */
-        p = nl + 1;
     }
     if (enfocado) {
         int cur = c ? c->cursor : (int)strlen(txt);
-        int ini_cur = 0;
-        for (int k = 0; k < cur && txt[k]; k++) if (txt[k] == '\n') ini_cur = k + 1;
+        int ini_cur = 0, linea_cur = 0;
+        if (codigo && nv > 0) {
+            int v = nv - 1;
+            for (int k = 0; k < nv; k++) {
+                if (cur >= seg_ini[k] && cur <= seg_fin[k]) { v = k; break; }
+            }
+            linea_cur = v;
+            ini_cur = seg_ini[v];
+            if (cur > seg_fin[v]) cur = seg_fin[v];
+            if (cur < ini_cur) cur = ini_cur;
+        } else {
+            for (int k = 0; k < cur && txt[k]; k++) if (txt[k] == '\n') { ini_cur = k + 1; linea_cur++; }
+        }
         char pref[FORJA_UI_MAX_TEXTO];
         int pl = cur - ini_cur;
         if (pl < 0) pl = 0;
@@ -4944,8 +5055,6 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
         memcpy(pref, txt + ini_cur, (size_t)pl);
         pref[pl] = '\0';
         double cx = x + (double)e->padding + forja_ui_ancho_logico(pref, e->tam_texto, FW_NORMAL, e->mono);
-        int linea_cur = 0;
-        for (int k = 0; k < cur && txt[k]; k++) if (txt[k] == '\n') linea_cur++;
         double cy = y + 6.0 + (double)linea_cur * line_h;
         double t = forja_ui_ahora_ms() - forja_ui.caret_ms;
         int visible = t < 530.0 || (((int64_t)(t / 530.0)) % 2 == 0);
