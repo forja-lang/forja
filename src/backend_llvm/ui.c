@@ -32,6 +32,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 #define FORJA_UI_MAX_ESTILOS 16
 #define FORJA_UI_MAX_CAMPOS 48
@@ -218,6 +221,8 @@ typedef struct {
     double scroll_mem_off[16];
     int scroll_mem_n;
     double last_panel_x, last_panel_y, last_panel_w;
+    int panel_op_bg[FORJA_UI_MAX_PILAS + 2];
+    int panel_op_borde[FORJA_UI_MAX_PILAS + 2];
     double scroll_offset;
     double scroll_content_h;
     double scroll_view_x0, scroll_view_y0, scroll_view_x1, scroll_view_y1;
@@ -3409,8 +3414,10 @@ static void forja_ui_dibujar_desplegable(void) {
 }
 
 void forja_ui_fin_cuadro(void) {
+    double t_fin_ini = forja_ui_ahora_ms();
     forja_ui_dibujar_desplegable();
     forja_ui_presentar_cambios();
+    double t_pintar = forja_ui_ahora_ms();
 #ifdef __ANDROID__
     if (forja_ui.con_ventana) {
         forja_android_presentar_impl(0, 0, (int)forja_ui.ancho, (int)forja_ui.alto);
@@ -3418,11 +3425,52 @@ void forja_ui_fin_cuadro(void) {
 #endif
     double ahora = forja_ui_ahora_ms();
     forja_ui.ultimo_ms = ahora - forja_ui.inicio_ms;
+    double perf_app = t_fin_ini - forja_ui.inicio_ms;
+    double perf_paint = t_pintar - t_fin_ini;
+    double perf_present = ahora - t_pintar;
     forja_ui.total_ms += forja_ui.ultimo_ms;
     forja_ui.frames++;
+#ifdef __ANDROID__
+    {
+        static double perf_sum = 0.0;
+        static int perf_n = 0;
+        static int64_t perf_t0 = 0;
+        static int perf_logs = 0;
+        static double perf_max = 0.0;
+        perf_sum += forja_ui.ultimo_ms;
+        if (forja_ui.ultimo_ms > perf_max) perf_max = forja_ui.ultimo_ms;
+        perf_n++;
+        int64_t perf_now = (int64_t)forja_ui_ahora_ms();
+        if (perf_t0 == 0) perf_t0 = perf_now;
+        if (perf_n >= 120 && perf_logs < 200) {
+            double sec = (double)(perf_now - perf_t0) / 1000.0;
+            if (sec > 0.0) {
+                __android_log_print(ANDROID_LOG_INFO, "ForjaPerf",
+                    "fps=%.1f avg=%.2f max=%.2fms app=%.2f paint=%.2f present=%.2f ops=%d vel=%.0f",
+                    (double)perf_n / sec, perf_sum / (double)perf_n, perf_max,
+                    perf_app, perf_paint, perf_present, forja_ui.lista.n,
+                    forja_ui.scroll_vel);
+                perf_logs++;
+            }
+            perf_sum = 0.0; perf_max = 0.0; perf_n = 0; perf_t0 = perf_now;
+        }
+    }
+#endif
     forja_ui.teclas_n = 0;
     forja_ui.recien_pulsado = 0;
     forja_ui.recien_soltado = 0;
+#ifndef FORJA_UI_SIN_PACING
+    if (!forja_ui.headless) {
+        double resto = 8.0 - forja_ui.ultimo_ms;
+        if (resto > 0.5) {
+#ifdef _WIN32
+            Sleep((DWORD)(resto + 0.5));
+#elif defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__)
+            usleep((useconds_t)(resto * 1000.0));
+#endif
+        }
+    }
+#endif
 #ifdef _WIN32
     if (forja_ui.cursor_texto != forja_ui.cursor_texto_prev) {
         forja_ui.cursor_texto_prev = forja_ui.cursor_texto;
@@ -5022,15 +5070,34 @@ void forja_ui_panel(void) {
     double alto = forja_ui_alto_tarjeta(idx, 140.0);
     if (alto < 40.0) alto = 40.0;
     forja_ui.last_panel_x = x; forja_ui.last_panel_y = y; forja_ui.last_panel_w = ancho;
+    int d = forja_ui.pila_n;
+    int ibg = forja_ui.lista.n;
     forja_ui_redondo(x, y, ancho, alto, e->radio + 2, e->panel);
+    int iborde = forja_ui.lista.n;
     forja_ui_borde(x, y, ancho, alto, e->radio + 2, e->borde);
+    if (d >= 0 && d < FORJA_UI_MAX_PILAS + 2) {
+        forja_ui.panel_op_bg[d] = ibg;
+        forja_ui.panel_op_borde[d] = iborde;
+    }
     forja_ui_caja_abrir(x, y, ancho, 0.0, idx);
+}
+
+static void forja_ui_panel_ajustar_alto(int d, double alto) {
+    if (d < 0 || d >= FORJA_UI_MAX_PILAS + 2) return;
+    int ibg = forja_ui.panel_op_bg[d];
+    int ibd = forja_ui.panel_op_borde[d];
+    if (ibg >= 0 && ibg < forja_ui.lista.n && forja_ui.lista.ops[ibg].tipo == OP_REDONDO)
+        forja_ui.lista.ops[ibg].h = alto;
+    if (ibd >= 0 && ibd < forja_ui.lista.n && forja_ui.lista.ops[ibd].tipo == OP_BORDE)
+        forja_ui.lista.ops[ibd].h = alto;
 }
 
 void forja_ui_fin_panel(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
     if (forja_ui.pila_n <= 0) return;
-    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[forja_ui.pila_n - 1];
+    int d = forja_ui.pila_n - 1;
+    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[d];
+    forja_ui_panel_ajustar_alto(d, alto);
     forja_ui_caja_cerrar(alto);
 }
 
@@ -5294,8 +5361,15 @@ void forja_ui_tarjeta(const char *titulo, int64_t alto) {
         h = forja_ui_alto_tarjeta(idx, 180.0);
         if (h < 60.0) h = 60.0;
     }
+    int d = forja_ui.pila_n;
+    int ibg = forja_ui.lista.n;
     forja_ui_redondo(x, y, ancho, h, e->radio + 2, e->panel);
+    int iborde = forja_ui.lista.n;
     forja_ui_borde(x, y, ancho, h, e->radio + 2, e->borde);
+    if (d >= 0 && d < FORJA_UI_MAX_PILAS + 2) {
+        forja_ui.panel_op_bg[d] = ibg;
+        forja_ui.panel_op_borde[d] = iborde;
+    }
     double cabecera = 0.0;
     if (titulo && titulo[0]) {
         int64_t tam = e->tam_texto + 3;
@@ -5309,7 +5383,9 @@ void forja_ui_tarjeta(const char *titulo, int64_t alto) {
 void forja_ui_fin_tarjeta(void) {
     ForjaUiEstilo *e = forja_ui_estilo();
     if (forja_ui.pila_n <= 0) return;
-    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[forja_ui.pila_n - 1];
+    int d = forja_ui.pila_n - 1;
+    double alto = forja_ui.ly + (double)e->padding - forja_ui.pila_y[d];
+    if (alto > 0.0) forja_ui_panel_ajustar_alto(d, alto);
     forja_ui_caja_cerrar(alto);
 }
 

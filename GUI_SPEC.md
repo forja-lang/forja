@@ -399,7 +399,23 @@ FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 FORJA_LAB_VISTA=info \
   oscuro del sistema; la app guarda `forja_tema_modo` (`auto`/`oscuro`/`claro`)
   y expone selector en Perfil. El botón de tema del header pasa a modo manual.
 
-## 14. Lista de verificación antes de entregar un cambio de GUI
+## 14. Panel sin salto de altura y pacing
+
+- El fondo y borde de `panel()`/`tarjeta()` se emiten al abrir con la altura
+  cacheada, pero al cerrar (`fin_panel`/`fin_tarjeta`) se **actualiza la altura
+  de esas mismas operaciones** con el alto real del contenido antes de pintar.
+  Así una card nueva o con contenido distinto (feedback de respuesta, etc.)
+  cubre todo el texto en el primer cuadro, sin el salto de "card chica y al
+  medio segundo crece".
+- `fin_cuadro` hace frame pacing a ~120 fps (objetivo 8 ms) en Android/desktop;
+  el render bajo demanda duerme en reposo. En Android hay logcat `ForjaPerf`
+  cada 120 cuadros con fps, `avg`, `max`, `app`, `paint`, `present` para medir
+  en dispositivo real (`adb logcat -s ForjaPerf`).
+- Los snippets de título/prosa agrupan bloques completos (`funcion ... { ... }`)
+  y `forja_ui_linea_codigo` mide avances por token sin el +1 px extra para no
+  recortar el último carácter; los títulos no se justifican.
+
+## 15. Lista de verificación antes de entregar un cambio de GUI
 
 - [ ] Leí `LANG_SPEC.md`, `GUI_SPEC.md`, y `CONVENCIONES.md` si toqué Rust.
 - [ ] Si agregué `_ui_*`: `ui.c` → `ui_runtime.c` (`_rs` si aplica) →
