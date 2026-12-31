@@ -80,6 +80,7 @@ jobs:
         run: |
           case "${{ inputs.crate }}" in
             forja-syntax) path="compiler/forja-syntax" ;;
+            forja-types) path="compiler/forja-types" ;;
             forja-rt) path="library/rt" ;;
             forja-wasm) path="library/wasm" ;;
             *) echo "::error::crate desconocido: ${{ inputs.crate }}"; exit 1 ;;
@@ -93,6 +94,36 @@ jobs:
           mkdir -p "$ruta"
           cp -R crate/. "$ruta/"
           rm -rf "$ruta/.git"
+
+      - name: Copiar versión de Forja main al crate
+        shell: bash
+        run: |
+          VERSION="$(bash parent/scripts/version.sh)"
+          echo "Forja main version: $VERSION"
+          python3 - "${{ steps.ruta.outputs.path }}" "$VERSION" <<'PY'
+          import re, sys
+          from pathlib import Path
+          rel, version = sys.argv[1], sys.argv[2]
+          for base in [Path("parent") / rel, Path("crate")]:
+              cargo = base / "Cargo.toml"
+              if not cargo.exists():
+                  continue
+              text = cargo.read_text(encoding="utf-8")
+              text = re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', text, count=1)
+              cargo.write_text(text, encoding="utf-8")
+              m = re.search(r'(?m)^name = "([^"]+)"', text)
+              lock = base / "Cargo.lock"
+              if m and lock.exists():
+                  name = re.escape(m.group(1))
+                  ltext = lock.read_text(encoding="utf-8")
+                  ltext = re.sub(
+                      r'(?ms)(\[\[package\]\]\nname = "' + name + r'"\nversion = ")[^"]+"',
+                      lambda mm: mm.group(1) + version + '"',
+                      ltext,
+                      count=1,
+                  )
+                  lock.write_text(ltext, encoding="utf-8")
+          PY
 
       - uses: dtolnay/rust-toolchain@stable
         with:
