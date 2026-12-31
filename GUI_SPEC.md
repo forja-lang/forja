@@ -388,7 +388,18 @@ FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 FORJA_LAB_VISTA=info \
   input; escritorio duerme 16 ms si está ocioso. Las animaciones propias de la
   app (tema M3) deben llamar `ui.mantener_activo(verdadero)` mientras duran.
 
-## 13. Lista de verificación antes de entregar un cambio de GUI
+## 13. Extras del sprint 2
+
+- Scroll: `fin_desplazable()` dibuja indicador vertical cuando el contenido
+  excede el viewport; el offset se mantiene por clave de sesión.
+- Texto rico: además de la heurística, acepta backticks explícitos
+  (`` `texto con espacios` ``) que fuerzan un chip de código completo; los
+  espacios internos se preservan como parte del snippet.
+- Tema: `ui.tema_sistema_oscuro()` y Java `nativeTemaSistema` informan el modo
+  oscuro del sistema; la app guarda `forja_tema_modo` (`auto`/`oscuro`/`claro`)
+  y expone selector en Perfil. El botón de tema del header pasa a modo manual.
+
+## 14. Lista de verificación antes de entregar un cambio de GUI
 
 - [ ] Leí `LANG_SPEC.md`, `GUI_SPEC.md`, y `CONVENCIONES.md` si toqué Rust.
 - [ ] Si agregué `_ui_*`: `ui.c` → `ui_runtime.c` (`_rs` si aplica) →
