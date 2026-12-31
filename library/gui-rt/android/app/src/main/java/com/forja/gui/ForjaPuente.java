@@ -14,12 +14,17 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
+import android.database.Cursor;
+import java.io.ByteArrayOutputStream;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Vibrator;
+import android.view.Display;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
@@ -148,11 +153,68 @@ public final class ForjaPuente {
         });
     }
 
+    public static void refrescoMax(final Activity act) {
+        enUi(new Runnable() {
+            public void run() {
+                try {
+                    Display d = act.getWindowManager().getDefaultDisplay();
+                    float mejor = 0f;
+                    int mejorId = 0;
+                    if (d != null) {
+                        Display.Mode[] modos = d.getSupportedModes();
+                        if (modos != null) {
+                            for (Display.Mode m : modos) {
+                                if (m.getRefreshRate() > mejor) {
+                                    mejor = m.getRefreshRate();
+                                    mejorId = m.getModeId();
+                                }
+                            }
+                        }
+                    }
+                    if (mejor <= 0f) mejor = 120f;
+                    WindowManager.LayoutParams lp = act.getWindow().getAttributes();
+                    if (mejorId != 0) lp.preferredDisplayModeId = mejorId;
+                    lp.preferredRefreshRate = mejor;
+                    act.getWindow().setAttributes(lp);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    public static void salir(final Activity act) {
+        enUi(new Runnable() {
+            public void run() {
+                try {
+                    act.finishAndRemoveTask();
+                } catch (Exception e) {
+                    act.finish();
+                }
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        });
+    }
+
     public static void inmersivo(final Activity act) {
         enUi(new Runnable() {
             public void run() {
-                View decor = act.getWindow().getDecorView();
-                decor.setSystemUiVisibility(0x1000 | 0x4 | 0x2 | 0x100 | 0x200 | 0x400);
+                final View decor = act.getWindow().getDecorView();
+                /* Nav bar del sistema siempre visible; el contenido se dibuja
+                 * arriba de la barra (inset inferior), no por debajo. */
+                decor.setSystemUiVisibility(0);
+                act.getWindow().setNavigationBarColor(0xFF000000);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    act.getWindow().setNavigationBarContrastEnforced(true);
+                }
+                decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                    @Override
+                    public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                        int bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+                        ForjaActivity.nativeMargenInferior(bottom);
+                        return insets;
+                    }
+                });
+                decor.requestApplyInsets();
             }
         });
     }
@@ -535,6 +597,165 @@ public final class ForjaPuente {
         } catch (Exception ignored) {
         }
         return ok[0];
+    }
+
+    // ── selector de carpeta (SAF) y archivos .fa ────────────────────────
+    private static final int REQ_CARPETA = 7104;
+    private static final Object candadoCarpeta = new Object();
+
+    public static String elegirCarpeta(final Activity act) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        CountDownLatch latch = lanzarResultado(act, intent, REQ_CARPETA);
+        esperar(latch, 120000);
+        if (ultimoCodigo != Activity.RESULT_OK || ultimoIntent == null) return "";
+        Uri tree = ultimoIntent.getData();
+        if (tree == null) return "";
+        try {
+            act.getContentResolver().takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignored) {
+        }
+        return tree.toString();
+    }
+
+    private static String buscarDocId(Context ctx, Uri tree, String nombre) {
+        try {
+            String treeId = DocumentsContract.getTreeDocumentId(tree);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
+            Cursor c = ctx.getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                 DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null);
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String id = c.getString(0);
+                    String nm = c.getString(1);
+                    if (nombre.equals(nm)) {
+                        c.close();
+                        return id;
+                    }
+                }
+                c.close();
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+
+    public static String rutaCarpeta(Context ctx, String uriStr) {
+        try {
+            Uri tree = Uri.parse(uriStr);
+            String treeId = Uri.decode(DocumentsContract.getTreeDocumentId(tree));
+            String[] partes = treeId.split("/");
+            StringBuilder sb = new StringBuilder();
+            int inicio = 1;
+            if (partes.length > 0) {
+                String raiz = partes[0];
+                int dosPuntos = raiz.indexOf(':');
+                if (dosPuntos >= 0) {
+                    String volumen = raiz.substring(0, dosPuntos);
+                    String resto = raiz.substring(dosPuntos + 1);
+                    sb.append("primary".equals(volumen)
+                            ? "Almacenamiento interno" : "Almacenamiento externo");
+                    if (!resto.isEmpty()) sb.append(" > ").append(resto);
+                    inicio = 1;
+                } else {
+                    sb.append(raiz);
+                }
+            }
+            for (int i = inicio; i < partes.length; i++) {
+                if (!partes[i].isEmpty()) sb.append(" > ").append(partes[i]);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static String listarCarpeta(Context ctx, String uriStr) {
+        try {
+            Uri tree = Uri.parse(uriStr);
+            String treeId = DocumentsContract.getTreeDocumentId(tree);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
+            Cursor c = ctx.getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null);
+            StringBuilder sb = new StringBuilder();
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String nm = c.getString(0);
+                    if (nm != null && nm.endsWith(".fa")) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(nm);
+                    }
+                }
+                c.close();
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static String leerCarpeta(Context ctx, String uriStr, String nombre) {
+        try {
+            Uri tree = Uri.parse(uriStr);
+            String docId = buscarDocId(ctx, tree, nombre);
+            if (docId == null) return "ERR:no existe " + nombre;
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+            InputStream in = ctx.getContentResolver().openInputStream(docUri);
+            if (in == null) return "ERR:no se pudo abrir";
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "ERR:" + e.getMessage();
+        }
+    }
+
+    public static String renombrarCarpeta(Context ctx, String uriStr, String viejo, String nuevo) {
+        try {
+            Uri tree = Uri.parse(uriStr);
+            String docId = buscarDocId(ctx, tree, viejo);
+            if (docId == null) return "ERR:no existe " + viejo;
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+            Uri res = DocumentsContract.renameDocument(ctx.getContentResolver(), docUri, nuevo);
+            if (res == null) return "ERR:no se pudo renombrar";
+            return "OK";
+        } catch (Exception e) {
+            return "ERR:" + e.getMessage();
+        }
+    }
+
+    public static String escribirCarpeta(Context ctx, String uriStr, String nombre, String contenido) {
+        try {
+            Uri tree = Uri.parse(uriStr);
+            String docId = buscarDocId(ctx, tree, nombre);
+            Uri docUri;
+            if (docId == null) {
+                String treeId = DocumentsContract.getTreeDocumentId(tree);
+                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId);
+                docUri = DocumentsContract.createDocument(ctx.getContentResolver(), parent,
+                        "text/plain", nombre);
+                if (docUri == null) return "ERR:no se pudo crear " + nombre;
+            } else {
+                docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+            }
+            OutputStream out = ctx.getContentResolver().openOutputStream(docUri, "wt");
+            if (out == null) return "ERR:no se pudo escribir";
+            out.write(contenido.getBytes(StandardCharsets.UTF_8));
+            out.close();
+            return "OK";
+        } catch (Exception e) {
+            return "ERR:" + e.getMessage();
+        }
     }
 
     // ── cámara y escaneo QR ─────────────────────────────────────────────

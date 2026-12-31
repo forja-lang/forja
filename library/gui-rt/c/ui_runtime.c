@@ -22,6 +22,7 @@
 
 #ifdef __ANDROID__
 #include <android_native_app_glue.h>
+#include <dlfcn.h>
 #include <android/asset_manager.h>
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -145,6 +146,17 @@ int64_t forja_ui_pestanas_rs(const char *const *etiquetas, int64_t n, int64_t se
     return forja_ui_pestanas(&v->a, seleccionada);
 }
 
+int64_t forja_ui_barra_nav_rs(const char *const *etiquetas, int64_t n, int64_t seleccionada) {
+    ForjaUiVistaC *v = forja_ui_vista(n, 1);
+    if (!v) return seleccionada;
+    for (int64_t k = 0; k < n; k++) {
+        v->cadenas[k] = forja_ui_duplicar(etiquetas && etiquetas[k] ? etiquetas[k] : "");
+        v->datos[k] = (int64_t)(intptr_t)v->cadenas[k];
+        v->tags[k] = FORJA_VALOR_TEXTO;
+    }
+    return forja_ui_barra_nav(&v->a, seleccionada);
+}
+
 void forja_ui_grafico_barras_rs(const double *valores, int64_t n, double maximo) {
     ForjaUiVistaC *v = forja_ui_vista(n, 0);
     if (!v) return;
@@ -239,49 +251,25 @@ static jobject forja_jni_actividad(JNIEnv *env) {
 /* Pide al sistema la tasa de refresco maxima (120 Hz si la pantalla la
  * soporta). Sin esto Android suele quedarse en el modo por defecto (90 Hz) en
  * pantallas de 120. No es critico si falla: se ignoran excepciones JNI. */
+static jclass forja_puente_clase(JNIEnv *env);
+static void forja_android_pedir_refresco(ANativeWindow *w);
+
 static void forja_android_refresco_max(void) {
+    if (forja_android_win) forja_android_pedir_refresco(forja_android_win);
     JNIEnv *env = forja_jni_env();
     if (!env || !forja_android_app || !forja_android_app->activity) return;
-    jobject act = forja_jni_actividad(env);
-    if (!act) return;
-    if ((*env)->PushLocalFrame(env, 32) != 0) return;
-    jclass acls = (*env)->GetObjectClass(env, act);
-    if (acls) {
-        jmethodID getWindow = (*env)->GetMethodID(env, acls, "getWindow", "()Landroid/view/Window;");
-        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); getWindow = NULL; }
-        if (getWindow) {
-            jobject win = (*env)->CallObjectMethod(env, act, getWindow);
-            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); win = NULL; }
-            if (win) {
-                jclass wcls = (*env)->GetObjectClass(env, win);
-                if (wcls) {
-                    jmethodID setFrameRate = (*env)->GetMethodID(env, wcls, "setFrameRate", "(FI)V");
-                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); setFrameRate = NULL; }
-                    if (setFrameRate) {
-                        (*env)->CallVoidMethod(env, win, setFrameRate, (jfloat)120.0f, (jint)0);
-                        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-                    }
-                    jmethodID getAttrs = (*env)->GetMethodID(env, wcls, "getAttributes", "()Landroid/view/WindowManager$LayoutParams;");
-                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); getAttrs = NULL; }
-                    jmethodID setAttrs = (*env)->GetMethodID(env, wcls, "setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V");
-                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); setAttrs = NULL; }
-                    if (getAttrs && setAttrs) {
-                        jobject lp = (*env)->CallObjectMethod(env, win, getAttrs);
-                        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); lp = NULL; }
-                        if (lp) {
-                            jclass lpcls = (*env)->GetObjectClass(env, lp);
-                            jfieldID pref = (*env)->GetFieldID(env, lpcls, "preferredRefreshRate", "F");
-                            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); pref = NULL; }
-                            if (pref) (*env)->SetFloatField(env, lp, pref, (jfloat)120.0f);
-                            (*env)->CallVoidMethod(env, win, setAttrs, lp);
-                            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-                        }
-                    }
-                }
+    if ((*env)->PushLocalFrame(env, 16) == 0) {
+        jclass cls = forja_puente_clase(env);
+        if (cls) {
+            jmethodID mid = (*env)->GetStaticMethodID(env, cls, "refrescoMax",
+                "(Landroid/app/Activity;)V");
+            if (mid) {
+                jobject act = forja_jni_actividad(env);
+                (*env)->CallStaticVoidMethod(env, cls, mid, act);
             }
         }
+        (*env)->PopLocalFrame(env, NULL);
     }
-    (*env)->PopLocalFrame(env, NULL);
 }
 
 static jstring forja_jni_str(JNIEnv *env, const char *s) {
@@ -760,6 +748,59 @@ char *forja_android_camara_foto(void) {
 char *forja_android_camara_qr(void) {
     return forja_jni_llamar_string_actividad("escanearQr");
 }
+char *forja_android_elegir_carpeta(void) {
+    return forja_jni_llamar_string_actividad("elegirCarpeta");
+}
+
+static char *forja_jni_carpeta_str(const char *metodo, const char *a, const char *b, const char *c, int nargs) {
+    JNIEnv *env = forja_jni_env();
+    if (!env) return NULL;
+    char *resultado = NULL;
+    if ((*env)->PushLocalFrame(env, 24) == 0) {
+        jclass cls = forja_puente_clase(env);
+        if (cls) {
+            char firma[160];
+            if (nargs == 1) snprintf(firma, sizeof firma, "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
+            else if (nargs == 2) snprintf(firma, sizeof firma, "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            else snprintf(firma, sizeof firma, "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            jmethodID mid = (*env)->GetStaticMethodID(env, cls, metodo, firma);
+            if (mid) {
+                jobject act = forja_jni_actividad(env);
+                jstring ja = forja_jni_str(env, a ? a : "");
+                jstring jb = forja_jni_str(env, b ? b : "");
+                jstring jc = forja_jni_str(env, c ? c : "");
+                jstring js;
+                if (nargs == 1) js = (jstring)(*env)->CallStaticObjectMethod(env, cls, mid, act, ja);
+                else if (nargs == 2) js = (jstring)(*env)->CallStaticObjectMethod(env, cls, mid, act, ja, jb);
+                else js = (jstring)(*env)->CallStaticObjectMethod(env, cls, mid, act, ja, jb, jc);
+                if (js) resultado = forja_jni_a_c(env, js);
+            }
+        }
+        (*env)->PopLocalFrame(env, NULL);
+    }
+    return resultado;
+}
+
+char *forja_android_carpeta_listar(const char *carpeta) {
+    return forja_jni_carpeta_str("listarCarpeta", carpeta, "", "", 1);
+}
+
+char *forja_android_carpeta_ruta(const char *carpeta) {
+    return forja_jni_carpeta_str("rutaCarpeta", carpeta, "", "", 1);
+}
+
+char *forja_android_carpeta_leer(const char *carpeta, const char *archivo) {
+    return forja_jni_carpeta_str("leerCarpeta", carpeta, archivo, "", 2);
+}
+
+char *forja_android_carpeta_escribir(const char *carpeta, const char *archivo, const char *contenido) {
+    return forja_jni_carpeta_str("escribirCarpeta", carpeta, archivo, contenido, 3);
+}
+
+char *forja_android_carpeta_renombrar(const char *carpeta, const char *viejo, const char *nuevo) {
+    return forja_jni_carpeta_str("renombrarCarpeta", carpeta, viejo, nuevo, 3);
+}
+
 
 /* ── activos: copia recursiva de assets/ a internalDataPath ─────────────── */
 
@@ -820,28 +861,81 @@ int forja_android_copiar_activos(void) {
 
 /* ── ventana, eventos y ciclo de vida ──────────────────────────────────── */
 
+static void forja_android_pedir_refresco(ANativeWindow *w) {
+    if (!w) return;
+    /* ANativeWindow_setFrameRate existe desde API 30; se resuelve por dlsym
+     * para seguir compilando contra minSdk 24. */
+    static int buscado = 0;
+    static int32_t (*fijar_tasa)(ANativeWindow *, float, int8_t) = NULL;
+    if (!buscado) {
+        buscado = 1;
+        void *lib = dlopen("libandroid.so", RTLD_LAZY | RTLD_LOCAL);
+        if (lib) {
+            fijar_tasa = (int32_t (*)(ANativeWindow *, float, int8_t))
+                dlsym(lib, "ANativeWindow_setFrameRate");
+        }
+    }
+    if (fijar_tasa) (void)fijar_tasa(w, 120.0f, 0);
+}
+
+static void forja_android_preparar_superficie(struct ANativeWindow *w) {
+    if (!w) return;
+    int32_t ww = ANativeWindow_getWidth(w);
+    int32_t wh = ANativeWindow_getHeight(w);
+    if (ww > 0 && wh > 0) {
+        ANativeWindow_setBuffersGeometry(w, ww, wh, WINDOW_FORMAT_RGBA_8888);
+        forja_android_pedir_refresco(w);
+    }
+    forja_ui.prev_valido = 0;
+}
+
+static void forja_android_salir_app(void) {
+    JNIEnv *env = forja_jni_env();
+    if (!env) return;
+    if ((*env)->PushLocalFrame(env, 16) == 0) {
+        jclass cls = forja_puente_clase(env);
+        if (cls) {
+            jmethodID mid = (*env)->GetStaticMethodID(env, cls, "salir",
+                "(Landroid/app/Activity;)V");
+            if (mid) {
+                jobject act = forja_jni_actividad(env);
+                (*env)->CallStaticVoidMethod(env, cls, mid, act);
+            }
+        }
+        (*env)->PopLocalFrame(env, NULL);
+    }
+}
+
 static void forja_android_on_cmd(struct android_app *app, int32_t cmd) {
     if (cmd == APP_CMD_INIT_WINDOW) {
         forja_android_win = app->window;
+        forja_android_preparar_superficie(forja_android_win);
         forja_android_inmersivo();
     } else if (cmd == APP_CMD_TERM_WINDOW) {
         forja_android_win = NULL;
+        forja_ui.prev_valido = 0;
     } else if (cmd == APP_CMD_PAUSE || cmd == APP_CMD_STOP) {
         forja_android_pausado = 1;
         forja_android_resumido = 0;
     } else if (cmd == APP_CMD_RESUME) {
         forja_android_pausado = 0;
         forja_android_resumido = 1;
+        forja_ui.prev_valido = 0;
         forja_android_refresco_max();
     } else if (cmd == APP_CMD_START) {
         forja_android_pausado = 0;
     } else if (cmd == APP_CMD_GAINED_FOCUS) {
         forja_android_con_foco = 1;
+        forja_ui.prev_valido = 0;
     } else if (cmd == APP_CMD_LOST_FOCUS) {
         forja_android_con_foco = 0;
     } else if (cmd == APP_CMD_CONFIG_CHANGED) {
         forja_android_escala = forja_android_densidad_actual();
         forja_android_reconfigurar = 1;
+        forja_ui.prev_valido = 0;
+    } else if (cmd == APP_CMD_WINDOW_RESIZED || cmd == APP_CMD_CONTENT_RECT_CHANGED
+               || cmd == APP_CMD_WINDOW_REDRAW_NEEDED) {
+        forja_ui.prev_valido = 0;
     } else if (cmd == APP_CMD_DESTROY) {
         forja_ui.cerrada = 1;
     }
@@ -873,10 +967,16 @@ static int32_t forja_android_on_input(struct android_app *app, AInputEvent *ev) 
         if (AKeyEvent_getAction(ev) == AKEY_EVENT_ACTION_DOWN) {
             int32_t kc = AKeyEvent_getKeyCode(ev);
             if (kc == AKEYCODE_BACK) {
-                forja_ui.cerrada = 1;
+                forja_ui.atras_ui++;
                 return 1;
             }
             int ch = 0;
+            int meta = AKeyEvent_getMetaState(ev);
+            if (meta & AMETA_CTRL_ON) {
+                if (kc == AKEYCODE_Z) forja_ui.atajo_ui = 1;
+                else if (kc == AKEYCODE_Y) forja_ui.atajo_ui = 2;
+                return 1;
+            }
             if (kc == AKEYCODE_DEL) ch = 8;
             else if (kc == AKEYCODE_ENTER) ch = 13;
             else if (kc == AKEYCODE_SPACE) ch = 32;
@@ -986,6 +1086,7 @@ static int forja_android_crear_ventana_impl(void) {
     forja_ui.ventana = forja_android_win;
     (void)act;
     forja_android_inmersivo();
+    forja_android_pedir_refresco(forja_android_win);
     forja_android_refresco_max();
     return 1;
 }
@@ -1014,11 +1115,13 @@ static void forja_android_bombear_impl(void) {
             if (forja_android_app->destroyRequested) forja_ui.cerrada = 1;
         }
     }
+    int primero = 1;
     for (;;) {
         int events = 0;
         void *datos = NULL;
-        /* 0: no bloquear el cuadro. Antes 8 ms por frame capaban ~90 fps. */
-        int ident = ALooper_pollOnce(0, NULL, &events, &datos);
+        int espera = primero ? forja_ui_timeout_ms() : 0;
+        int ident = ALooper_pollOnce(espera, NULL, &events, &datos);
+        primero = 0;
         if (ident < 0) break;
         if (datos) {
             struct android_poll_source *src = (struct android_poll_source *)datos;
@@ -1028,6 +1131,7 @@ static void forja_android_bombear_impl(void) {
     if (forja_android_app->destroyRequested) forja_ui.cerrada = 1;
     if (!forja_android_win && forja_android_app->window) {
         forja_android_win = forja_android_app->window;
+        forja_android_preparar_superficie(forja_android_win);
         forja_android_inmersivo();
     }
     if (forja_android_win) {
@@ -1128,7 +1232,43 @@ void android_main(struct android_app *app) {
     app->onAppCmd = forja_android_on_cmd;
     app->onInputEvent = forja_android_on_input;
     forja_gui_rt_android_ejecutar();
+    if (forja_android_app && forja_android_app->activity) {
+        forja_android_salir_app();
+        ANativeActivity_finish(forja_android_app->activity);
+    }
 }
+
+#ifdef __ANDROID__
+/* Pedido de volver atrás desde `ForjaActivity.onBackPressed()`. */
+void forja_android_atras_impl(void) {
+    forja_ui.atras_ui++;
+}
+
+/* Alto de la barra de navegación del sistema (px): el contenido se dibuja
+ * arriba de ella y la franja inferior queda para los botones del sistema. */
+void forja_android_margen_inferior_impl(int px) {
+    forja_ui_margen_inferior_px = px > 0 ? (int)px : 0;
+    forja_android_reconfigurar = 1;
+}
+
+void forja_android_tema_sistema_impl(int oscuro) {
+    forja_ui_tema_sistema_fijar(oscuro);
+}
+
+void forja_android_insets_impl(int sup, int inf, int teclado) {
+    if (sup < 0) sup = 0;
+    if (inf < 0) inf = 0;
+    if (teclado < 0) teclado = 0;
+    int total_inf = teclado > inf ? teclado : inf;
+    if (forja_ui_margen_superior_px == sup && forja_ui_margen_inferior_px == total_inf
+        && forja_ui_margen_teclado_px == teclado) return;
+    forja_ui_margen_superior_px = sup;
+    forja_ui_margen_inferior_px = total_inf;
+    forja_ui_margen_teclado_px = teclado;
+    forja_android_reconfigurar = 1;
+}
+
+#endif
 
 /* ── JNI: API Java/Kotlin `com.forja.ForjaRuntime` ─────────────────────── */
 

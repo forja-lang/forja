@@ -55,6 +55,22 @@ pub fn ejecutar_fuente(fuente: &str, raiz: &Path) -> Result<Vec<String>, String>
     Ok(vm.obtener_salida().to_vec())
 }
 
+/// Compila y ejecuta con un límite de instrucciones (para el IDE integrado).
+pub fn ejecutar_fuente_limite(
+    fuente: &str,
+    raiz: &Path,
+    max_inst: usize,
+) -> Result<Vec<String>, String> {
+    let (bytecode, contratos) = forja::compilar_pipeline_completa_desde(fuente, raiz)?;
+    let mut vm = vm_con_bytecode(bytecode, contratos);
+    vm.fijar_max_inst(max_inst);
+    if let Err(e) = vm.ejecutar() {
+        vm.volcar_salida();
+        return Err(format!("{e}"));
+    }
+    Ok(vm.obtener_salida().to_vec())
+}
+
 /// Ejecuta bytecode ya compilado y devuelve las líneas de salida.
 pub fn ejecutar_bytecode_normal(
     bytecode: Vec<Opcode>,
@@ -182,6 +198,47 @@ mod android_runtime {
         fn forja_android_ruta_datos() -> *const c_char;
         fn forja_android_registrar_texto(texto: *const c_char);
         fn forja_native_onCreate(activity: *mut c_void, saved: *mut c_void, tamano: usize);
+        fn forja_android_atras_impl();
+        fn forja_android_margen_inferior_impl(px: c_int);
+        fn forja_android_insets_impl(sup: c_int, inf: c_int, teclado: c_int);
+        fn forja_android_tema_sistema_impl(oscuro: c_int);
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeAtras(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+    ) {
+        unsafe { forja_android_atras_impl() };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeMargenInferior(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+        px: c_int,
+    ) {
+        unsafe { forja_android_margen_inferior_impl(px) };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeTemaSistema(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+        oscuro: c_int,
+    ) {
+        unsafe { forja_android_tema_sistema_impl(oscuro) };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeInsets(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+        sup: c_int,
+        inf: c_int,
+        teclado: c_int,
+    ) {
+        unsafe { forja_android_insets_impl(sup, inf, teclado) };
     }
 
     fn log(texto: &str) {

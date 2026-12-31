@@ -96,6 +96,12 @@ mod puente {
         pub fn forja_android_biometria(titulo: *const c_char) -> c_int;
         pub fn forja_android_camara_foto() -> *mut c_char;
         pub fn forja_android_camara_qr() -> *mut c_char;
+        pub fn forja_android_elegir_carpeta() -> *mut c_char;
+        pub fn forja_android_carpeta_listar(carpeta: *const c_char) -> *mut c_char;
+        pub fn forja_android_carpeta_ruta(carpeta: *const c_char) -> *mut c_char;
+        pub fn forja_android_carpeta_leer(carpeta: *const c_char, archivo: *const c_char) -> *mut c_char;
+        pub fn forja_android_carpeta_escribir(carpeta: *const c_char, archivo: *const c_char, contenido: *const c_char) -> *mut c_char;
+        pub fn forja_android_carpeta_renombrar(carpeta: *const c_char, viejo: *const c_char, nuevo: *const c_char) -> *mut c_char;
     }
     extern "C" {
         #[link_name = "free"]
@@ -613,6 +619,293 @@ fn android_clipboard_pegar(vm: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<Va
     Ok(texto_val(vm, &texto))
 }
 
+fn sin_ansi(texto: &str) -> String {
+    let mut out = String::new();
+    let mut chars = texto.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for x in chars.by_ref() {
+                    if ('@'..='~').contains(&x) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            match c {
+                '●' | '•' => out.push_str("* "),
+                '—' | '–' => out.push('-'),
+                '→' => out.push_str("->"),
+                '…' => out.push_str("..."),
+                '“' | '”' => out.push('"'),
+                '‘' | '’' => out.push('\''),
+                '✓' => out.push_str("[OK]"),
+                '✗' | '✘' => out.push_str("[X]"),
+                '×' => out.push('x'),
+                '\t' => out.push_str("    "),
+                _ => out.push(c),
+            }
+        }
+    }
+    out
+}
+
+fn forja_compilar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let fuente = texto(vm, arg(args, 0));
+    let raiz = std::path::Path::new(".");
+    match forja::compilar_pipeline_completa_desde(&fuente, raiz) {
+        Ok((bytecode, _contratos)) => {
+            let msg = format!("OK\n{} instrucciones", bytecode.len());
+            Ok(texto_val(vm, &msg))
+        }
+        Err(e) => Ok(texto_val(vm, &format!("ERR\n{}", sin_ansi(&e)))),
+    }
+}
+
+fn forja_ejecutar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let fuente = texto(vm, arg(args, 0));
+    let raiz = std::path::Path::new(".");
+    match crate::ejecutar_fuente_limite(&fuente, raiz, 2_000_000) {
+        Ok(lineas) => {
+            let mut out = String::from("OK");
+            for l in lineas {
+                out.push('\n');
+                out.push_str(&l);
+            }
+            Ok(texto_val(vm, &sin_ansi(&out)))
+        }
+        Err(e) => Ok(texto_val(vm, &format!("ERR\n{}", sin_ansi(&e)))),
+    }
+}
+
+
+#[cfg(windows)]
+mod picker_win {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct BrowseInfoW {
+        hwnd_owner: *mut c_void,
+        pidl_root: *const c_void,
+        display_name: *mut u16,
+        title: *const u16,
+        flags: u32,
+        callback: *const c_void,
+        lparam: isize,
+        image: i32,
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHBrowseForFolderW(bi: *mut BrowseInfoW) -> *mut c_void;
+        fn SHGetPathFromIDListW(pidl: *const c_void, path: *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(p: *mut c_void);
+        fn CoInitializeEx(pv: *mut c_void, coinit: u32) -> i32;
+    }
+    pub fn elegir() -> String {
+        unsafe {
+            CoInitializeEx(std::ptr::null_mut(), 2);
+            let titulo: Vec<u16> = "Elegir carpeta del proyecto\0".encode_utf16().collect();
+            let mut display = [0u16; 260];
+            let mut bi = BrowseInfoW {
+                hwnd_owner: std::ptr::null_mut(),
+                pidl_root: std::ptr::null(),
+                display_name: display.as_mut_ptr(),
+                title: titulo.as_ptr(),
+                flags: 0x0001 | 0x0040 | 0x0010,
+                callback: std::ptr::null(),
+                lparam: 0,
+                image: 0,
+            };
+            let pidl = SHBrowseForFolderW(&mut bi);
+            if pidl.is_null() { return String::new(); }
+            let mut path = [0u16; 1024];
+            let ok = SHGetPathFromIDListW(pidl, path.as_mut_ptr()) != 0;
+            CoTaskMemFree(pidl);
+            if !ok { return String::new(); }
+            let len = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+            String::from_utf16_lossy(&path[..len])
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn desktop_elegir_carpeta() -> String {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".to_string())
+}
+
+fn android_elegir_carpeta(_vm: &mut dyn Anfitrion, _args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let vm = _vm;
+    #[cfg(target_os = "android")]
+    let texto_r = unsafe {
+        let p = puente::forja_android_elegir_carpeta();
+        if p.is_null() { String::new() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let texto_r = {
+        #[cfg(windows)]
+        { picker_win::elegir() }
+        #[cfg(not(windows))]
+        { desktop_elegir_carpeta() }
+    };
+    Ok(texto_val(vm, &texto_r))
+}
+
+fn android_carpeta_listar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let carpeta = texto(vm, arg(args, 0));
+    #[cfg(target_os = "android")]
+    let out = unsafe {
+        let c = cstring(&carpeta);
+        let p = puente::forja_android_carpeta_listar(c.as_ptr());
+        if p.is_null() { String::new() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let out = {
+        let mut nombres: Vec<String> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&carpeta) {
+            for e in rd.flatten() {
+                if let Ok(ft) = e.file_type() {
+                    if ft.is_file() {
+                        if let Some(n) = e.file_name().to_str() {
+                            if n.ends_with(".fa") { nombres.push(n.to_string()); }
+                        }
+                    }
+                }
+            }
+        }
+        nombres.sort();
+        nombres.join("\n")
+    };
+    Ok(texto_val(vm, &out))
+}
+
+fn android_carpeta_ruta(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let carpeta = texto(vm, arg(args, 0));
+    #[cfg(target_os = "android")]
+    let out = unsafe {
+        let c = cstring(&carpeta);
+        let p = puente::forja_android_carpeta_ruta(c.as_ptr());
+        if p.is_null() { String::new() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let out = {
+        let limpio = carpeta.trim_matches(|c| c == '/' || c == '\\');
+        if limpio.is_empty() {
+            carpeta.clone()
+        } else {
+            limpio.split(|c| c == '/' || c == '\\')
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join(" > ")
+        }
+    };
+    Ok(texto_val(vm, &out))
+}
+
+fn android_carpeta_leer(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let carpeta = texto(vm, arg(args, 0));
+    let archivo = texto(vm, arg(args, 1));
+    #[cfg(target_os = "android")]
+    let out = unsafe {
+        let c = cstring(&carpeta);
+        let a = cstring(&archivo);
+        let p = puente::forja_android_carpeta_leer(c.as_ptr(), a.as_ptr());
+        if p.is_null() { "ERR:no se pudo leer".to_string() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let out = {
+        let ruta = std::path::Path::new(&carpeta).join(&archivo);
+        match std::fs::read_to_string(ruta) {
+            Ok(c) => c,
+            Err(e) => format!("ERR:{e}"),
+        }
+    };
+    Ok(texto_val(vm, &out))
+}
+
+fn android_carpeta_escribir(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let carpeta = texto(vm, arg(args, 0));
+    let archivo = texto(vm, arg(args, 1));
+    let contenido = texto(vm, arg(args, 2));
+    #[cfg(target_os = "android")]
+    let out = unsafe {
+        let c = cstring(&carpeta);
+        let a = cstring(&archivo);
+        let d = cstring(&contenido);
+        let p = puente::forja_android_carpeta_escribir(c.as_ptr(), a.as_ptr(), d.as_ptr());
+        if p.is_null() { "ERR:no se pudo escribir".to_string() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let out = {
+        let dir = std::path::Path::new(&carpeta);
+        if let Err(e) = std::fs::create_dir_all(dir) { format!("ERR:{e}") }
+        else {
+            let ruta = dir.join(&archivo);
+            match std::fs::write(ruta, contenido.as_bytes()) {
+                Ok(_) => "OK".to_string(),
+                Err(e) => format!("ERR:{e}"),
+            }
+        }
+    };
+    Ok(texto_val(vm, &out))
+}
+
+fn android_carpeta_renombrar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let carpeta = texto(vm, arg(args, 0));
+    let viejo = texto(vm, arg(args, 1));
+    let nuevo = texto(vm, arg(args, 2));
+    #[cfg(target_os = "android")]
+    let out = unsafe {
+        let c = cstring(&carpeta);
+        let v = cstring(&viejo);
+        let n = cstring(&nuevo);
+        let p = puente::forja_android_carpeta_renombrar(c.as_ptr(), v.as_ptr(), n.as_ptr());
+        if p.is_null() { "ERR:no se pudo renombrar".to_string() } else {
+            let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            puente::liberar_libc(p as *mut std::ffi::c_void);
+            s
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let out = {
+        let dir = std::path::Path::new(&carpeta);
+        let ruta_v = dir.join(&viejo);
+        let ruta_n = dir.join(&nuevo);
+        if ruta_n.exists() { "ERR:ya existe ese archivo".to_string() }
+        else {
+            match std::fs::rename(ruta_v, ruta_n) {
+                Ok(_) => "OK".to_string(),
+                Err(e) => format!("ERR:{e}"),
+            }
+        }
+    };
+    Ok(texto_val(vm, &out))
+}
+
 /// Registra las primitivas `_android_*` que usa `std/android`.
 pub fn registrar_android(reg: &mut NativoRegistro) {
     type Nativa = fn(&mut dyn Anfitrion, &[ValorFast]) -> Result<ValorFast, ErrFast>;
@@ -662,6 +955,14 @@ pub fn registrar_android(reg: &mut NativoRegistro) {
         ("_android_abrir_url", android_abrir_url),
         ("_android_clipboard_copiar", android_clipboard_copiar),
         ("_android_clipboard_pegar", android_clipboard_pegar),
+        ("_forja_compilar", forja_compilar),
+        ("_forja_ejecutar", forja_ejecutar),
+        ("_android_elegir_carpeta", android_elegir_carpeta),
+        ("_android_carpeta_listar", android_carpeta_listar),
+        ("_android_carpeta_ruta", android_carpeta_ruta),
+        ("_android_carpeta_leer", android_carpeta_leer),
+        ("_android_carpeta_escribir", android_carpeta_escribir),
+        ("_android_carpeta_renombrar", android_carpeta_renombrar),
     ];
     for (nombre, f) in funciones {
         reg.registrar(nombre, *f);
