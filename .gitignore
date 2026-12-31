@@ -3,8 +3,8 @@
 /docs/
 # Los diseños (PSD/PNG) viven en su propio repo (forja-lang/forja-design); no son código.
 /design/
-# La extensión de VS Code vive en su propio repo (forja-lang/vscode); se clona solo para empaquetarla.
-/vscode/
+# Las extensiones de editores viven en el repo paraguas forja-lang/linters; se clona solo para empaquetarlas.
+/linters/
 fib_rs/
 target/
 test_inline_rs/

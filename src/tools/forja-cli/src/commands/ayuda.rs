@@ -26,51 +26,48 @@ pub(crate) fn cmd_ayuda(tema: &str) {
 pub(crate) fn mostrar_ayuda() {
     println!("Forja (fa) — Lenguaje educativo con VM propia\n");
     println!("COMANDOS (sin flags: todo se pide por entorno, ver abajo):");
-    println!("  ejecutar <archivo>         Ejecutar .fa en la VM/JIT o forja-rt-gui (std/ui)");
-    println!("  transmitir <archivo> [addr] Enviar parche de hot reload (TCP 7355)");
-    println!("  test [archivo]             Ejecutar tests (funciones con @test)");
-    println!("  repl [archivo.fa]          Modo interactivo (historial por archivo)");
-    println!("  diagrama <archivo> [salida]  Generar diagrama Mermaid");
-    println!(
-        "  compilar <archivo> [salida]  Generar .exe autónomo (AOT LLVM o bytecode embebido)
-  aot <archivo> [salida]       Forzar AOT nativo LLVM"
-    );
-    println!("  asm <archivo> [salida]       Compilar a assembly nativo");
-    println!("  medir [veces] <archivo>      Medir tiempos de ejecución (benchmark)");
-    println!(
-        "  contratos <archivo>          Buscar contraejemplos de asegura (simbólico + aleatorio)"
-    );
-    println!("  formatear <archivo|dir> [salida]  Formatear código .fa");
-    println!("  lint <archivo|dir>           Advertencias del linter");
-    println!("  transpilar <archivo> [dir]   Exportar a proyecto Rust (opcional)");
-    println!("  documentar <archivo> [salida]  Generar documentación HTML");
-    println!("  nuevo <nombre>             Crear nuevo proyecto");
-    println!("  iniciar                    Inicializar proyecto aquí");
-    println!("  add <paquete> [version]    Añadir dependencia");
-    println!("  remove <paquete>           Eliminar dependencia");
-    println!("  install                    Instalar todas las dependencias");
-    println!(
-        "  instalador [setup]         Instalar Forja (asistente nativo con barra de progreso)"
-    );
-    println!("  actualizar [componentes ...]  Actualizar Forja (delta, solo lo instalado)");
-    println!("  desinstalar                Desinstalar Forja");
-    println!("  canal [estable|beta]       Canal de actualizaciones");
-    println!("  autoactualizar [on/off]    Actualización silenciosa al ejecutar forja");
-    println!("  actualizaciones [on/off]   Avisar de versiones nuevas al ejecutar forja");
-    println!("  telemetria [activar]       Reportes de fallo locales (opt-in, no se envían)");
-    println!("  portable                   Estado al lado del ejecutable (USB, sin instalador)");
-    println!("  publish [ruta]             Publicar el paquete en el registry local");
-    println!("  yank <paquete> <version>   Retirar una versión del registry");
-    println!("  registry-serve [dir] [puerto]  Servidor HTTP del registry remoto (dev)");
-    println!("  web dev [archivo.fa]        Corre la app web y la reinicia al cambiar archivos");
-    println!("  web build [salida]          Arma el paquete de despliegue (dist/: fuentes, Dockerfile, README)");
-    println!("  aprender                   Tutorial interactivo");
-    println!("  palabras                   Lista de palabras clave");
-    println!("  explicar <palabra>         Explicar un concepto");
-    println!("  version                    Mostrar la versión de Forja");
-    println!("  ayuda [tema]               Mostrar esta ayuda\n");
-    println!("Los comandos también aceptan su nombre en inglés:");
-    println!("  run, build, transpile, build-asm, asm, new, init, add, remove, install, learn, keywords, explain, help, test\n");
+    println!("  ejecutar <archivo.fa>              correr                 Compila y ejecuta el script en la máquina virtual ForjaFast (por defecto).");
+    println!("  compilar <archivo.fa>              construir              Genera un ejecutable autónomo nativo: AOT LLVM (forja aot) o bytecode de la VM incrustado. Sin transpilación a Rust ni Cargo.");
+    println!("  interactivo                        repl                   Inicia la consola de lectura e interpretación línea por línea.");
+    println!("  probar [archivo.fa]                test                   Corre los módulos de prueba unitaria marcados con @test.");
+    println!("  medir [iteraciones] <archivo.fa>   benchmark              Analiza el rendimiento del código (mediciones en frío y en caliente).");
+    println!("  diagrama <archivo.fa>              grafico                Genera un diagrama en formato Mermaid (.mmd) con la representación del AST.");
+    println!("  formatear <archivo.fa>             fmt                    Aplica una indentación estándar de 4 espacios al código fuente.");
+    println!("  compilar-asm <archivo.fa>          asm                    Genera código de ensamblador nativo para Windows o Linux.");
+    println!("  transpilar <archivo.fa>            transpilador           Traduce el código de Forja a un proyecto estructurado en Rust.");
+    println!("  documentar <archivo.fa>            doc                    Lee comentarios documentales (///) y exporta páginas de ayuda HTML.");
+    println!("  colorear <archivo.fa>              highlight              Imprime el código fuente con colores ANSI en la terminal.");
+    println!("  nuevo <nombre>                     crear                  Crea un nuevo proyecto con estructura estándar y archivos de configuración.");
+    println!("  iniciar                            init                   Inicializa un proyecto de Forja en el directorio actual.");
+    println!("  aprender                           learn                  Ejecuta el curso y tutorial interactivo del lenguaje.");
+    println!("  explicar <concepto>                explain                Busca y describe la sintaxis o palabras clave en el glosario.");
+    println!("  palabras                           keywords               Muestra la lista completa de palabras reservadas del lenguaje.");
+    println!("  ayuda                              help                   Imprime el manual general de la consola de comandos.");
+    println!("  transmitir <archivo.fa> [host:puerto]  hot-reload, recargar  Envía un parche de hot reload (FHR1) al runtime de UI por TCP 7355.");
+    println!();
+    println!("OTROS COMANDOS:");
+    println!("  aot <archivo.fa> [salida]          Forzar AOT nativo LLVM");
+    println!("  llvm <archivo.fa> [salida]         Generar LLVM IR");
+    println!("  lint <archivo|dir>                 Advertencias del linter");
+    println!("  contratos <archivo.fa>             Buscar contraejemplos de asegura (simbólico + aleatorio)");
+    println!("  add <paquete> [version]            Añadir dependencia");
+    println!("  remove <paquete>                   Eliminar dependencia");
+    println!("  install                            Instalar todas las dependencias");
+    println!("  publish [ruta]                     Publicar el paquete en el registry local");
+    println!("  yank <paquete> <version>           Retirar una versión del registry");
+    println!("  registry-serve [dir] [puerto]      Servidor HTTP del registry remoto (dev)");
+    println!("  web dev [archivo.fa]               Corre la app web y la reinicia al cambiar archivos");
+    println!("  web build [salida]                 Arma el paquete de despliegue (dist/: fuentes, Dockerfile, README)");
+    println!("  version                            Mostrar la versión de Forja");
+    println!("  instalador [setup]                 Instalar Forja (asistente nativo con barra de progreso)");
+    println!("  actualizar [componentes ...]       Actualizar Forja (delta, solo lo instalado)");
+    println!("  desinstalar                        Desinstalar Forja");
+    println!("  canal [estable|beta]               Canal de actualizaciones");
+    println!("  autoactualizar [on/off]            Actualización silenciosa al ejecutar forja");
+    println!("  actualizaciones [on/off]           Avisar de versiones nuevas al ejecutar forja");
+    println!("  telemetria [activar]               Reportes de fallo locales (opt-in, no se envían)");
+    println!("  portable                           Estado al lado del ejecutable (USB, sin instalador)");
+    println!();
     println!("CONFIGURACIÓN — forja.yaml (se crea solo, con estos valores):");
     println!("  motor: rapido                  # rapido (o vm/fast) | jit | todas");
     println!("  destino: maquina               # maquina (VM) | ensamblador | auto (ASM; AOT: forja aot)");

@@ -46,12 +46,16 @@ pub(crate) fn cmd_highlight(args: &[String]) {
     };
 
     use error::color;
-    let kw = |s: &str| format!("{}{}{}", color::AMARILLO, s, color::REINICIO);
-    let ty = |s: &str| format!("{}{}{}", color::CYAN, s, color::REINICIO);
-    let fn_ = |s: &str| format!("{}{}{}", color::VERDE, s, color::REINICIO);
-    let st = |s: &str| format!("{}{}{}", "\x1b[93m", s, color::REINICIO); // bright yellow
-    let co = |s: &str| format!("{}{}{}", color::GRIS, s, color::REINICIO);
-    let nu = |s: &str| format!("{}{}{}", color::AZUL, s, color::REINICIO);
+    let rgb = |s: &str, r: u8, g: u8, b: u8| {
+        format!("\x1b[38;2;{r};{g};{b}m{s}{}", color::REINICIO)
+    };
+    // Paleta de la app Forja (código): #FF8C69 #82B1FF #FFD666 #A3E68F #FFB74D #8E807A
+    let kw = |s: &str| rgb(s, 255, 140, 105);
+    let ty = |s: &str| rgb(s, 130, 177, 255);
+    let fn_ = |s: &str| rgb(s, 255, 214, 102);
+    let st = |s: &str| rgb(s, 163, 230, 143);
+    let co = |s: &str| rgb(s, 142, 128, 122);
+    let nu = |s: &str| rgb(s, 255, 183, 77);
 
     let chars: Vec<char> = fuente.chars().collect();
     let mut pos = 0;

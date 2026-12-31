@@ -486,7 +486,7 @@ library/             runtimes y librería estándar (`std`/`rt`/`wasm` vía subm
 ├── rt/              runtime de ejecución autónoma (stub de bytecode; feature `gui`)
 ├── gui-rt/          runtime de UI (`forja-gui-rt`/`forja-rt-gui`), hot reload, Android/AAR y API Java
 └── wasm/            playground (compilador a WebAssembly)
-tests/ benches/ scripts/ packaging/ vscode/ docs/
+tests/ benches/ scripts/ packaging/ linters/ docs/
 ejemplos/            submódulo · ejemplos del lenguaje
 ```
 
