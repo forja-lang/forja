@@ -6,7 +6,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXT="$ROOT/linters/vscode/forja-syntax"
+EXT="$ROOT/forja-linters/vscode/forja-syntax"
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 

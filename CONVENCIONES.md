@@ -108,7 +108,7 @@ Abreviaturas permitidas: `id`, `idx`, `ptr`, `cfg`, `db` (solo como prefijo de m
 5. **Formatos en el cable**: claves `serde` de `forja.json`, protocolo del registry, magic y
    versión del `.fbc`.
 6. **Código de terceros**: `patches/`, `fuzz/` (targets), `docs/node_modules`,
-   `linters/vscode/forja-syntax/node_modules`.
+   `forja-linters/vscode/forja-syntax/node_modules`.
 7. **Nombres de crate y de directorio** (`forja-vm`, `forja-span`, …): se españoliza el contenido,
    no las rutas.
 8. **Claves de configuración y de protocolo**: `forja.yaml`/`forja.json`, registry y `.fbc` son
