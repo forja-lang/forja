@@ -221,6 +221,7 @@ typedef struct {
     double scroll_mem_off[16];
     int scroll_mem_n;
     double last_panel_x, last_panel_y, last_panel_w;
+    int scroll_ir_final;
     int panel_op_bg[FORJA_UI_MAX_PILAS + 2];
     int panel_op_borde[FORJA_UI_MAX_PILAS + 2];
     double scroll_offset;
@@ -3274,6 +3275,10 @@ void forja_ui_fin_desplazable(void) {
     forja_ui.scroll_content_h = contenido;
     double maxoff = contenido - (y1 - y0);
     if (maxoff < 0.0) maxoff = 0.0;
+    if (forja_ui.scroll_ir_final) {
+        forja_ui.scroll_offset = maxoff;
+        forja_ui.scroll_ir_final = 0;
+    }
     if (forja_ui.scroll_offset > maxoff) forja_ui.scroll_offset = maxoff;
     if (forja_ui.scroll_offset < 0.0) forja_ui.scroll_offset = 0.0;
 #ifndef __ANDROID__
@@ -5782,6 +5787,10 @@ double forja_ui_inset_inferior(void) {
 
 double forja_ui_desplazamiento(void) {
     return forja_ui.scroll_offset;
+}
+
+void forja_ui_desplazable_al_final(void) {
+    forja_ui.scroll_ir_final = 1;
 }
 
 double forja_ui_inset_teclado(void) {

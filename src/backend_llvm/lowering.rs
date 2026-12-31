@@ -457,6 +457,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("forja_ui_campo_seleccionar_todo", "void ()"),
     ("forja_ui_tema_sistema_oscuro", "i64 ()"),
     ("forja_ui_desplazamiento", "double ()"),
+    ("forja_ui_desplazable_al_final", "void ()"),
     ("forja_ui_desplazable_clave", "void (i64)"),
     ("forja_ui_fin_panel_clic", "i64 ()"),
     ("forja_ui_desplegable_abierto", "i64 ()"),
