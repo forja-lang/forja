@@ -651,6 +651,44 @@ fn sin_ansi(texto: &str) -> String {
     out
 }
 
+static EJEC_ASYNC: std::sync::Mutex<(bool, String)> = std::sync::Mutex::new((false, String::new()));
+
+fn android_ejecutar_codigo_async(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let fuente = texto(vm, arg(args, 0));
+    {
+        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        if e.0 { return Ok(ValorFast::nulo()); }
+        e.0 = true;
+        e.1.clear();
+    }
+    std::thread::spawn(move || {
+        let raiz = std::path::Path::new(".");
+        let res = match crate::ejecutar_fuente_limite(&fuente, raiz, 2_000_000) {
+            Ok(lineas) => {
+                let mut out = String::from("OK");
+                for l in lineas { out.push('\n'); out.push_str(&sin_ansi(&l)); }
+                out
+            }
+            Err(e) => format!("ERR\n{}", sin_ansi(&e)),
+        };
+        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        e.1 = res;
+        e.0 = false;
+    });
+    Ok(ValorFast::nulo())
+}
+
+fn android_resultado_ejecucion(vm: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    let listo = {
+        let mut e = match EJEC_ASYNC.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        if e.0 || e.1.is_empty() { None } else { Some(std::mem::take(&mut e.1)) }
+    };
+    match listo {
+        Some(r) => Ok(texto_val(vm, &r)),
+        None => Ok(ValorFast::nulo()),
+    }
+}
+
 fn forja_compilar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     let fuente = texto(vm, arg(args, 0));
     let raiz = std::path::Path::new(".");
@@ -963,6 +1001,8 @@ pub fn registrar_android(reg: &mut NativoRegistro) {
         ("_android_carpeta_leer", android_carpeta_leer),
         ("_android_carpeta_escribir", android_carpeta_escribir),
         ("_android_carpeta_renombrar", android_carpeta_renombrar),
+        ("_android_ejecutar_codigo_async", android_ejecutar_codigo_async),
+        ("_android_resultado_ejecucion", android_resultado_ejecucion),
     ];
     for (nombre, f) in funciones {
         reg.registrar(nombre, *f);
