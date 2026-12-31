@@ -4321,7 +4321,9 @@ static void forja_ui_linea_codigo(double x, double y, double ancho, const char *
             if (len >= sizeof seg) len = sizeof seg - 1;
             memcpy(seg, linea + ini, len);
             seg[len] = '\0';
-            double wseg_base = (double)forja_ui_texto_ancho(seg, tam);
+            double sy = forja_ui.escala_y > 0.0 ? forja_ui.escala_y : 1.0;
+            double wseg_base = forja_ui_ancho_logico(seg, tam, FW_NORMAL, forja_ui_estilo()->mono) - 1.0 / sy;
+            if (wseg_base < 0.0) wseg_base = 0.0;
             double wseg = wseg_base + 2.0;
             double rest = x + ancho - cx;
             if (wseg > rest) wseg = rest;
@@ -4394,15 +4396,15 @@ typedef struct {
 static void forja_ui_cortar_palabra(const char *ini, char *core, size_t core_cap, char *post, size_t post_cap) {
     size_t n = strlen(ini);
     const char *fin = ini + n;
-    while (fin > ini && (fin[-1] == ',' || fin[-1] == '.' || fin[-1] == ';' ||
-                         fin[-1] == ':' || fin[-1] == '?'))
+    while (fin > ini + 1 && (fin[-1] == ',' || fin[-1] == '.' || fin[-1] == ';' ||
+                             fin[-1] == ':' || fin[-1] == '?'))
         fin--;
     int abre = 0, cierra = 0;
     for (const char *q = ini; q < fin; q++) {
         if (*q == '(' || *q == '[' || *q == '{') abre++;
         else if (*q == ')' || *q == ']' || *q == '}') cierra++;
     }
-    while (fin > ini && cierra > abre &&
+    while (fin > ini + 1 && cierra > abre &&
            (fin[-1] == ')' || fin[-1] == ']' || fin[-1] == '}')) {
         fin--;
         cierra--;
@@ -4452,6 +4454,58 @@ static int forja_ui_es_valor_codigo(const char *s) {
     return forja_ui_es_identificador(s);
 }
 
+static int forja_ui_es_inicio_grupo(const char *s) {
+    static const char *ini[] = {"funcion","fun","variable","constante","var","const",
+        "retornar","mientras","para","repetir","si","sino","clase","constructor","tipo",
+        "coincidir","caso","importar","requiere","asegura","prestado","rasgo","implementa",
+        "hilo","canal","seleccionar","escribir","leer","externo","externa", NULL};
+    for (int i = 0; ini[i]; i++) if (forja_ui_igual_sin_case(s, ini[i])) return 1;
+    return 0;
+}
+
+static int forja_ui_es_puntuacion_codigo(const char *s) {
+    return s && (strcmp(s, "{") == 0 || strcmp(s, "}") == 0 || strcmp(s, "(") == 0 ||
+                 strcmp(s, ")") == 0 || strcmp(s, "[") == 0 || strcmp(s, "]") == 0 ||
+                 strcmp(s, ",") == 0 || strcmp(s, ";") == 0 || strcmp(s, ".") == 0 ||
+                 strcmp(s, ":") == 0);
+}
+
+static int forja_ui_es_numero_solo(const char *s) {
+    if (!s || !s[0]) return 0;
+    for (size_t i = 0; s[i]; i++) if (!(s[i] >= '0' && s[i] <= '9')) return 0;
+    return 1;
+}
+
+static void forja_ui_profundidad(const char *s, int *depth) {
+    for (const char *p = s; *p; p++) {
+        if (*p == '(' || *p == '[' || *p == '{') (*depth)++;
+        else if (*p == ')' || *p == ']' || *p == '}') { if (*depth > 0) (*depth)--; }
+    }
+}
+
+static int forja_ui_token_grupo(const char *c, const char *post, int depth,
+                                const char *nextc, int hay_next) {
+    if (!c || !c[0]) return 0;
+    if (forja_ui_es_puntuacion_codigo(c)) return 1;
+    if (forja_ui_es_operador_codigo(c)) return 1;
+    if (forja_ui_es_snippet_inline(c)) return 1;
+    if (forja_ui_es_numero_solo(c)) return 1;
+    if (c[0] == '"' || c[0] == '\'') return 1;
+    if (forja_ui_es_identificador(c)) {
+        if (post && post[0]) return 1;
+        if (hay_next && nextc) {
+            if (forja_ui_es_operador_codigo(nextc)) return 1;
+            if (forja_ui_es_snippet_inline(nextc)) return 1;
+            if (forja_ui_es_numero_solo(nextc)) return 1;
+            if (forja_ui_es_puntuacion_codigo(nextc)) return 1;
+            char ch = nextc[0];
+            if (ch == '(' || ch == '{' || ch == '[') return 1;
+        }
+    }
+    (void)depth;
+    return 0;
+}
+
 static void forja_ui_parrafo_rico_modo(const char *texto, double ancho, int titulo) {
     ForjaUiEstilo *e = forja_ui_estilo();
     if (!texto || !texto[0]) return;
@@ -4491,30 +4545,35 @@ static void forja_ui_parrafo_rico_modo(const char *texto, double ancho, int titu
         char core[64], post[8];
         forja_ui_cortar_palabra(raw[r], core, sizeof core, post, sizeof post);
         int es_code = forja_ui_es_snippet_inline(core);
-        if (es_code &&
-            (forja_ui_igual_sin_case(core, "variable") ||
-             forja_ui_igual_sin_case(core, "constante") ||
-             forja_ui_igual_sin_case(core, "var") ||
-             forja_ui_igual_sin_case(core, "const")) && r + 2 < nraw) {
-            char c2[64], p2[8], c3[64], p3[8];
-            forja_ui_cortar_palabra(raw[r + 1], c2, sizeof c2, p2, sizeof p2);
-            forja_ui_cortar_palabra(raw[r + 2], c3, sizeof c3, p3, sizeof p3);
-            if (forja_ui_es_identificador(c2) && forja_ui_es_operador_codigo(c3)) {
-                char unido[96];
-                snprintf(unido, sizeof unido, "%s %s %s", core, c2, c3);
-                snprintf(post, sizeof post, "%s", p3);
-                r += 2;
-                if (r + 1 < nraw) {
-                    char c4[64], p4[8];
-                    forja_ui_cortar_palabra(raw[r + 1], c4, sizeof c4, p4, sizeof p4);
-                    if (forja_ui_es_valor_codigo(c4)) {
-                        size_t lu = strlen(unido);
-                        snprintf(unido + lu, sizeof unido - lu, " %s", c4);
-                        snprintf(post, sizeof post, "%s", p4);
-                        r += 1;
-                    }
-                }
+        if (es_code && forja_ui_es_inicio_grupo(core) && r + 1 < nraw) {
+            char unido[256];
+            snprintf(unido, sizeof unido, "%s", core);
+            int depth = 0;
+            forja_ui_profundidad(core, &depth);
+            int j = r + 1;
+            char post_final[8];
+            snprintf(post_final, sizeof post_final, "%s", post);
+            int avanzados = 0;
+            while (j < nraw && strlen(unido) < sizeof unido - 8) {
+                char cj[64], pj[8];
+                forja_ui_cortar_palabra(raw[j], cj, sizeof cj, pj, sizeof pj);
+                char sig[64], psig[8];
+                sig[0] = '\0';
+                if (j + 1 < nraw) forja_ui_cortar_palabra(raw[j + 1], sig, sizeof sig, psig, sizeof psig);
+                if (!forja_ui_token_grupo(cj, pj, depth, sig[0] ? sig : NULL, sig[0] != 0)) break;
+                size_t lu = strlen(unido);
+                snprintf(unido + lu, sizeof unido - lu, " %s", cj);
+                snprintf(post_final, sizeof post_final, "%s", pj);
+                forja_ui_profundidad(cj, &depth);
+                j++;
+                avanzados++;
+                if (depth == 0 && pj[0] && (strchr(pj, '?') || strchr(pj, '.') ||
+                                            strchr(pj, ';') || strchr(pj, ','))) break;
+            }
+            if (avanzados > 0) {
                 snprintf(core, sizeof core, "%s", unido);
+                snprintf(post, sizeof post, "%s", post_final);
+                r += avanzados;
                 es_code = 1;
             }
         }
@@ -4571,7 +4630,7 @@ static void forja_ui_parrafo_rico_modo(const char *texto, double ancho, int titu
         if (cuenta > 1) natural += space_w * (double)(cuenta - 1);
         double extra = ancho - natural;
         double gap = space_w;
-        if (l < nl - 1 && cuenta > 1 && extra > 0.0) {
+        if (!titulo && l < nl - 1 && cuenta > 1 && extra > 0.0) {
             double add = extra / (double)(cuenta - 1);
             if (add > space_w * 3.0) add = space_w * 3.0;
             gap += add;
