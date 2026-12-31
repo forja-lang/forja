@@ -43,7 +43,7 @@ con límites explícitos de paridad.
 ### Versión y árbol de trabajo
 
 - Rama habitual: `main`. `Cargo.toml` declara la versión del workspace; al
-  escribir esta especificación el árbol marca `0.15.3` y la última release
+  escribir esta especificación el árbol marca `0.16.0` y la última release
   publicada es `0.15.2`. El `CHANGELOG.md` es la fuente para hitos y cambios
   recientes; su sección `[Sin publicar]` describe el trabajo en curso.
 - El repositorio raíz es un workspace Rust con crates del compilador y
