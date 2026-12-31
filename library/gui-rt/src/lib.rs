@@ -202,6 +202,8 @@ mod android_runtime {
         fn forja_android_margen_inferior_impl(px: c_int);
         fn forja_android_insets_impl(sup: c_int, inf: c_int, teclado: c_int);
         fn forja_android_tema_sistema_impl(oscuro: c_int);
+        fn forja_android_native_texto_impl(env: *mut c_void, jstr: *mut c_void);
+        fn forja_android_native_borrar_impl(n: c_int);
     }
 
     #[no_mangle]
@@ -219,6 +221,24 @@ mod android_runtime {
         px: c_int,
     ) {
         unsafe { forja_android_margen_inferior_impl(px) };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeTexto(
+        env: *mut c_void,
+        _cls: *mut c_void,
+        texto: *mut c_void,
+    ) {
+        unsafe { forja_android_native_texto_impl(env, texto) };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_forja_gui_ForjaActivity_nativeBorrar(
+        _env: *mut c_void,
+        _cls: *mut c_void,
+        n: c_int,
+    ) {
+        unsafe { forja_android_native_borrar_impl(n) };
     }
 
     #[no_mangle]

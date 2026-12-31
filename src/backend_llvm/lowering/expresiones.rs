@@ -483,6 +483,7 @@ pub(super) const NATIVAS_STDLIB: &[(&str, &str, &[T], T)] = &[
     ("_ui_campo_pegar", "forja_ui_campo_pegar", &[T::Texto], T::Nulo),
     ("_ui_campo_seleccionar_todo", "forja_ui_campo_seleccionar_todo", &[], T::Nulo),
     ("_ui_tema_sistema_oscuro", "forja_ui_tema_sistema_oscuro", &[], T::Bool),
+    ("_ui_desplazamiento", "forja_ui_desplazamiento", &[], T::Dec),
     (
         "_ui_desplazable_clave",
         "forja_ui_desplazable_clave",

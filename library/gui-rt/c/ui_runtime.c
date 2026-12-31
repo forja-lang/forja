@@ -228,8 +228,9 @@ static void forja_android_log(const char *texto) {
 
 void forja_android_registrar_texto(const char *texto) { forja_android_log(texto); }
 
-JNIEXPORT void JNICALL Java_com_forja_gui_ForjaActivity_nativeTexto(JNIEnv *env, jclass cls, jstring js) {
-    (void)cls;
+void forja_android_native_texto_impl(void *env_p, void *jstr_p) {
+    JNIEnv *env = (JNIEnv *)env_p;
+    jstring js = (jstring)jstr_p;
     if (!env || !js) return;
     const char *utf = (*env)->GetStringUTFChars(env, js, NULL);
     if (utf) {
@@ -238,9 +239,8 @@ JNIEXPORT void JNICALL Java_com_forja_gui_ForjaActivity_nativeTexto(JNIEnv *env,
     }
 }
 
-JNIEXPORT void JNICALL Java_com_forja_gui_ForjaActivity_nativeBorrar(JNIEnv *env, jclass cls, jint n) {
-    (void)env; (void)cls;
-    forja_ui_entrada_borrar((int)n);
+void forja_android_native_borrar_impl(int n) {
+    forja_ui_entrada_borrar(n);
 }
 
 /* ── JNI: acceso puntual a APIs de Android desde el hilo de la NativeActivity ── */

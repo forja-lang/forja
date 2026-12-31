@@ -428,7 +428,28 @@ FORJA_UI_HEADLESS=1 FORJA_UI_FRAMES=300 FORJA_LAB_VISTA=info \
 - `forja_ui_redimensionar_android` no reasigna el framebuffer cuando solo cambia
   el alto lógico por insets/IME; evita jank durante la animación del teclado.
 
-## 16. Lista de verificación antes de entregar un cambio de GUI
+## 16. Teclado Android (símbolos JNI) y estado de UI
+
+- Las funciones JNI `Java_com_forja_gui_ForjaActivity_nativeTexto/nativeBorrar`
+  deben definirse en Rust (`#[no_mangle]`, módulo `android_runtime` de
+  `library/gui-rt/src/lib.rs`) porque el cdylib no exporta símbolos C sueltos;
+  el wrapper Rust llama a helpers C `forja_android_native_texto_impl/borrar_impl`.
+  Si se definen solo en C, el linker las descarta o duplica y Android falla con
+  `UnsatisfiedLinkError`.
+- El campo enfocado debe consumir la cola de entrada (`forja_ui_campo_consumir_entrada`)
+  **siempre** que esté enfocado, no solo cuando `teclas_n > 0` (el `EditText`
+  oculto no usa el array de teclas).
+- En VM, asignar directamente a un global el `Texto` devuelto por un widget
+  nativo (`g_ide_codigo = nuevo`) puede quedar como valor no-Texto en el cuadro
+  siguiente (`tipo incompatible: se esperaba Texto`). Forzar copia con
+  `nuevo + ""` (o subcadena) al asignar textos nativos a globales de larga vida.
+- La cabecera se oculta al scrollear hacia abajo (`g_cabecera_oculta` según
+  `ui.desplazamiento()`) y reaparece al scrollear hacia arriba; en fullscreen
+  IDE también se oculta. El inset superior del sistema se sigue respetando.
+- La barra de scroll lateral no se dibuja en Android; en Perfil no hay selector
+  de tema (se maneja desde el botón del topbar).
+
+## 17. Lista de verificación antes de entregar un cambio de GUI
 
 - [ ] Leí `LANG_SPEC.md`, `GUI_SPEC.md`, y `CONVENCIONES.md` si toqué Rust.
 - [ ] Si agregué `_ui_*`: `ui.c` → `ui_runtime.c` (`_rs` si aplica) →

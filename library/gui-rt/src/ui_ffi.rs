@@ -100,6 +100,7 @@ extern "C" {
     fn forja_ui_campo_pegar(texto: *const c_char);
     fn forja_ui_campo_seleccionar_todo();
     fn forja_ui_tema_sistema_oscuro() -> i64;
+    fn forja_ui_desplazamiento() -> f64;
     fn forja_ui_desplazable_clave(clave: i64);
     fn forja_ui_fin_panel_clic() -> i64;
     fn forja_ui_grafico_barras_rs(valores: *const f64, n: i64, maximo: f64);
@@ -660,6 +661,10 @@ fn n_campo_pegar(vm: &mut dyn Anfitrion, args: &[ValorFast]) -> Result<ValorFast
     unsafe { forja_ui_campo_pegar(t.as_ptr()) };
     Ok(ValorFast::nulo())
 }
+fn n_desplazamiento(_: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<ValorFast, ErrFast> {
+    Ok(ValorFast::flotante(unsafe { forja_ui_desplazamiento() }))
+}
+
 fn n_tema_sistema_oscuro(_: &mut dyn Anfitrion, _: &[ValorFast]) -> Result<ValorFast, ErrFast> {
     Ok(bool_valor(unsafe { forja_ui_tema_sistema_oscuro() } != 0))
 }
@@ -779,6 +784,7 @@ pub fn registrar_ui(reg: &mut NativoRegistro) {
         ("_ui_campo_pegar", n_campo_pegar),
         ("_ui_campo_seleccionar_todo", n_campo_seleccionar_todo),
         ("_ui_tema_sistema_oscuro", n_tema_sistema_oscuro),
+        ("_ui_desplazamiento", n_desplazamiento),
         ("_ui_desplazable_clave", n_desplazable_clave),
         ("_ui_fin_panel_clic", n_fin_panel_clic),
         ("_ui_grafico_barras", n_grafico_barras),

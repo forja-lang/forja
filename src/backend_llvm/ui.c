@@ -4299,7 +4299,7 @@ const char *forja_ui_campo(const char *etiqueta, const char *valor) {
             forja_ui.caret_ms = ahora;
         }
     }
-    if (enfocado && forja_ui.teclas_n > 0 && c) forja_ui_campo_teclas(c);
+    if (enfocado && c) forja_ui_campo_teclas(c);
     const char *mostrar = c ? c->texto : (valor ? valor : "");
     forja_ui_texto_en(x + (double)e->padding, y, ancho - 2.0 * (double)e->padding, h, mostrar,
                       e->texto, e->tam_texto, 0);
@@ -4346,7 +4346,7 @@ const char *forja_ui_password(const char *etiqueta, const char *valor) {
     if (enfocado && forja_ui.teclas_n > 0) forja_ui.caret_ms = forja_ui_ahora_ms();
     ForjaUiCampo *c = forja_ui_campo_de(id, etiqueta);
     if (c) forja_ui_campo_iniciar(c, valor, 0);
-    if (enfocado && forja_ui.teclas_n > 0 && c) forja_ui_campo_teclas(c);
+    if (enfocado && c) forja_ui_campo_teclas(c);
     const char *out = c ? c->texto : (valor ? valor : "");
     size_t len = strlen(out);
     char *oculto = (char *)malloc(len + 1);
@@ -4874,9 +4874,8 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
             forja_ui.caret_ms = forja_ui.campo_ultimo_ms;
         }
     }
-    if (enfocado && forja_ui.teclas_n > 0 && c) {
+    if (enfocado && c) {
         forja_ui_campo_teclas(c);
-        forja_ui.caret_ms = forja_ui_ahora_ms();
     }
 
     const char *txt = c ? c->texto : (valor ? valor : "");
@@ -4944,7 +4943,7 @@ static const char *forja_ui_area_texto_base(const char *etiqueta, const char *cl
         int visible = t < 530.0 || (((int64_t)(t / 530.0)) % 2 == 0);
         forja_ui_llenar(cx, cy + 1.0, 2.0, line_h - 3.0, visible ? e->acento : e->campo);
         forja_ui_foco_borde(x, y, ancho, h, e->radio, e->acento);
-        forja_ui.foco_rx = x; forja_ui.foco_ry = y; forja_ui.foco_rw = ancho; forja_ui.foco_rh = h;
+        forja_ui.foco_rx = x; forja_ui.foco_ry = cy; forja_ui.foco_rw = ancho; forja_ui.foco_rh = line_h;
         forja_ui.foco_rvalido = 1;
     } else {
         forja_ui_borde(x, y, ancho, h, e->radio, e->borde);
@@ -5779,6 +5778,10 @@ double forja_ui_inset_superior(void) {
 double forja_ui_inset_inferior(void) {
     double sy = forja_ui.escala_y > 0.0 ? forja_ui.escala_y : 1.0;
     return (double)forja_ui_margen_inferior_px / sy;
+}
+
+double forja_ui_desplazamiento(void) {
+    return forja_ui.scroll_offset;
 }
 
 double forja_ui_inset_teclado(void) {
