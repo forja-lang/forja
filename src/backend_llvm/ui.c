@@ -4433,6 +4433,9 @@ static void forja_ui_linea_codigo(double x, double y, double ancho, const char *
                 while (k < n && (linea[k] == ' ' || linea[k] == '\t')) k++;
                 if (k < n && linea[k] == '(') { col.r = 255; col.g = 214; col.b = 102; }
             }
+        } else if (((unsigned char)c & 0x80) != 0) {
+            i++;
+            while (i < n && (((unsigned char)linea[i] & 0xC0) == 0x80)) i++;
         } else if (c == ' ' || c == '\t') {
             while (i < n && (linea[i] == ' ' || linea[i] == '\t')) i++;
         } else {
